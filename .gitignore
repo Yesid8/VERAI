@@ -1,0 +1,23 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Node (AURA runtime, from Stage S)
+node_modules/
+dist/
+
+# Python (grammar checkers)
+__pycache__/
+*.pyc
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Syntax pilot outputs are kept; solver certificates are not
+target/vc/

@@ -1,0 +1,305 @@
+> VERAI 5.1 specification --- file 10 of 11. Index, reading order and cross-reference key: [README.md](README.md).
+
+# ANNEX H: IMPLEMENTATION CONTRACT (NORMATIVE)
+
+This annex is written to be executed by contributors working in small pieces, human or AI coding agent. It fixes the kickoff protocol, the workspace, the responsibility and public interface of each crate, the core data structures, and the acceptance tests. Where a contributor has discretion the text says so; everything else is normative.
+
+## H.0 Kickoff protocol
+
+- **Read order.** The README of this directory; this annex; Appendix A; Appendix C; Appendix B; Appendix P; then Parts II-V for the reasons behind the rules. Appendix E is last in reading and first in testing.
+- **Normativity when texts conflict.** Appendix C > Appendix B > Appendix A and Appendix P > Appendix F > the prose of Parts II-V > Appendix E. The examples are acceptance tests: an example whose stated verdict disagrees with a higher-ranked text is a specification defect. Record it in DECISIONS.md, flag it in STATUS.md, and never resolve it by editing the example until it passes.
+- **Ambiguity protocol.** If a needed detail is unspecified, choose the simplest implementation consistent with the rules, record it in DECISIONS.md (date, one paragraph, alternatives considered) and continue. A choice that affects typing, reduction or a verdict is a mandatory entry and should become a specification change (I.4).
+- **Test integrity.** Never weaken, delete or special-case a failing test to make CI pass. The audit regressions F-01..F-10 and the review regressions RV-01..RV-22 (H.8) may be modified only to strengthen them; a failure there stops the line. So does a counterexample found by PT-4.
+- **The document is the source.** A table of this specification is never completed in code. If the implementation needs a row the document lacks, the row is added to the document first, and `veraic doc-check` must pass (D23).
+- **CLAUDE.md.** The repository carries the agent contract of H.10.
+
+## H.1 Workspace layout (Rust, cargo workspace)
+
+```
+verai/
+  CLAUDE.md  CONTRIBUTING.md  DECISIONS.md  STATUS.md  verai.lock
+  crates/verai-syntax     lexer, recursive-descent parser, surface AST with spans, pretty-printer,
+                          extension points (H.3). No semantic knowledge.
+  crates/verai-core       core AST of 2.1 (A-normal form, holes), substitution, named printing.
+  crates/verai-elab       surface to core: resolution, desugaring, type-directed elaboration, A-normalisation,
+                          pattern compilation, instantiation inference (A.7).
+  crates/verai-types      the core checker: rules of Appendix C by usage counting; row unifier (B.5); ceilings;
+                          subtyping; hole contexts; totality check (4.4). Pure: no I/O; the solver is an argument.
+  crates/verai-smt        obligation encoding (4.7), SMT-LIB emission, cvc5 driver, counter-model and
+                          unsat-core mapping, certificate storage.
+  crates/verai-eval       the machine of Appendix B with the instrumented semantics; primitives of Appendix P;
+                          host interface (H.5).
+  crates/verai-tclp       JSON-RPC server; sessions; the transition table of F.2 as a constant.
+  crates/veraic           CLI: parse | fmt | check | run | vc | tclp-serve | doc-check.
+  prelude/prelude.verai   the declarations of P.1 as source text
+  testsuite/
+    golden/               one directory per diagnostic code; accepted programs with expected output
+    examples/             E.1..E.10 extracted from Appendix E, with their REJECTED variants
+    audit/                F-01..F-10
+    review/               RV-01..RV-22
+  experiments/c1/         PROTOCOL.md, tasks, hidden tests, harness (I.6)
+  docs/spec/verai-5.1/    this specification; the source that `veraic doc-check` extracts from
+```
+
+Source files use the extension `.verai`. A program is the prelude followed by the files given on the command line, in one namespace.
+
+## H.2 Core data structures (normative shapes)
+
+Field names and derives are at the contributor's discretion. The shapes, and the law tests on them, are not.
+
+```rust
+pub enum Mult { Zero, One, Many }                 // semiring and order of 2.2
+impl Mult { fn add(self, o: Mult) -> Mult;        // 1+1 = Many; Many absorbs
+            fn mul(self, o: Mult) -> Mult;        // Zero absorbs; One is the identity
+            fn max(self, o: Mult) -> Mult;        // join over alternative paths
+            fn leq(self, o: Mult) -> bool }       // 0 <= 1 <= w
+
+pub enum Kappa { One, Many }
+pub enum RowKind { OneShot, MultiShot }
+pub struct Row { pub labels: Vec<Label>,          // multiset; duplicates legal, relative order kept
+                 pub tail: Option<RowVar> }
+
+pub struct Param { pub name: Option<Var>, pub m: Mult, pub ty: Type }
+
+pub enum Type {
+    Base(BaseTy),                                 // Int | Bool | Str | Unit
+    Var(TyVar),
+    Fun { params: Vec<Param>, ret: Box<Type>, row: Row },
+    Pair(Box<Type>, Box<Type>),
+    Data(DataId, Vec<Type>),
+    Refined { x: Var, base: Box<Type>, pred: Pred },
+    RefCell(Box<Type>),
+    Cap(Perm),
+    Hnd { effect: Label, arg: Box<Type>, ret: Box<Type>, row: Row },
+    Cont { kappa: Kappa, arg: Box<Type>, ret: Box<Type>, row: Row },
+}
+pub struct Scheme { pub ty_params: Vec<TyVar>, pub row_params: Vec<(RowVar, RowKind)>, pub ty: Type }
+
+pub enum Atom { Var(Var), Lit(Lit), Global(DefId) }
+
+pub enum Term {                                   // A-normal form (2.1)
+    Atom(Atom),
+    Fn { params: Vec<Param>, body: Box<Term> },
+    Con { ctor: CtorId, args: Vec<Atom> },
+    Pair(Atom, Atom),
+    Handler { effect: Label, ret: (Var, Box<Term>), ops: Vec<OpClause> },   // OpClause { op, x, k, body }
+    App { f: Atom, args: Vec<Atom> },
+    Inst { def: DefId, tys: Vec<Type>, rows: Vec<Row> },
+    Prim { op: PrimId, args: Vec<Atom> },
+    Let { x: Var, m: Mult, ty: Option<Type>, rhs: Box<Term>, body: Box<Term> },
+    If { c: Atom, t: Box<Term>, e: Box<Term> },
+    Match { scrut: Atom, arms: Vec<Arm> },        // Arm { pat: CorePat, body }
+    Do { effect: Label, op: OpName, arg: Atom },
+    Handle { body: Box<Term>, handler: Atom },
+    Resume { k: Atom, arg: Atom },
+    New(Atom), Get(Atom), Put(Atom, Atom),
+    Unfold { def: DefId, args: Vec<PTerm> },
+    Hole(HoleId),
+}
+
+pub struct Usage(BTreeMap<Var, Mult>);            // add, max, scale: C.9
+pub struct Ctx { bindings: Vec<(Var, Mult, Type)>, hyps: Vec<Pred> }
+pub struct Delta(BTreeMap<HoleId, Goal>);         // Goal = (Ctx, Type, Row)
+pub struct Diag { code: Code, severity: Severity, span: Span, msg: String,
+                  rule: Option<&'static str>, notes: Vec<Note>, countermodel: Option<Model> }
+```
+
+Law tests, mandatory: `Mult` add and mul satisfy the semiring axioms and `max` and `leq` the lattice axioms, by exhaustive enumeration; `Usage` add, max and scale distribute as C.9 uses them; `row_unify` is symmetric on success and agrees with B.5 on a generated corpus, kinds included.
+
+## H.3 verai-syntax: parser contract and extension points
+
+The parser implements Appendix A exactly. The pretty-printer is its inverse up to layout: parsing the printed form of a parsed program gives the same tree (the stage 0 fixpoint).
+
+Other front ends build on this crate without copying the grammar. It exposes:
+
+- the entry points `parse_program`, `parse_decl`, `parse_expr`, `parse_type`, `parse_pattern`, `parse_pred`, each usable on a token stream positioned by the caller;
+- a trait `SyntaxExt` through which a client registers extra keywords and three hooks --- for declarations, for primary expressions and for type atoms --- that the parser calls when the next token is one of the client's keywords;
+- surface AST types generic in an extension node, so that client constructs can sit inside VERAI expressions until the client elaborates them away, with a matching hook in the pretty-printer.
+
+verai-elab accepts only extension-free trees. A client such as AURA elaborates its own constructs into plain VERAI surface syntax first.
+
+## H.4 verai-elab and verai-types: elaboration and checking
+
+The pipeline of `veraic check` is: parse; elaborate (A.7); check the core program by the rules of Appendix C; check totality; discharge obligations. Elaboration needs types (records, instantiation, default multiplicities) and so contains an inference engine, but it has no authority: **the core checker re-checks everything the elaborator produced**, and a core rejection of a program the elaborator accepted is the internal error E-903. Property test PT-1 exists to make that error rare, and the check is what makes it harmless.
+
+```rust
+// crate verai-types
+pub enum Mode { Full, NoRefinements }             // NoRefinements: obligations are not generated (P.5)
+pub fn check_program(p: &CoreProgram, smt: &mut dyn SmtOracle, mode: Mode) -> Result<Checked, Vec<Diag>>;
+pub fn infer(env: &Env, ctx: &Ctx, d: &mut Delta, e: &Term) -> Result<(Type, Row, Usage), Diag>;
+pub fn check(env: &Env, ctx: &Ctx, d: &mut Delta, e: &Term, ty: &Type, row: &Row) -> Result<Usage, Diag>;
+pub fn subtype(env: &Env, ctx: &Ctx, smt: &mut dyn SmtOracle, t1: &Type, t2: &Type) -> Result<(), Diag>;
+pub fn row_unify(r1: &Row, r2: &Row, s: &mut RowSubst) -> Result<(), Diag>;
+pub fn ceil(env: &Env, t: &Type) -> Mult;
+
+pub struct Checked {
+    pub schemes: BTreeMap<DefId, Scheme>,         // the signature of every definition
+    pub rows: BTreeMap<DefId, Row>,               // the row the body was found to perform, which may be smaller
+    pub obligations: Vec<ObligationRecord>,       // what was proved, with its hash and solver verdict
+}
+```
+
+`Checked` is the interface other tools consume: a client can ask what a definition performs without re-implementing the checker.
+
+## H.5 verai-eval: interpreter and host interface
+
+The interpreter implements the rules of B.3 and always runs the instrumented semantics of B.4. An environment-based implementation is permitted in place of textual substitution, with a DECISIONS.md entry, provided the golden corpus shows identical observable behaviour. Erasure of multiplicity-0 bindings is an option, off by default, compared by DT-3.
+
+Unchecked mode is P.5. A test-only entry point runs a hand-built core term without checking it; it exists so that the traps E-902 and E-904 have tests, and is not reachable from `veraic run`.
+
+An embedding extends the interpreter through one trait:
+
+```rust
+pub trait Host {
+    fn prelude_extension(&self) -> &str;                       // extra declarations, parsed with the prelude (P.1)
+    fn prim(&mut self, id: PrimId, args: &[Value], st: &mut Store, tags: &mut Tags) -> PrimResult;
+    fn handle(&mut self, effect: Label, op: OpName, arg: Value, k: Suspended) -> HostAction;
+}
+pub enum PrimResult { Value(Value), Trap(Code) }
+pub enum HostAction { Resume(Value), Park(Suspended), Trap(Code) }
+```
+
+- **Native primitives.** A host may add primitives, with their types declared in its prelude extension. They are trusted to respect those types and, for parameters of affine types, to follow the consume-and-reissue discipline of B.4.
+- **Native handlers.** A host may declare effects that it handles itself. Their labels are added to the primitive row P of that embedding, so (Main) admits them, and an operation of such an effect that reaches the bottom of the frame stack is passed to `handle` together with the suspended machine state. The host may resume it immediately, or park it and resume it later, at most once: host-handled effects are one-shot.
+
+The standalone `veraic` binary has the empty host: P is `<IO, ST>` and the primitives are those of Appendix P. Everything a host adds is in its trusted base and must be listed as such by the embedding.
+
+## H.6 verai-smt and the totality check
+
+One obligation is one query: logic and declarations as in 4.7, named assertions, a time limit of 2 seconds and a memory limit by default (both configuration), results cached by obligation hash. The solver process may be kept alive between queries; each query is isolated by push and pop. UNKNOWN, timeout and crash are E-502 and never acceptance; fuzz test FT-2 kills the solver mid-query and asserts E-502. Counter-models are mapped back to source variables for E-505. The solver's version and binary hash are pinned in `verai.lock`, and certificates are stored under `target/vc/` when produced.
+
+The totality check is the algorithm of 4.4: purity and first-order conditions by inspection, callees by lookup, structural descent by tracking which variables are strict subterms of which parameter, measures by one obligation per recursive call. It is small on purpose. Do not be clever: a wrongly accepted total function is a soundness bug, a wrongly rejected one is an inconvenience.
+
+## H.7 verai-tclp: server
+
+JSON-RPC methods and what they carry:
+
+| Method | Request payload | Response |
+|---|---|---|
+| `tclp/start` | GenerationRequest | ContextReply or Error |
+| `tclp/candidate` | Candidate | CheckReply or Error |
+| `tclp/commit` | Commit | ContextReply, Done or Error |
+| `tclp/abort` | none | Error (session ended) |
+
+A session is a persistent checker state: the program text, its elaborated core, the hole context and caches. The transition table of F.2 is a constant array; the state-machine interpreter and the rendered documentation derive from it. After every applied Commit the server asserts the session-state judgement of Definition 5.1. The alternatives enumerator is 5.3 and nothing more. A reference client that drives a model through a session is part of stage 4; it is a client, and is not trusted.
+
+## H.8 Testing policy
+
+**Golden corpus.** Every static diagnostic code of F.5 has at least three triggering programs. Every example of Appendix E, and every REJECTED variant listed under it, is a separate test with the stated verdict. The corpus reaches at least 250 programs by the exit of stage 3 (the figure 5.0 set), each annotated with its expected verdict and, when it runs, its expected output.
+
+**Property tests.**
+
+| ID | Statement |
+|---|---|
+| PT-1 | A surface program the elaborator accepts is accepted by the core checker. |
+| PT-2 | Generated accepted programs run for a bounded number of steps without reaching a stuck configuration (a probe of Theorems 3.1-3.3). |
+| PT-3 | Usage maps respect the semiring and lattice laws under random context splits. |
+| PT-4 | Generated accepted programs that use affine types, one-shot and multishot effects never reach `trap(E-902)`; and each of a fixed set of seeded double-use mutations of an accepted program is rejected (a probe of Theorem 3.6). |
+| PT-5 | In a TCLP session driven by random admissible fillings, the session-state judgement holds after every Commit. |
+
+**Differential and fuzz tests.**
+
+| ID | Statement |
+|---|---|
+| DT-2 | The checker agrees with a slow, direct implementation of the declarative rules of Appendix C: exhaustively on core terms up to a small size fixed in DECISIONS.md, and on random terms up to size 30. (5.0 asked for all terms up to size 30, which is infeasible; RV-18.) |
+| DT-3 | The interpreter with and without erasure of multiplicity-0 bindings has the same observable behaviour on the corpus. |
+| FT-1 | Accepted programs are run on random inputs with every hypothesis of 4.2 and every discharged obligation asserted at runtime; no assertion fails. |
+| FT-2 | The solver killed mid-query yields E-502. |
+
+DT-1 of 5.0 compared two evaluators and is retired with the big-step evaluator (D24).
+
+**Audit regressions** (findings of the June 2026 audit of VERAI 4.1). 5.0 named ten and described three; all ten are defined here.
+
+| ID | Asserts |
+|---|---|
+| F-01 | Multi-shot continuations cannot duplicate a once-only value: `leaky` of E.4 is E-305 and `bad` of E.5 is E-307. |
+| F-02 | Quantification has rules: the polymorphic definitions of E.8 are accepted; an instantiation with the wrong number of arguments is E-204 and an undetermined one is E-406. |
+| F-03 | Function subtyping is covariant in the usage order: a function whose parameter has multiplicity 1 is accepted where multiplicity w is expected, and the converse is E-401. |
+| F-04 | Variable and let discipline: a multiplicity-0 variable at runtime is E-302; over-use is E-301; a let of multiplicity w whose bound computation uses a 1-bound variable is E-301. |
+| F-05 | A bounded quantifier with non-literal bounds is E-506. |
+| F-06 | One row semantics: with two nested handlers for the same effect the inner one handles the operation; the unifier agrees with B.5 on duplicated labels. |
+| F-07 | Logical positions are pure: an effectful condition or argument is let-bound by elaboration; a predicate that applies a non-total function is E-503. |
+| F-08 | No expression creates a capability: every attempt is an unbound-name error, and a primitive that needs one cannot be called without it. |
+| F-09 | There is no optimisation pass: the core term evaluated is the core term checked, asserted by hash. |
+| F-10 | TCLP operates on typed holes: a candidate for a hole that is not the focus is E-703, a Commit without a WellTyped check is E-705, and the session of F.3 reproduces. |
+
+**Review regressions** (findings of the November 2026 review of VERAI 5.0).
+
+| ID | Asserts |
+|---|---|
+| RV-01 | `leaky` of E.4 is E-305 and names `h`; `fine` is accepted; `allSums` evaluates to the stated list. |
+| RV-02 | `bad` of E.5 is E-307; the closure variant is E-307; `runCounter` of E.2, whose handler captures a reference, is accepted. |
+| RV-03 | The E.3 variants give E-301, E-306, E-308, with no multiplicity written in the accepted programs. |
+| RV-04 | `match p with \| (x, y) => x + x end` on a pair of integers is accepted; `copyFile` of E.3 binds its string at w and its handle at 1. |
+| RV-05 | PT-4 is green; a hand-built core term that closes a handle twice traps with E-902. |
+| RV-06 | Every program of Appendix E parses with verai-syntax, and parse, print, parse is a fixpoint on the corpus. |
+| RV-07 | `let _ = do Counter.tick () in e` is accepted; a multiplicity is never inferred as 0. |
+| RV-08 | E.6 is accepted with the stated variants rejected; the crates contain no Proof type and no `by` form. |
+| RV-09 | A refinement of a list type is accepted; a refinement of a function type is E-206. |
+| RV-10 | A program that allocates and prints is accepted by (Main) and PT-2 covers it; `main` with a user effect in its row is E-209. |
+| RV-11 | Division by a variable not known to be non-zero is E-505 in checked mode and traps with E-904 in unchecked mode when the divisor is zero; `a - b` on naturals is not accepted as a Nat without `a >= b`. |
+| RV-12 | A handler passed through a variable keeps its row: handling with it in a context that does not permit its clauses' effects is E-403. |
+| RV-13 | In `(?a, ?b)` with a once-only variable in scope, only the focus is offered it; a filling of the second hole that uses it after the first consumed it is rejected. |
+| RV-14 | With alternatives off, no CheckReply carries any; with them on, every alternative returned passes the checker, and none is deeper than one node. |
+| RV-15 | The C-1 harness refuses to run unless all five arms are configured, hidden tests are present, and the protocol hash matches the pinned value. |
+| RV-16 | `veraic doc-check` is green: every mirrored table equals the document, and every reference in the specification to a section, rule, theorem, test, regression or diagnostic code resolves to a definition in it. |
+| RV-17 | `Ref {v: Int \| v > 0}` is not a subtype of `Ref {v: Int \| v >= 0}`: E-401. |
+| RV-18 | DT-2 is green in the form stated above. |
+| RV-19 | `let x:0 = e in ...` with e a call to a non-total function is E-309. |
+| RV-20 | The workspace contains no simplifier crate, one evaluator, and no mask-mode code path. |
+| RV-21 | The specification does not use "5.1" for a post-measurement cycle. |
+| RV-22 | No Definition of Done in Annex H or Annex I contains a performance threshold. |
+
+## H.9 Definition of Done and conventions
+
+A crate is done for a stage when: its public items are documented; clippy is clean at the workspace baseline; the tests H.8 assigns to it for that stage are green; property and fuzz tests run in CI at reduced iterations; and a `SPEC_MAP.md` in the crate maps each public function to the rule or section it implements. All diagnostics are values of the single `Diag` type with a code of F.5. Library crates do not panic. `unsafe` is forbidden everywhere except, with a DECISIONS.md entry, in verai-eval.
+
+Performance is tracked, not gated: obligation latency, checker time on the corpus and interpreter steps per second are recorded as benchmarks in STATUS.md. No stage exit depends on a number (RV-22).
+
+## H.10 Reference CLAUDE.md
+
+```
+# CLAUDE.md -- VERAI 5.1 reference implementation
+
+You are implementing VERAI 5.1 per docs/spec/verai-5.1/ (start with README.md, then
+09-implementation-contract.md). The current stage and its exit criteria are in STATUS.md.
+
+## What this project is
+A small verified core language: affine usage with type-driven ceilings, Koka-style effect rows with
+one-shot and multishot effects, quantifier-free SMT refinements with lemma functions, and TCLP v2,
+a typed-holes JSON-RPC protocol between the checker and a code-generating model. Rust workspace.
+
+## Normativity when texts conflict
+Appendix C > Appendix B > Appendices A and P > Appendix F > prose of Parts II-V > Appendix E.
+Appendix E examples are acceptance tests: never edit an example to make it pass.
+A conflict is a deliverable: DECISIONS.md entry, flag in STATUS.md.
+
+## Hard rules
+- Never weaken, delete or special-case a failing test.
+- testsuite/audit/F-01..F-10 and testsuite/review/RV-01..RV-22 may only be strengthened.
+- A PT-4 counterexample (trap E-902 on an accepted program) is stop-the-line: it is a hole in the type system.
+- Never complete a spec table in code. Change the spec first; `veraic doc-check` must pass.
+- The core checker re-checks elaborator output; a core rejection there is E-903, fix the elaborator.
+- Solver UNKNOWN / timeout / crash is E-502, never acceptance. Solver hash pinned in verai.lock.
+- No panics in library crates; all errors are Diag with a code from Appendix F.5.
+- Do not start work of a later stage before the current stage's exit criteria are green.
+
+## Commands
+cargo build --workspace
+cargo test --workspace
+cargo run -p veraic -- parse FILE | fmt FILE | check FILE | run FILE | vc FILE
+cargo run -p veraic -- run --unchecked FILE
+cargo run -p veraic -- tclp-serve
+cargo run -p veraic -- doc-check
+
+## Crate map
+verai-syntax (A)  verai-core (2.1)  verai-elab (A.7)  verai-types (C, B.5, 4.4)
+verai-smt (4.7)   verai-eval (B, P, H.5)  verai-tclp (Part V, F)  veraic (CLI)
+
+## First things to test when something is weird
+- Mult laws (exhaustive) and Usage add / max / scale.
+- The gate: E.4 `leaky` must be E-305.
+- Capture: E.5 `bad` must be E-307.
+- Ceilings: E.3 double close must be E-301 with no annotation in the source.
+- A-normal form: every operand, scrutinee and condition is an atom after elaboration.
+```
