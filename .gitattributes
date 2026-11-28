@@ -1,0 +1,9 @@
+# Line endings are LF for everyone, on every platform. The specifications require
+# bit-identical generated output across platforms (snapshot tests, hashes, doc-check).
+* text=auto eol=lf
+
+# Never touch binary files.
+*.png binary
+*.jpg binary
+*.pdf binary
+*.docx binary
