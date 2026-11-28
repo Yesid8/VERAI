@@ -62,3 +62,20 @@ people nor agents read them as normative; earlier entries of this log that name 
 docs/spec/ refer to those files. The review of VERAI 5.0 is at docs/reviews/. A root README.md and
 a .gitignore were added. The licence is still an open owner decision: the repository is public and
 its README says that no rights are granted until a licence file is added.
+
+## D-005 (2026-11-28) — Diagnostic types live in verai-syntax; spans are byte offsets with a file id
+Task S0-01 (#1). `Span`, `Code` and `Diag` (H.2) are defined in verai-syntax and re-exported from its
+root. It is the crate every other VERAI crate depends on, and the only VERAI crate AURA's Stage S may
+depend on, so AURA's front end gets the same `Diag` without a further dependency. A `Span` is a
+half-open range of byte offsets into one source file, named by a `FileId`, because a program is the
+prelude followed by the files given on the command line (H.1); TCLP reports character offsets within
+the candidate text (F.1) and converts at its boundary. A diagnostic's severity is fixed by its code
+(only W-208 is a warning, F.5), so `Diag` has no way to set it separately. `Code` mirrors F.5 row by
+row, including each row's meaning verbatim, and a test compares it with the document until
+`veraic doc-check` (S0-10) covers the table.
+Alternatives considered: a ninth crate `verai-diag` (rejected: H.1 fixes the eight crates of the
+workspace); defining the types in verai-core (rejected: verai-syntax must not depend on it, and AURA
+Stage S may not); character offsets in spans (rejected: the lexer works on bytes, and converting is
+cheap where TCLP needs it); a span without a file (rejected: diagnostics in the prelude and in
+multi-file programs would be ambiguous). Spec sections affected: none (H.2 leaves field names and
+derives to the contributor, and no section names the crate that owns them).
