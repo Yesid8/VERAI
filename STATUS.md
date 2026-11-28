@@ -13,6 +13,52 @@
 - [ ] Regression RV-16 green (`veraic doc-check` for Appendix A and F.5, and the link check)
 - [x] RV-20, RV-21, RV-22 (checks on the repository and the document; green from the first commit)
 
+## Tareas de la etapa 0
+Small pieces of the exit criteria above, sized so that different people can take them in parallel.
+Interfaces are fixed by VERAI 5.1 Annex H.2 and H.3, so a task can start against them before the
+tasks it uses are merged. To take one, open an issue or draft PR named after its ID. A task being
+done does not tick an exit criterion: the criterion is ticked when its test is green in CI.
+
+- **S0-01 Diagnostics and spans (foundation).** `Span`, `Code` (mirroring F.5, never extending it)
+  and the `Diag` shape of H.2. Choosing the crate that owns them is a DECISIONS.md entry.
+  Used by: every other task. Done when: the types exist, are documented, and a parse error can be
+  returned as a `Diag` without a panic.
+- **S0-02 Lexer (A.1).** Token stream with spans, comments, string escapes, holes, keywords and
+  reserved type names. Raises E-101 and E-102. Done when: unit tests cover each token class of
+  A.1 and each lexical error.
+- **S0-03 Parser of types, rows and predicates (A.3, A.6).** `parse_type` and `parse_pred`, the
+  surface AST nodes for them (generic in the extension node, H.3), and the type-atom hook of
+  `SyntaxExt`. Done when: every type and predicate written in Appendix E and P.1 parses in a unit test.
+- **S0-04 Parser of expressions and patterns (A.4, A.5).** `parse_expr` and `parse_pattern`, their
+  AST nodes, the primary-expression hook of `SyntaxExt`, precedence and associativity of A.4.
+  Raises E-103, E-104 (including `match` without `end`) and E-105 in expression position.
+  Done when: the expression variants listed in `tools/grammar_check.py` parse in unit tests.
+- **S0-05 Parser of declarations and programs (A.2).** `parse_decl` and `parse_program`, the
+  declaration hook of `SyntaxExt`, multiplicity annotations on parameters and lets.
+  Done when: P.1 and every block of Appendix E parse as programs (criterion 1, with S0-07).
+- **S0-06 Pretty-printer and `veraic parse` / `veraic fmt`.** The inverse of the parser up to layout,
+  with the printer hook for extension nodes (H.3). Done when: a property test checks that
+  parse, print, parse is a fixpoint on every file of the corpus (criterion 2, half of RV-06).
+- **S0-07 Extraction of examples and the prelude.** Extract E.1..E.10 from
+  docs/spec/verai-5.1/07-examples.md into testsuite/examples/, each `-- REJECTED:` variant as a
+  separate test with its stated code, and P.1 into prelude/prelude.verai. Examples are never edited
+  to make them pass; a disagreement is a DECISIONS.md entry and a flag here. Done when: a test
+  parses every example (criterion 1, the other half of RV-06).
+- **S0-08 Corpus and oracle agreement.** Grow the corpus to at least 100 programs including the
+  examples, and add a harness that runs `parse_program` of
+  docs/spec/verai-5.1/tools/grammar_check.py (importable as a module; its command line takes no
+  file arguments) and verai-syntax on each file and fails on any disagreement. Done when:
+  criteria 2 and 3 are green in CI.
+- **S0-09 Golden tests per code (E-101..E-106).** Three triggering programs per code in
+  testsuite/golden/E-10x/, each with its expected code. Six independent sub-tasks, one per code.
+  Open question for E-106: at stage 0 there is no checker, so which command raises it
+  (`veraic parse`, or a check stub) needs a DECISIONS.md entry before its tests are written.
+  Done when: criterion 4 is green.
+- **S0-10 `veraic doc-check` for Appendix A and F.5, and the link check.** Extract the grammar of
+  Appendix A and the F.5 table from the spec, compare them with the mirrors in the crates, and check
+  that every reference to a section, rule, theorem, test, regression or diagnostic code resolves.
+  Done when: RV-16 is green (criterion 6).
+
 ## AURA Stage P exit criterion (AURA 3.2 Annex I.2)
 - [ ] Pilot report recorded in DECISIONS.md (regression R-19)
 

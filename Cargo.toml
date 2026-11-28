@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/verai-syntax",
+    "crates/verai-core",
+    "crates/verai-elab",
+    "crates/verai-types",
+    "crates/verai-smt",
+    "crates/verai-eval",
+    "crates/verai-tclp",
+    "crates/veraic",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# VERAI 5.1 H.9: `unsafe` is forbidden everywhere. verai-eval may relax this only
+# with a DECISIONS.md entry.
+[workspace.lints.rust]
+unsafe_code = "forbid"

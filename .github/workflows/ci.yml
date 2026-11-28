@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  rust:
+    name: cargo build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo build --workspace
+        run: cargo build --workspace --locked
+      - name: cargo test --workspace
+        run: cargo test --workspace --locked
+
+  grammar:
+    name: grammar recognisers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The recognisers exit 0 even on failure and print "ALL OK" or "FAILURES" as their
+      # last line, so the step checks that line.
+      - name: VERAI 5.1 grammar recogniser
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 docs/spec/verai-5.1/tools/grammar_check.py docs/spec/verai-5.1 | tee verai-grammar.log
+          test "$(tail -n 1 verai-grammar.log)" = "ALL OK"
+      - name: AURA 3.2 grammar recogniser
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2 | tee aura-grammar.log
+          test "$(tail -n 1 aura-grammar.log)" = "ALL OK"
