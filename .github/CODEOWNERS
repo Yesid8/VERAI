@@ -1,0 +1,11 @@
+# Who must approve a change, by path. The last matching line wins.
+# Everything, by default:
+*                       @Yesid8
+
+# The specifications and the decision log: a change here is a change to the language.
+/docs/spec/             @Yesid8
+/DECISIONS.md           @Yesid8
+
+# Regression tests may only be strengthened (CLAUDE.md, CONTRIBUTING.md).
+/testsuite/audit/       @Yesid8
+/testsuite/review/      @Yesid8

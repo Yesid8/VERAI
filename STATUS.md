@@ -16,7 +16,7 @@
 ## Tareas de la etapa 0
 Small pieces of the exit criteria above, sized so that different people can take them in parallel.
 Interfaces are fixed by VERAI 5.1 Annex H.2 and H.3, so a task can start against them before the
-tasks it uses are merged. To take one, open an issue or draft PR named after its ID. A task being
+tasks it uses are merged. Each task is a GitHub issue with the label `etapa-0`; to take one, follow CONTRIBUTING.md (claim the issue, open a draft PR). A task being
 done does not tick an exit criterion: the criterion is ticked when its test is green in CI.
 
 - **S0-01 Diagnostics and spans (foundation).** `Span`, `Code` (mirroring F.5, never extending it)
