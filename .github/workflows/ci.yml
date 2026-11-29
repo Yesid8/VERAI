@@ -25,17 +25,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # The recognisers exit 0 even on failure and print "ALL OK" or "FAILURES" as their
-      # last line, so the step checks that line.
+      # Each recogniser exits 0 when everything parses and 1 on a failure (#16).
       - name: VERAI 5.1 grammar recogniser
-        shell: bash
-        run: |
-          set -o pipefail
-          python3 docs/spec/verai-5.1/tools/grammar_check.py docs/spec/verai-5.1 | tee verai-grammar.log
-          test "$(tail -n 1 verai-grammar.log)" = "ALL OK"
+        run: python3 docs/spec/verai-5.1/tools/grammar_check.py docs/spec/verai-5.1
       - name: AURA 3.2 grammar recogniser
+        run: python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
+      # A recogniser that cannot fail checks nothing: give each a file that is not a program.
+      - name: The recognisers reject a malformed file
         shell: bash
         run: |
-          set -o pipefail
-          python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2 | tee aura-grammar.log
-          test "$(tail -n 1 aura-grammar.log)" = "ALL OK"
+          printf 'def f( : Int = "open\n' > "$RUNNER_TEMP/bad.verai"
+          for spec in verai-5.1 aura-3.2; do
+            if python3 docs/spec/$spec/tools/grammar_check.py docs/spec/$spec "$RUNNER_TEMP/bad.verai"; then
+              echo "$spec: the recogniser accepted a malformed file"; exit 1
+            fi
+          done
