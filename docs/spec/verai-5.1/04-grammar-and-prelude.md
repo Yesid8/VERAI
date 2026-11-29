@@ -13,6 +13,7 @@ ident        (lower | '_') (letter | digit | '_' | '\'')*        but not a keywo
 tyid         upper (letter | digit | '_')*                       but not a reserved type name
 intlit       digit+                                              decimal, arbitrary precision; no sign
 strlit       '"' (char | '\"' | '\\' | '\n' | '\t' | '\u{' hex+ '}')* '"'
+char         any character except '"', '\' and a line break
 hole         '?' ident                                           TCLP sessions only (Part V)
 mult         '0' | '1' | 'w'
 ```
@@ -22,6 +23,10 @@ Keywords: `affine alias decreases def do effect else end false fn forall get han
 Reserved type names: `Int Bool Str Unit Ref Cap Hnd Cont`.
 
 `0` and `1` are multiplicities only directly after the `:` of a binder; everywhere else they are integer literals. `w` is a keyword so that it can never be read as a type variable.
+
+The punctuation and operator tokens are the quoted terminals of A.2 to A.6 that contain neither a letter nor `_`; where one is a prefix of another, the longest match is taken, and `--` always starts a comment.
+
+Lexical details. Characters outside ASCII may appear only in comments and in string literals; anywhere else they are unexpected characters (E-101). A carriage return is whitespace. A string literal does not span lines: a line break or the end of input before its closing quote is E-102, as is any escape not listed above. The digits of `\u{...}` must name a Unicode scalar value (E-102 otherwise). A `?` that no `ident` follows is an unexpected character (E-101); a hole named by a keyword is E-105.
 
 ## A.2 Declarations
 
