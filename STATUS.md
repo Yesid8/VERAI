@@ -46,8 +46,8 @@ done does not tick an exit criterion: the criterion is ticked when its test is g
   parses every example (criterion 1, the other half of RV-06).
 - **S0-08 Corpus and oracle agreement.** (#8) Grow the corpus to at least 100 programs including the
   examples, and add a harness that runs `parse_program` of
-  docs/spec/verai-5.1/tools/grammar_check.py (importable as a module; its command line takes no
-  file arguments) and verai-syntax on each file and fails on any disagreement. Done when:
+  docs/spec/verai-5.1/tools/grammar_check.py (importable as a module; its command line also takes
+  files and exits 1 on a failure) and verai-syntax on each file and fails on any disagreement. Done when:
   criteria 2 and 3 are green in CI.
 - **S0-09 Golden tests per code (E-101..E-106).** (E-101 #10, E-102 #11, E-103 #12, E-104 #13, E-105 #14; E-106 see #15) Three triggering programs per code in
   testsuite/golden/E-10x/, each with its expected code. Six independent sub-tasks, one per code.

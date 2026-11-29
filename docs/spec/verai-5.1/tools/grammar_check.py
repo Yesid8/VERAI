@@ -17,8 +17,9 @@ def lex(src):
             j = src.find("\n", i); i = n if j < 0 else j; continue
         if c == '"':
             j = i + 1
-            while src[j] != '"':
+            while j < n and src[j] != '"':
                 j += 2 if src[j] == "\\" else 1
+            if j >= n: raise SyntaxError(f"E-102 unterminated string literal at {i}")
             toks.append(("str", src[i:j + 1])); i = j + 1; continue
         if c.isdigit():
             j = i
@@ -388,8 +389,11 @@ def parse_expr(src):
     return True
 
 if __name__ == "__main__":
+    # usage: grammar_check.py SPEC_DIR [FILE...]   exit status: 0 all parse, 1 a failure, 2 bad usage
+    if len(sys.argv) < 2:
+        print("usage: grammar_check.py SPEC_DIR [FILE...]", file=sys.stderr); sys.exit(2)
     spec = sys.argv[1]
-    ex = open(spec + "/07-examples.md").read()
+    ex = open(spec + "/07-examples.md", encoding="utf-8").read()
     blocks = re.findall(r"```\n(.*?)```", ex, re.S)
     ok = True
     for n, b in enumerate(blocks):
@@ -400,7 +404,7 @@ if __name__ == "__main__":
     whole = "\n".join(blocks)
     try: parse_program(whole); print(f"examples: {len(blocks)} blocks parse, and they parse as one program")
     except SyntaxError as e: ok = False; print("concatenated:", e)
-    gp = open(spec + "/04-grammar-and-prelude.md").read()
+    gp = open(spec + "/04-grammar-and-prelude.md", encoding="utf-8").read()
     prelude = re.search(r"## P.1 Prelude declarations\n\n```\n(.*?)```", gp, re.S).group(1)
     try: parse_program(prelude); print("prelude P.1 parses")
     except SyntaxError as e: ok = False; print("prelude:", e)
@@ -433,4 +437,9 @@ if __name__ == "__main__":
     for kind, src in variants:
         try: (parse_program if kind == "decl" else parse_expr)(src)
         except SyntaxError as e: ok = False; print("variant fails:", src[:70], "::", e)
+    # further arguments: files, each parsed as a whole program
+    for name in sys.argv[2:]:
+        try: parse_program(open(name, encoding="utf-8").read()); print("parses:", name)
+        except SyntaxError as e: ok = False; print("FAILS:", name, "::", e)
     print("ALL OK" if ok else "FAILURES")
+    sys.exit(0 if ok else 1)
