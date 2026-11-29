@@ -18,7 +18,8 @@ def lex(src):
             j = src.find("\n", i); i = n if j < 0 else j; continue
         if c == '"':
             j = i + 1
-            while src[j] != '"': j += 2 if src[j] == "\\" else 1
+            while j < n and src[j] != '"': j += 2 if src[j] == "\\" else 1
+            if j >= n: raise SyntaxError(f"E-102 unterminated string literal at {i}")
             toks.append(("str", src[i:j + 1])); i = j + 1; continue
         if c == "#" and re.match(r"#[0-9a-fA-F]{6,8}\b", src[i:]):
             m = re.match(r"#[0-9a-fA-F]{6,8}", src[i:]); toks.append(("color", m.group(0))); i += len(m.group(0)); continue
@@ -323,8 +324,11 @@ def parse_program(src):
     p = A(lex(src)); p.program(); return True
 
 if __name__ == "__main__":
+    # usage: grammar_check.py SPEC_DIR [FILE...]   exit status: 0 all parse, 1 a failure, 2 bad usage
+    if len(sys.argv) < 2:
+        print("usage: grammar_check.py SPEC_DIR [FILE...]", file=sys.stderr); sys.exit(2)
     spec = sys.argv[1]
-    ex = open(spec + "/07-examples.md").read()
+    ex = open(spec + "/07-examples.md", encoding="utf-8").read()
     blocks = re.findall(r"```\n(.*?)```", ex, re.S)
     ok = True
     for n, b in enumerate(blocks):
@@ -335,7 +339,8 @@ if __name__ == "__main__":
         try: parse_program("\n".join(blocks)); print(f"examples: {len(blocks)} blocks parse, and they parse as one program")
         except SyntaxError as e: ok = False; print("concatenated:", e)
     for name in sys.argv[2:]:
-        txt = open(name).read()
+        txt = open(name, encoding="utf-8").read()
         try: parse_program(txt); print("parses:", os.path.basename(name))
         except SyntaxError as e: ok = False; print("FAILS:", os.path.basename(name), e)
     print("ALL OK" if ok else "FAILURES")
+    sys.exit(0 if ok else 1)

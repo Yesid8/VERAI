@@ -79,3 +79,35 @@ Stage S may not); character offsets in spans (rejected: the lexer works on bytes
 cheap where TCLP needs it); a span without a file (rejected: diagnostics in the prelude and in
 multi-file programs would be ambiguous). Spec sections affected: none (H.2 leaves field names and
 derives to the contributor, and no section names the crate that owns them).
+
+## D-006 (2026-11-29) — Lexical details that A.1 left open
+Task S0-02 (#2). Writing the lexer needed five answers that A.1 did not give. They are now stated
+in A.1, in the same change:
+1. `char`, used by `strlit`, was undefined. It is any character except `"`, `\` and a line break,
+   so a string literal does not span lines; a line break or the end of input before the closing
+   quote is E-102.
+2. "The surface syntax is ASCII" is read as: tokens are ASCII, and characters outside ASCII may
+   appear in comments and string literals only (E-101 elsewhere). Requiring `\u{...}` for every
+   accented letter of a user-facing string would make AURA's text content unreadable.
+3. A carriage return is whitespace, so files with Windows line endings lex the same.
+4. The digits of `\u{...}` must name a Unicode scalar value: surrogates and values above 10FFFF
+   are E-102, because a `Str` value could not hold them.
+5. A `?` that no `ident` follows is E-101. A hole named by a keyword (`?let`) is E-105, raised by
+   the lexer because the hole is a single token; `?_` is not a hole, since `_` alone is the wildcard.
+A.1 also now says where the punctuation tokens come from (the quoted terminals of A.2 to A.6,
+longest match, `--` always a comment), which the lexer and `tools/grammar_check.py` already did.
+The lexer reports every lexical error and goes on, and still produces a token for a malformed
+string or hole, so that one run reports all errors and the parser can continue; this is an
+implementation choice, not a rule of the language. `Lexed` keeps the spans of comments, which are
+not tokens, for `veraic fmt` (S0-06). `lex_with_keywords` is the lexer's share of H.3 (a client
+registers extra keywords); the `SyntaxExt` trait itself belongs to S0-03..S0-05.
+Agreement with the recogniser: on the 20 blocks of Appendix E, the prelude P.1 and the 22 variants
+of `tools/grammar_check.py`, the two lexers give the same 2,027 tokens (checked once with a throwaway script, not a
+test yet: S0-08). On malformed input the recogniser is more permissive: it accepts an apostrophe in
+a `tyid`, letters outside ASCII in names, strings that span lines and `?_`. That is a matter for #16
+and S0-08, which compare the two on well-formed programs.
+Alternatives considered: strings that span lines (rejected: an unclosed quote would swallow the
+rest of the file and give one useless error); ASCII-only strings (rejected, point 2); E-101 for
+`?let` (rejected: E-105 names the actual mistake); stopping at the first error (rejected: H.9 asks
+for diagnostics, and a parser built on this needs the rest of the tokens).
+Spec sections affected: A.1 (one line added to the lexical grammar, two paragraphs after it).

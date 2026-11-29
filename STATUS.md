@@ -22,7 +22,7 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
 
 - **S0-01 Diagnostics and spans.** (#1, done) `Span`, `Code` (a mirror of F.5) and the `Diag` shape
   of H.2, with a test that compares `Code` with F.5.
-- **S0-02 Lexer (A.1).** (#2, PR #19) Tokens with spans for every token class of A.1. Raises E-101,
+- **S0-02 Lexer (A.1).** (#2, done) Tokens with spans for every token class of A.1. Raises E-101,
   E-102, and E-105 for a hole named by a keyword. A test compares the keywords, the reserved type
   names and the punctuation with Appendix A.
 - **S0-A Parser (A.2 to A.6).** (#3) The entry points, the surface AST generic in an extension node,
@@ -35,16 +35,17 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
   nobody has taken it when S0-B starts, S0-B includes it.
 - **S0-B Printer, `veraic parse` / `fmt`, corpus and oracle agreement.** (#6) The pretty-printer and
   the two commands; a corpus of at least 100 programs including Appendix E; the parse, print, parse
-  fixpoint on it; a harness that runs verai-syntax and docs/spec/verai-5.1/tools/grammar_check.py on
-  every corpus file and fails on any disagreement. Done when: criteria 2 and 3 are green in CI (and
-  the second half of RV-06). Replaces the former #6 and #8.
+  fixpoint on it; a harness that runs verai-syntax and docs/spec/verai-5.1/tools/grammar_check.py
+  (which takes files and exits 1 on a failure) on every corpus file and fails on any disagreement.
+  Done when: criteria 2 and 3 are green in CI (and the second half of RV-06). Replaces the former #6
+  and #8.
 - **S0-C Golden tests per code and `veraic doc-check`.** (#9) Three golden tests per lexical and
   syntactic code in testsuite/golden/, the harness that runs them, and `veraic doc-check` for
   Appendix A and F.5 with the link check. It includes resolving #15 (E-106 cannot be raised at
   stage 0). Done when: criteria 4 and 6 (RV-16) are green in CI and #15 is closed. Replaces the
   former #9 and #10 to #14.
 - **Related issues.** #15 (spec: E-106 cannot be raised at stage 0; resolved within S0-C); #16
-  (grammar recognisers: exit status and file arguments, PR #20; simplifies the harness of S0-B).
+  (grammar recognisers: exit status and file arguments, done).
 
 ## AURA Stage P exit criterion (AURA 3.2 Annex I.2)
 - [ ] Pilot report recorded in DECISIONS.md (regression R-19) (#17)
