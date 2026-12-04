@@ -160,6 +160,10 @@ pprim  ::= ident | intlit | strlit | 'true' | 'false' | '(' ')'
 
 A parenthesised `patom` is read as a term when it can be and as a parenthesised predicate otherwise. A `patom` that is a single `pterm` must have sort Bool. Linearity (one operand of `*` a literal; the right operand of `/` and `%` a non-zero literal) is checked after parsing (E-503).
 
+Syntax errors. Where no production of A.2 to A.6 can continue, the error is E-104 if the input ends while a `(`, `[` or `{` is open, or if the token is a `)`, `]` or `}` that does not close the innermost one open (the `[` and `)` of a `forall` interval are not brackets for this purpose), and also if the token after the last arm of a `match` is not `end`. It is E-105 if the token is a keyword or a reserved type name where the grammar expects a name: of a declaration, definition, parameter, type parameter, constructor, field, effect, operation, permission, binder or row variable. Otherwise it is E-103, and the message says what was expected. A program with a lexical error (A.1) is not parsed, so only the lexical errors are reported.
+
+Nesting limit. A phrase is a part of a program derived from `expr`, `ty`, `pat`, `pred` or `pterm`, or from a nonterminal through which they derive their alternatives (`seq` to `primary`, `tyapp` and `tyatom`, `pimp` to `patom`, `pmul` to `pprim`). Each application of a binary operator, read with the associativity given above, and each suffix of a `postfix` is a phrase of its own; phrases that span the same tokens are one phrase. The nesting depth of a program is the largest number of its phrases that can be listed so that each lies strictly inside the one before; `((x))` has depth 3, and so does `let a = 1 in let b = 2 in x`. A program whose nesting depth exceeds 256 is rejected with E-103. Lists are not nesting: a call may have any number of arguments, a `match` any number of arms, a program any number of declarations.
+
 ## A.7 Elaboration to the core
 
 Elaboration is type-directed: it runs together with bidirectional type inference over the surface program and produces core terms, which the core checker then checks independently (H.4). Its steps:

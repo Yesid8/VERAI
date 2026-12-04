@@ -320,7 +320,7 @@ pub enum TyKind<X: Ext = NoExt> {
         /// The result type.
         ret: Box<Ty<X>>,
         /// The row, if written.
-        row: Option<Row>,
+        row: Option<Box<Row>>,
     },
     /// `tyapp '-' mult '->' ty ('!' row)?`, the unary sugar `t -m-> s ! eps`.
     Arrow {
@@ -331,7 +331,7 @@ pub enum TyKind<X: Ext = NoExt> {
         /// The result type.
         ret: Box<Ty<X>>,
         /// The row, if written.
-        row: Option<Row>,
+        row: Option<Box<Row>>,
     },
     /// `tyid tyatom*`: a datatype or alias, applied to its arguments (none for a bare `tyid`).
     Named {
@@ -357,7 +357,7 @@ pub enum TyKind<X: Ext = NoExt> {
         /// The result type of the handler.
         ret: Box<Ty<X>>,
         /// The row of its clauses.
-        row: Row,
+        row: Box<Row>,
     },
     /// `'Cont' '[' mult ']' '(' ty ',' ty ',' row ')'`, mult `1` or `w`.
     Cont {
@@ -368,7 +368,7 @@ pub enum TyKind<X: Ext = NoExt> {
         /// Its result type.
         ret: Box<Ty<X>>,
         /// Its row.
-        row: Row,
+        row: Box<Row>,
     },
     /// `'(' ty ')'`
     Paren(Box<Ty<X>>),
@@ -492,9 +492,9 @@ pub enum ExprKind<X: Ext = NoExt> {
         /// The parameters, at least one.
         params: Vec<Param<X>>,
         /// The result type, if written.
-        ret: Option<Ty<X>>,
+        ret: Option<Box<Ty<X>>>,
         /// The row, if written (only with a result type).
-        row: Option<Row>,
+        row: Option<Box<Row>>,
         /// The body.
         body: Box<Expr<X>>,
     },
@@ -625,7 +625,7 @@ pub enum LetLhs<X: Ext = NoExt> {
         /// The multiplicity, if written.
         mult: Option<MultAnn>,
         /// The type, if written.
-        ty: Option<Ty<X>>,
+        ty: Option<Box<Ty<X>>>,
     },
     /// `'(' ident ',' ident ')'`
     Pair(Name, Name),
@@ -741,9 +741,9 @@ pub enum PredKind {
         /// The comparison.
         op: BinOp,
         /// The left term.
-        lhs: PTerm,
+        lhs: Box<PTerm>,
         /// The right term.
-        rhs: PTerm,
+        rhs: Box<PTerm>,
     },
     /// A term alone, of type `Bool`.
     Term(PTerm),
@@ -822,4 +822,274 @@ pub enum PTermKind {
         /// The `else` term.
         els: Box<PTerm>,
     },
+}
+
+// ---------------------------------------------------------------------------------------------
+// The nesting depth of A.6
+
+/// A phrase as the nesting limit of A.6 counts them: an expression, type, pattern, predicate or
+/// predicate term.
+enum Phrase<'a, X: Ext> {
+    Expr(&'a Expr<X>),
+    Ty(&'a Ty<X>),
+    Pat(&'a Pat),
+    Pred(&'a Pred),
+    PTerm(&'a PTerm),
+}
+
+// By hand: a derive would require `X: Copy`, and a phrase holds only references.
+impl<X: Ext> Clone for Phrase<'_, X> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<X: Ext> Copy for Phrase<'_, X> {}
+
+impl<'a, X: Ext> Phrase<'a, X> {
+    fn span(self) -> Span {
+        match self {
+            Phrase::Expr(e) => e.span,
+            Phrase::Ty(t) => t.span,
+            Phrase::Pat(p) => p.span,
+            Phrase::Pred(p) => p.span,
+            Phrase::PTerm(t) => t.span,
+        }
+    }
+
+    /// The phrases directly inside this one. Rows, names and the other parts of the tree that are
+    /// not phrases are not listed; the phrases inside them are.
+    fn children(self, out: &mut Vec<Phrase<'a, X>>) {
+        match self {
+            Phrase::Expr(e) => expr_children(e, out),
+            Phrase::Ty(t) => ty_children(t, out),
+            Phrase::Pat(p) => {
+                if let PatKind::Ctor { args: ps, .. } | PatKind::Tuple(ps) = &p.kind {
+                    out.extend(ps.iter().map(Phrase::Pat));
+                }
+            }
+            Phrase::Pred(p) => match &p.kind {
+                PredKind::Implies(a, b) | PredKind::Or(a, b) | PredKind::And(a, b) => {
+                    out.extend([Phrase::Pred(a), Phrase::Pred(b)]);
+                }
+                PredKind::Not(a) | PredKind::Paren(a) => out.push(Phrase::Pred(a)),
+                PredKind::Forall { body, .. } => out.push(Phrase::Pred(body)),
+                PredKind::Cmp { lhs, rhs, .. } => {
+                    out.extend([Phrase::PTerm(lhs), Phrase::PTerm(rhs)]);
+                }
+                PredKind::Term(t) => out.push(Phrase::PTerm(t)),
+            },
+            Phrase::PTerm(t) => match &t.kind {
+                PTermKind::Binary { lhs, rhs, .. } | PTermKind::Pair(lhs, rhs) => {
+                    out.extend([Phrase::PTerm(lhs), Phrase::PTerm(rhs)]);
+                }
+                PTermKind::Neg(a) | PTermKind::Paren(a) => out.push(Phrase::PTerm(a)),
+                PTermKind::Call { args, .. } | PTermKind::Ctor { args, .. } => {
+                    out.extend(args.iter().map(Phrase::PTerm));
+                }
+                PTermKind::If { cond, then, els } => {
+                    out.extend([Phrase::Pred(cond), Phrase::PTerm(then), Phrase::PTerm(els)]);
+                }
+                PTermKind::Var(_)
+                | PTermKind::Int(_)
+                | PTermKind::Str(_)
+                | PTermKind::Bool(_)
+                | PTermKind::Unit => {}
+            },
+        }
+    }
+}
+
+fn params_children<'a, X: Ext>(params: &'a [Param<X>], out: &mut Vec<Phrase<'a, X>>) {
+    out.extend(params.iter().map(|p| Phrase::Ty(&p.ty)));
+}
+
+fn expr_children<'a, X: Ext>(e: &'a Expr<X>, out: &mut Vec<Phrase<'a, X>>) {
+    use Phrase as P;
+    match &e.kind {
+        ExprKind::Let { lhs, rhs, body } => {
+            if let LetLhs::Bind { ty: Some(ty), .. } = lhs {
+                out.push(P::Ty(&**ty));
+            }
+            out.extend([P::Expr(&**rhs), P::Expr(&**body)]);
+        }
+        ExprKind::If { cond, then, els } => {
+            out.extend([P::Expr(&**cond), P::Expr(&**then), P::Expr(&**els)]);
+        }
+        ExprKind::Match { scrut, arms } => {
+            out.push(P::Expr(&**scrut));
+            for arm in arms {
+                out.extend([P::Pat(&arm.pat), P::Expr(&arm.body)]);
+            }
+        }
+        ExprKind::Fn {
+            params, ret, body, ..
+        } => {
+            params_children(params, out);
+            if let Some(ret) = ret {
+                out.push(P::Ty(&**ret));
+            }
+            out.push(P::Expr(&**body));
+        }
+        ExprKind::Handle {
+            body: a,
+            handler: b,
+        }
+        | ExprKind::Seq(a, b)
+        | ExprKind::Binary { lhs: a, rhs: b, .. }
+        | ExprKind::Put(a, b) => out.extend([P::Expr(&**a), P::Expr(&**b)]),
+        ExprKind::Unary { operand: a, .. }
+        | ExprKind::Field { record: a, .. }
+        | ExprKind::Paren(a)
+        | ExprKind::Do { arg: a, .. }
+        | ExprKind::Resume { arg: a, .. }
+        | ExprKind::New(a)
+        | ExprKind::Get(a) => out.push(P::Expr(&**a)),
+        ExprKind::Call { callee, args } => {
+            out.push(P::Expr(&**callee));
+            out.extend(args.iter().map(P::Expr));
+        }
+        ExprKind::TyApp { callee, tys, .. } => {
+            out.push(P::Expr(&**callee));
+            out.extend(tys.iter().map(P::Ty));
+        }
+        ExprKind::Ctor { args: es, .. } | ExprKind::Tuple(es) => out.extend(es.iter().map(P::Expr)),
+        ExprKind::Record(fields) => out.extend(fields.iter().map(|f| P::Expr(&f.value))),
+        ExprKind::Unfold { args, .. } => out.extend(args.iter().map(P::PTerm)),
+        ExprKind::Handler {
+            ret_body, clauses, ..
+        } => {
+            out.push(P::Expr(&**ret_body));
+            out.extend(clauses.iter().map(|c| P::Expr(&c.body)));
+        }
+        ExprKind::Var(_)
+        | ExprKind::Int(_)
+        | ExprKind::Str(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Unit
+        | ExprKind::Hole(_)
+        | ExprKind::Ext(_) => {}
+    }
+}
+
+fn ty_children<'a, X: Ext>(t: &'a Ty<X>, out: &mut Vec<Phrase<'a, X>>) {
+    use Phrase as P;
+    match &t.kind {
+        TyKind::Fun { params, ret, .. } => {
+            out.extend(params.iter().map(|p| P::Ty(&p.ty)));
+            out.push(P::Ty(&**ret));
+        }
+        TyKind::Arrow { arg: a, ret: b, .. }
+        | TyKind::Hnd { arg: a, ret: b, .. }
+        | TyKind::Cont { arg: a, ret: b, .. } => out.extend([P::Ty(&**a), P::Ty(&**b)]),
+        TyKind::Named { args: ts, .. } | TyKind::Tuple(ts) => out.extend(ts.iter().map(P::Ty)),
+        TyKind::Ref(a) | TyKind::Paren(a) => out.push(P::Ty(&**a)),
+        TyKind::Refine { base, pred, .. } => out.extend([P::Ty(&**base), P::Pred(pred)]),
+        TyKind::Record(fields) => out.extend(fields.iter().map(|f| P::Ty(&f.ty))),
+        TyKind::Base(_) | TyKind::Var(_) | TyKind::Cap(_) | TyKind::Ext(_) => {}
+    }
+}
+
+fn decl_roots<'a, X: Ext>(d: &'a Decl<X>, out: &mut Vec<Phrase<'a, X>>) {
+    use Phrase as P;
+    match &d.kind {
+        DeclKind::Type(t) => {
+            for c in t.ctors.iter().flatten() {
+                out.extend(c.fields.iter().map(P::Ty));
+            }
+        }
+        DeclKind::Alias(a) => out.push(P::Ty(&a.ty)),
+        DeclKind::Effect(e) => {
+            for op in &e.ops {
+                out.extend([P::Ty(&op.arg), P::Ty(&op.ret)]);
+            }
+        }
+        DeclKind::Permission(_) | DeclKind::Ext(_) => {}
+        DeclKind::Primitive(p) => {
+            params_children(&p.params, out);
+            out.push(P::Ty(&p.ret));
+        }
+        DeclKind::Def(d) => {
+            params_children(&d.params, out);
+            out.push(P::Ty(&d.ret));
+            if let Some(m) = &d.decreases {
+                out.push(P::PTerm(m));
+            }
+            out.push(P::Expr(&d.body));
+        }
+    }
+}
+
+/// The first phrase, in a depth-first walk, that more than `limit` phrases enclose, each strictly
+/// inside the next (A.6); phrases with the same span are one phrase. Iterative, so it runs in
+/// constant stack on any tree.
+fn first_deeper_than<'a, X: Ext>(roots: Vec<Phrase<'a, X>>, limit: usize) -> Option<Span> {
+    let mut stack: Vec<(Phrase<'a, X>, usize)> = roots.into_iter().map(|r| (r, 1)).collect();
+    let mut kids = Vec::new();
+    while let Some((node, depth)) = stack.pop() {
+        if depth > limit {
+            return Some(node.span());
+        }
+        let span = node.span();
+        node.children(&mut kids);
+        for k in kids.drain(..) {
+            let d = if k.span() == span { depth } else { depth + 1 };
+            stack.push((k, d));
+        }
+    }
+    None
+}
+
+/// The nesting depth of A.6, for the nodes that can be checked against its limit.
+pub trait Nesting {
+    /// The span of a phrase nested more than `limit` deep, if there is one.
+    fn deeper_than(&self, limit: usize) -> Option<Span>;
+}
+
+impl<X: Ext> Nesting for Program<X> {
+    fn deeper_than(&self, limit: usize) -> Option<Span> {
+        let mut roots = Vec::new();
+        for d in &self.decls {
+            decl_roots(d, &mut roots);
+        }
+        first_deeper_than(roots, limit)
+    }
+}
+
+impl<X: Ext> Nesting for Decl<X> {
+    fn deeper_than(&self, limit: usize) -> Option<Span> {
+        let mut roots = Vec::new();
+        decl_roots(self, &mut roots);
+        first_deeper_than(roots, limit)
+    }
+}
+
+impl<X: Ext> Nesting for Expr<X> {
+    fn deeper_than(&self, limit: usize) -> Option<Span> {
+        first_deeper_than(vec![Phrase::Expr(self)], limit)
+    }
+}
+
+impl<X: Ext> Nesting for Ty<X> {
+    fn deeper_than(&self, limit: usize) -> Option<Span> {
+        first_deeper_than(vec![Phrase::Ty(self)], limit)
+    }
+}
+
+impl Nesting for Pat {
+    fn deeper_than(&self, limit: usize) -> Option<Span> {
+        first_deeper_than::<NoExt>(vec![Phrase::Pat(self)], limit)
+    }
+}
+
+impl Nesting for Pred {
+    fn deeper_than(&self, limit: usize) -> Option<Span> {
+        first_deeper_than::<NoExt>(vec![Phrase::Pred(self)], limit)
+    }
+}
+
+impl Nesting for PTerm {
+    fn deeper_than(&self, limit: usize) -> Option<Span> {
+        first_deeper_than::<NoExt>(vec![Phrase::PTerm(self)], limit)
+    }
 }

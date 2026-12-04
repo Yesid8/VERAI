@@ -26,7 +26,8 @@ pub use ast::{Ext, NoExt, Program};
 pub use diag::{Code, Diag, Group, Model, ModelEntry, Note, Severity};
 pub use lexer::{Lexed, lex, lex_with_keywords};
 pub use parser::{
-    MAX_NESTING, Parser, Plain, SyntaxExt, parse_fragment, parse_source, parse_source_with,
+    MAX_NESTING, PARSE_STACK_SIZE, Parser, Plain, SyntaxExt, parse_fragment, parse_source,
+    parse_source_with,
 };
 pub use span::{FileId, Span};
 pub use token::{Keyword, ReservedTy, Sym, Token, TokenKind};

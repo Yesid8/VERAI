@@ -10,9 +10,20 @@
 //! E-104 (unbalanced delimiter, or `match` without `end`) and E-105 (keyword or reserved type name
 //! where an identifier is required). Two places of A.3 and A.6 where a production cannot be chosen
 //! from the next token are parsed through a cover form (see [`Parser::parse_type`] and the
-//! predicate atoms), and chains of `let`, `if`, `fn`, `handle` and `;` are parsed by iteration, so
-//! that a long function body does not deepen the recursion. Nesting deeper than [`MAX_NESTING`] is
-//! rejected with E-103 (DECISIONS.md D-007).
+//! predicate atoms), and chains of `let`, `if`, `fn`, `handle`, `;`, `do`, prefix operators and
+//! postfix suffixes are parsed by iteration, so that a long function body does not deepen the
+//! recursion.
+//!
+//! **Nesting limit** (A.6, DECISIONS.md D-007). A program whose nesting depth, as A.6 defines it,
+//! exceeds [`MAX_NESTING`] is E-103; every other program is accepted. The depth of the finished
+//! tree is measured exactly, without recursion, by [`Nesting`]. While parsing, two caps keep the
+//! parser's own stack bounded, and each fires only when the depth already exceeds the limit: a
+//! single chain (of `let`s, operators, suffixes, ...) longer than [`MAX_NESTING`] links, and a
+//! recursion deeper than `MAX_RECURSION` levels (each level is a phrase strictly inside the one
+//! before, except that a predicate and the term it consists of can be two levels for one phrase).
+//! The functions that parse text ([`parse_source`], [`parse_source_with`], [`parse_fragment`]) run
+//! on a thread of [`PARSE_STACK_SIZE`] bytes, where a rejected tree is also dropped; a caller of
+//! the `Parser` methods should give its own thread as much, and check [`Nesting`] itself.
 
 use crate::ast::*;
 use crate::diag::{Code, Diag, Note};
@@ -20,11 +31,54 @@ use crate::lexer::lex_with_keywords;
 use crate::span::{FileId, Span};
 use crate::token::{Keyword, ReservedTy, Sym, Token, TokenKind};
 
-/// How deeply expressions, types, patterns and predicates may nest (DECISIONS.md D-007, A.1).
-///
-/// Each nested expression, type, pattern, predicate or predicate term counts one level; a chain of
-/// `let`, `if`, `fn`, `handle`, `;` or operators does not deepen the nesting.
+/// The largest nesting depth (A.6) of an accepted program (DECISIONS.md D-007).
 pub const MAX_NESTING: usize = 256;
+
+/// The deepest recursion of the parser on a program within the limit is at most twice its nesting
+/// depth; beyond this the depth certainly exceeds [`MAX_NESTING`].
+const MAX_RECURSION: usize = 2 * MAX_NESTING + 16;
+
+/// The stack of the thread on which [`parse_source`], [`parse_source_with`] and
+/// [`parse_fragment`] run (D-007). It holds `MAX_RECURSION` levels of the parser in a build
+/// without optimisation, and the recursive drop of the deepest tree the caps let through before
+/// the depth check rejects it. Only what is used is committed by the operating system.
+pub const PARSE_STACK_SIZE: usize = 64 << 20;
+
+fn too_deep(span: Span) -> Diag {
+    Diag::new(
+        Code::E103,
+        span,
+        format!("nesting deeper than {MAX_NESTING} levels (A.6)"),
+    )
+}
+
+/// Rejects a parsed tree nested more than [`MAX_NESTING`] deep, on the parsing thread, so that the
+/// caller never drops (or walks) a tree deeper than the limit.
+fn within_limit<T: Nesting>(value: T) -> Result<T, Vec<Diag>> {
+    match value.deeper_than(MAX_NESTING) {
+        Some(span) => Err(vec![too_deep(span)]),
+        None => Ok(value),
+    }
+}
+
+/// Runs `f` on a thread with a stack of [`PARSE_STACK_SIZE`] bytes, or on this thread if no thread
+/// can be started.
+fn on_parse_stack<T: Send>(f: impl Fn() -> T + Sync) -> T {
+    std::thread::scope(|scope| {
+        let spawned = std::thread::Builder::new()
+            .name("verai-parse".into())
+            .stack_size(PARSE_STACK_SIZE)
+            .spawn_scoped(scope, &f);
+        match spawned {
+            Ok(handle) => match handle.join() {
+                Ok(value) => value,
+                // The parser does not panic; if it ever did, the panic continues here.
+                Err(payload) => std::panic::resume_unwind(payload),
+            },
+            Err(_) => f(),
+        }
+    })
+}
 
 /// A client front end's extension of the grammar (H.3).
 ///
@@ -93,36 +147,42 @@ pub fn parse_source(file: FileId, src: &str) -> Result<Program, Vec<Diag>> {
 }
 
 /// Lexes `src` with the client's keywords and parses it as a program, calling the client's hooks.
-pub fn parse_source_with<S: SyntaxExt>(
-    file: FileId,
-    src: &str,
-    ext: &S,
-) -> Result<Program<S::Ext>, Vec<Diag>> {
-    let lexed = lex_with_keywords(file, src, ext.keywords());
-    if !lexed.diags.is_empty() {
-        return Err(lexed.diags);
-    }
-    Parser::new(&lexed.tokens, ext).parse_program()
+pub fn parse_source_with<S>(file: FileId, src: &str, ext: &S) -> Result<Program<S::Ext>, Vec<Diag>>
+where
+    S: SyntaxExt + Sync,
+    Program<S::Ext>: Send,
+{
+    on_parse_stack(|| {
+        let lexed = lex_with_keywords(file, src, ext.keywords());
+        if !lexed.diags.is_empty() {
+            return Err(lexed.diags);
+        }
+        Parser::new(&lexed.tokens, ext)
+            .parse_program()
+            .and_then(within_limit)
+    })
 }
 
 /// Lexes `src` and parses it with `f`, which must consume the whole input.
 ///
 /// For example `parse_fragment(file, "x + 1", |p| p.parse_expr())`.
-pub fn parse_fragment<T>(
+pub fn parse_fragment<T: Nesting + Send>(
     file: FileId,
     src: &str,
-    f: impl FnOnce(&mut Parser<'_, Plain>) -> Result<T, Diag>,
+    f: impl Fn(&mut Parser<'_, Plain>) -> Result<T, Diag> + Sync,
 ) -> Result<T, Vec<Diag>> {
-    let lexed = lex_with_keywords(file, src, &[]);
-    if !lexed.diags.is_empty() {
-        return Err(lexed.diags);
-    }
-    let mut p = Parser::new(&lexed.tokens, &Plain);
-    let value = f(&mut p).map_err(|d| vec![d])?;
-    if !matches!(p.peek().kind, TokenKind::Eof) {
-        return Err(vec![p.unexpected("end of input")]);
-    }
-    Ok(value)
+    on_parse_stack(|| {
+        let lexed = lex_with_keywords(file, src, &[]);
+        if !lexed.diags.is_empty() {
+            return Err(lexed.diags);
+        }
+        let mut p = Parser::new(&lexed.tokens, &Plain);
+        let value = f(&mut p).map_err(|d| vec![d])?;
+        if !matches!(p.peek().kind, TokenKind::Eof) {
+            return Err(vec![p.unexpected("end of input")]);
+        }
+        within_limit(value)
+    })
 }
 
 /// A parser positioned in a token stream.
@@ -139,6 +199,12 @@ pub struct Parser<'a, S: SyntaxExt = Plain> {
     open: Vec<(Sym, Span)>,
     depth: usize,
 }
+
+/// The parser of one suffix of `postfix`, given the expression it follows.
+type Suffix<'a, S> = fn(
+    &mut Parser<'a, S>,
+    Expr<<S as SyntaxExt>::Ext>,
+) -> Result<Expr<<S as SyntaxExt>::Ext>, Diag>;
 
 /// The type and row arguments of `postfix '[' tyargs ']'`.
 type TyArgs<X> = (Vec<Ty<X>>, Vec<Row>);
@@ -158,8 +224,8 @@ enum Frame<X: Ext> {
     Fn {
         start: Span,
         params: Vec<Param<X>>,
-        ret: Option<Ty<X>>,
-        row: Option<Row>,
+        ret: Option<Box<Ty<X>>>,
+        row: Option<Box<Row>>,
     },
     Handle {
         start: Span,
@@ -168,6 +234,45 @@ enum Frame<X: Ext> {
     Seq {
         lhs: Expr<X>,
     },
+}
+
+/// What one step of [`Parser::parse_expr`] read: a construct whose last part is still to come,
+/// or the expression that ends the chain.
+enum Step<X: Ext> {
+    Push(Frame<X>),
+    Done(Expr<X>),
+}
+
+/// What a type that starts with `(` turned out to be.
+enum ParenTy<X: Ext> {
+    /// A function type, complete.
+    Fun(Ty<X>),
+    /// A parenthesised or pair type: a `tyapp` that a unary arrow may still follow.
+    Atom(Ty<X>),
+}
+
+/// Precedence of the comparison operators among the binary operators of A.4.
+const PREC_CMP: u8 = 3;
+/// Precedence of `+`, `-` (and in expressions `++`).
+const PREC_ADD: u8 = 4;
+/// Precedence of `*`, `/` and `%`.
+const PREC_MUL: u8 = 5;
+
+/// A binary operator of A.4 and its precedence: `||` 1, `&&` 2, comparisons 3, `+ - ++` 4,
+/// `* / %` 5.
+fn expr_binop(kind: &TokenKind) -> Option<(BinOp, u8)> {
+    let TokenKind::Sym(s) = kind else { return None };
+    Some(match s {
+        Sym::OrOr => (BinOp::Or, 1),
+        Sym::AndAnd => (BinOp::And, 2),
+        Sym::Plus => (BinOp::Add, PREC_ADD),
+        Sym::Minus => (BinOp::Sub, PREC_ADD),
+        Sym::PlusPlus => (BinOp::Concat, PREC_ADD),
+        Sym::Star => (BinOp::Mul, PREC_MUL),
+        Sym::Slash => (BinOp::Div, PREC_MUL),
+        Sym::Percent => (BinOp::Mod, PREC_MUL),
+        _ => return cmp_op(kind).map(|op| (op, PREC_CMP)),
+    })
 }
 
 fn join(a: Span, b: Span) -> Span {
@@ -431,12 +536,8 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     }
 
     fn enter(&mut self) -> Result<(), Diag> {
-        if self.depth >= MAX_NESTING {
-            return Err(Diag::new(
-                Code::E103,
-                self.peek().span,
-                format!("nesting deeper than {MAX_NESTING} levels"),
-            ));
+        if self.depth >= MAX_RECURSION {
+            return Err(too_deep(self.peek().span));
         }
         self.depth += 1;
         Ok(())
@@ -445,6 +546,16 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     fn leave<T>(&mut self, r: Result<T, Diag>) -> Result<T, Diag> {
         self.depth -= 1;
         r
+    }
+
+    /// Checks the length of a chain: `links` constructs each enclosing the one before. More than
+    /// [`MAX_NESTING`] of them make the depth exceed the limit, whatever surrounds them.
+    fn link(&self, links: usize) -> Result<(), Diag> {
+        if links > MAX_NESTING {
+            Err(too_deep(self.peek().span))
+        } else {
+            Ok(())
+        }
     }
 
     fn mult(&mut self) -> Option<MultAnn> {
@@ -640,7 +751,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         let name = self.expect_ident()?;
         let start = name.span;
         self.expect_sym(Sym::Colon)?;
-        let arg = self.nested(Self::ty_app)?;
+        let arg = self.ty_app()?;
         self.expect_sym(Sym::Arrow)?;
         let ret = self.parse_type()?;
         Ok(OpSig {
@@ -773,69 +884,30 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     }
 
     // ---- A.3 types and rows ------------------------------------------------------------------
+    //
+    // Stack use. Every nesting level of the input goes through a fixed chain of functions, and a
+    // build without optimisation gives each local of a function its own stack slot. So the
+    // functions on that chain are kept small: a `match` with many arms picks a helper function
+    // and calls it once, rather than doing each arm's work in place.
 
-    fn nested<T>(&mut self, f: fn(&mut Self) -> Result<T, Diag>) -> Result<T, Diag> {
-        self.enter()?;
-        let r = f(self);
-        self.leave(r)
-    }
-
-    /// `ty` (A.3).
+    /// `ty` (A.3). Counts one level of nesting.
     ///
     /// A `(` at the start of a type opens either the parameter list of a function type or a
     /// parenthesised or pair type, and only the token after the matching `)` tells which (A.3).
     /// The parser reads the list as `fparam`s, the cover of both, and decides at the `)`: `->`
     /// makes a function type; otherwise every element must be a plain type.
     pub fn parse_type(&mut self) -> Result<Ty<S::Ext>, Diag> {
-        self.nested(Self::ty)
+        self.enter()?;
+        let r = self.ty();
+        self.leave(r)
     }
 
     fn ty(&mut self) -> Result<Ty<S::Ext>, Diag> {
         let start = self.peek().span;
         let app = if self.at_sym(Sym::LParen) {
-            self.expect_open(Sym::LParen)?;
-            let mut fparams = vec![self.fparam()?];
-            while self.eat_sym(Sym::Comma) {
-                fparams.push(self.fparam()?);
-            }
-            self.expect_close(Sym::RParen)?;
-            if self.eat_sym(Sym::Arrow) {
-                let ret = self.parse_type()?;
-                let row = self.opt_row()?;
-                return Ok(Ty {
-                    kind: TyKind::Fun {
-                        params: fparams,
-                        ret: Box::new(ret),
-                        row,
-                    },
-                    span: self.span_from(start),
-                });
-            }
-            let mut tys = Vec::with_capacity(fparams.len());
-            for fp in fparams {
-                match fp.name {
-                    Some(name) => {
-                        return Err(Diag::new(
-                            Code::E103,
-                            name.span,
-                            format!(
-                                "a named parameter `{}` is allowed only in the parameter list of a \
-                                 function type, which `->` must follow",
-                                name.text
-                            ),
-                        ));
-                    }
-                    None => tys.push(fp.ty),
-                }
-            }
-            let kind = if tys.len() == 1 {
-                TyKind::Paren(Box::new(tys.remove(0)))
-            } else {
-                TyKind::Tuple(tys)
-            };
-            Ty {
-                kind,
-                span: self.span_from(start),
+            match self.paren_ty()? {
+                ParenTy::Fun(t) => return Ok(t),
+                ParenTy::Atom(t) => t,
             }
         } else {
             self.ty_app()?
@@ -843,24 +915,84 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         // `tyapp '-' mult '->' ty ('!' row)?`
         if self.at_sym(Sym::Minus) && self.is_mult_at(1) && self.peek_nth(2).kind.is_sym(Sym::Arrow)
         {
-            self.bump();
-            let mult = self
-                .mult()
-                .ok_or_else(|| self.unexpected("a multiplicity"))?;
-            self.bump();
+            return self.arrow_ty(start, app);
+        }
+        Ok(app)
+    }
+
+    /// The cover form for `'(' fparams ')' '->' ty ('!' row)?` and the parenthesised and pair
+    /// atoms.
+    fn paren_ty(&mut self) -> Result<ParenTy<S::Ext>, Diag> {
+        let start = self.expect_open(Sym::LParen)?;
+        let mut fparams = vec![self.fparam()?];
+        while self.eat_sym(Sym::Comma) {
+            fparams.push(self.fparam()?);
+        }
+        self.expect_close(Sym::RParen)?;
+        if self.eat_sym(Sym::Arrow) {
             let ret = self.parse_type()?;
-            let row = self.opt_row()?;
-            return Ok(Ty {
-                kind: TyKind::Arrow {
-                    arg: Box::new(app),
-                    mult,
+            let row = self.opt_boxed_row()?;
+            return Ok(ParenTy::Fun(Ty {
+                kind: TyKind::Fun {
+                    params: fparams,
                     ret: Box::new(ret),
                     row,
                 },
                 span: self.span_from(start),
-            });
+            }));
         }
-        Ok(app)
+        let mut tys = Vec::with_capacity(fparams.len());
+        for fp in fparams {
+            if let Some(name) = fp.name {
+                return Err(Diag::new(
+                    Code::E103,
+                    name.span,
+                    format!(
+                        "a named parameter `{}` is allowed only in the parameter list of a \
+                         function type, which `->` must follow",
+                        name.text
+                    ),
+                ));
+            }
+            tys.push(fp.ty);
+        }
+        let kind = if tys.len() == 1 {
+            TyKind::Paren(Box::new(tys.remove(0)))
+        } else {
+            TyKind::Tuple(tys)
+        };
+        Ok(ParenTy::Atom(Ty {
+            kind,
+            span: self.span_from(start),
+        }))
+    }
+
+    /// The rest of `tyapp '-' mult '->' ty ('!' row)?` after the `tyapp`.
+    fn arrow_ty(&mut self, start: Span, arg: Ty<S::Ext>) -> Result<Ty<S::Ext>, Diag> {
+        self.expect_sym(Sym::Minus)?;
+        let mult = self
+            .mult()
+            .ok_or_else(|| self.unexpected("a multiplicity"))?;
+        self.expect_sym(Sym::Arrow)?;
+        let ret = self.parse_type()?;
+        let row = self.opt_boxed_row()?;
+        Ok(Ty {
+            kind: TyKind::Arrow {
+                arg: Box::new(arg),
+                mult,
+                ret: Box::new(ret),
+                row,
+            },
+            span: self.span_from(start),
+        })
+    }
+
+    fn opt_boxed_row(&mut self) -> Result<Option<Box<Row>>, Diag> {
+        if self.eat_sym(Sym::Bang) {
+            Ok(Some(Box::new(self.parse_row()?)))
+        } else {
+            Ok(None)
+        }
     }
 
     /// `fparam ::= ident ':' mult? ty | ty`
@@ -895,43 +1027,11 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
 
     /// `tyapp ::= tyid tyatom* | 'Ref' tyatom | tyatom`
     fn ty_app(&mut self) -> Result<Ty<S::Ext>, Diag> {
-        let start = self.peek().span;
         match &self.peek().kind {
-            TokenKind::TyId(s) => {
-                let name = Name {
-                    text: s.clone(),
-                    span: start,
-                };
-                self.bump();
-                let mut args = Vec::new();
-                loop {
-                    if let TokenKind::ExtKeyword(_) = self.peek().kind {
-                        let at = self.peek().span;
-                        let ext = self.ext;
-                        match ext.parse_ty_atom(self) {
-                            Some(r) => {
-                                let node = r?;
-                                args.push(Ty {
-                                    kind: TyKind::Ext(node),
-                                    span: self.span_from(at),
-                                });
-                            }
-                            None => break,
-                        }
-                    } else if self.starts_ty_atom() {
-                        args.push(self.nested(Self::ty_atom)?);
-                    } else {
-                        break;
-                    }
-                }
-                Ok(Ty {
-                    kind: TyKind::Named { name, args },
-                    span: self.span_from(start),
-                })
-            }
+            TokenKind::TyId(_) => self.named_ty(),
             TokenKind::ReservedTy(ReservedTy::Ref) => {
-                self.bump();
-                let inner = self.nested(Self::ty_atom)?;
+                let start = self.bump().span;
+                let inner = self.ty_atom()?;
                 Ok(Ty {
                     kind: TyKind::Ref(Box::new(inner)),
                     span: self.span_from(start),
@@ -941,56 +1041,101 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         }
     }
 
+    /// `tyid tyatom*`. A client keyword continues the list if the client's type-atom hook takes
+    /// it, and ends it otherwise.
+    fn named_ty(&mut self) -> Result<Ty<S::Ext>, Diag> {
+        let name = self.expect_tyid()?;
+        let start = name.span;
+        let mut args = Vec::new();
+        loop {
+            if let TokenKind::ExtKeyword(_) = self.peek().kind {
+                match self.ext_ty_atom() {
+                    Some(r) => args.push(r?),
+                    None => break,
+                }
+            } else if self.starts_ty_atom() {
+                args.push(self.ty_atom()?);
+            } else {
+                break;
+            }
+        }
+        Ok(Ty {
+            kind: TyKind::Named { name, args },
+            span: self.span_from(start),
+        })
+    }
+
+    fn ext_ty_atom(&mut self) -> Option<Result<Ty<S::Ext>, Diag>> {
+        let start = self.peek().span;
+        let ext = self.ext;
+        let r = ext.parse_ty_atom(self)?;
+        Some(r.map(|node| Ty {
+            kind: TyKind::Ext(node),
+            span: self.span_from(start),
+        }))
+    }
+
     /// `tyatom` (A.3).
     fn ty_atom(&mut self) -> Result<Ty<S::Ext>, Diag> {
-        let start = self.peek().span;
-        let kind = match self.peek().kind.clone() {
-            TokenKind::ReservedTy(t) => match base_ty(t) {
-                Some(b) => {
-                    self.bump();
-                    TyKind::Base(b)
-                }
-                None => self.reserved_ty_atom(t)?,
-            },
-            TokenKind::TyId(s) => {
-                self.bump();
-                TyKind::Named {
-                    name: Name {
-                        text: s,
-                        span: start,
-                    },
-                    args: Vec::new(),
-                }
+        let f: fn(&mut Self) -> Result<Ty<S::Ext>, Diag> = match &self.peek().kind {
+            TokenKind::ReservedTy(ReservedTy::Cap) => Self::cap_ty,
+            TokenKind::ReservedTy(ReservedTy::Hnd) => Self::hnd_ty,
+            TokenKind::ReservedTy(ReservedTy::Cont) => Self::cont_ty,
+            TokenKind::ReservedTy(ReservedTy::Ref) => return Err(self.unexpected("a type")),
+            TokenKind::ReservedTy(_) | TokenKind::TyId(_) | TokenKind::Ident(_) => {
+                Self::simple_ty_atom
             }
-            TokenKind::Ident(s) => {
-                self.bump();
-                TyKind::Var(Name {
-                    text: s,
-                    span: start,
-                })
-            }
-            TokenKind::Sym(Sym::LParen) => {
-                self.expect_open(Sym::LParen)?;
-                let mut tys = vec![self.parse_type()?];
-                while self.eat_sym(Sym::Comma) {
-                    tys.push(self.parse_type()?);
-                }
-                self.expect_close(Sym::RParen)?;
-                if tys.len() == 1 {
-                    TyKind::Paren(Box::new(tys.remove(0)))
-                } else {
-                    TyKind::Tuple(tys)
-                }
-            }
-            TokenKind::Sym(Sym::LBrace) => self.brace_ty()?,
+            TokenKind::Sym(Sym::LParen) => Self::paren_ty_atom,
+            TokenKind::Sym(Sym::LBrace) => Self::brace_ty,
             TokenKind::ExtKeyword(_) => {
-                let ext = self.ext;
-                match ext.parse_ty_atom(self) {
-                    Some(r) => TyKind::Ext(r?),
-                    None => return Err(self.unexpected("a type")),
-                }
+                return self
+                    .ext_ty_atom()
+                    .unwrap_or_else(|| Err(self.unexpected("a type")));
             }
             _ => return Err(self.unexpected("a type")),
+        };
+        f(self)
+    }
+
+    /// `'Int' | 'Bool' | 'Str' | 'Unit' | tyid | ident`
+    fn simple_ty_atom(&mut self) -> Result<Ty<S::Ext>, Diag> {
+        let tok = self.bump();
+        let kind = match tok.kind {
+            TokenKind::ReservedTy(t) => match base_ty(t) {
+                Some(b) => TyKind::Base(b),
+                None => return Err(Diag::new(Code::E103, tok.span, "expected a type")),
+            },
+            TokenKind::TyId(s) => TyKind::Named {
+                name: Name {
+                    text: s,
+                    span: tok.span,
+                },
+                args: Vec::new(),
+            },
+            TokenKind::Ident(s) => TyKind::Var(Name {
+                text: s,
+                span: tok.span,
+            }),
+            _ => return Err(Diag::new(Code::E103, tok.span, "expected a type")),
+        };
+        Ok(Ty {
+            kind,
+            span: tok.span,
+        })
+    }
+
+    /// `'(' ty ')'` or `'(' ty ',' ty (',' ty)* ')'` in the position of an atom.
+    fn paren_ty_atom(&mut self) -> Result<Ty<S::Ext>, Diag> {
+        let start = self.expect_open(Sym::LParen)?;
+        let mut tys = vec![self.parse_type()?];
+        while self.eat_sym(Sym::Comma) {
+            tys.push(self.parse_type()?);
+        }
+        self.expect_close(Sym::RParen)?;
+        let kind = if tys.len() == 1 {
+            TyKind::Paren(Box::new(tys.remove(0)))
+        } else {
+            TyKind::Tuple(tys)
         };
         Ok(Ty {
             kind,
@@ -998,66 +1143,76 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         })
     }
 
-    /// `'Cap' '[' tyid ']'`, `'Hnd' '(' ... ')'` or `'Cont' '[' mult ']' '(' ... ')'`.
-    fn reserved_ty_atom(&mut self, t: ReservedTy) -> Result<TyKind<S::Ext>, Diag> {
-        match t {
-            ReservedTy::Cap => {
-                self.bump();
-                self.expect_open(Sym::LBracket)?;
-                let perm = self.expect_tyid()?;
-                self.expect_close(Sym::RBracket)?;
-                Ok(TyKind::Cap(perm))
-            }
-            ReservedTy::Hnd => {
-                self.bump();
-                self.expect_open(Sym::LParen)?;
-                let effect = self.expect_tyid()?;
-                self.expect_sym(Sym::Comma)?;
-                let arg = self.parse_type()?;
-                self.expect_sym(Sym::Comma)?;
-                let ret = self.parse_type()?;
-                self.expect_sym(Sym::Comma)?;
-                let row = self.parse_row()?;
-                self.expect_close(Sym::RParen)?;
-                Ok(TyKind::Hnd {
-                    effect,
-                    arg: Box::new(arg),
-                    ret: Box::new(ret),
-                    row,
-                })
-            }
-            ReservedTy::Cont => {
-                self.bump();
-                self.expect_open(Sym::LBracket)?;
-                // A.3: "mult is 1 or w".
-                let mult = match self.peek().kind {
-                    TokenKind::Int(ref s) if s == "1" => self.mult(),
-                    TokenKind::Keyword(Keyword::W) => self.mult(),
-                    _ => None,
-                }
-                .ok_or_else(|| self.unexpected("`1` or `w`"))?;
-                self.expect_close(Sym::RBracket)?;
-                self.expect_open(Sym::LParen)?;
-                let arg = self.parse_type()?;
-                self.expect_sym(Sym::Comma)?;
-                let ret = self.parse_type()?;
-                self.expect_sym(Sym::Comma)?;
-                let row = self.parse_row()?;
-                self.expect_close(Sym::RParen)?;
-                Ok(TyKind::Cont {
-                    mult,
-                    arg: Box::new(arg),
-                    ret: Box::new(ret),
-                    row,
-                })
-            }
-            _ => Err(self.unexpected("a type")),
-        }
+    /// `'Cap' '[' tyid ']'`
+    fn cap_ty(&mut self) -> Result<Ty<S::Ext>, Diag> {
+        let start = self.bump().span;
+        self.expect_open(Sym::LBracket)?;
+        let perm = self.expect_tyid()?;
+        self.expect_close(Sym::RBracket)?;
+        Ok(Ty {
+            kind: TyKind::Cap(perm),
+            span: self.span_from(start),
+        })
     }
 
-    /// `'{' ident ':' ty '|' pred '}'` or `'{' ident ':' ty (',' ident ':' ty)* '}'`.
-    fn brace_ty(&mut self) -> Result<TyKind<S::Ext>, Diag> {
-        self.expect_open(Sym::LBrace)?;
+    /// `'Hnd' '(' tyid ',' ty ',' ty ',' row ')'`
+    fn hnd_ty(&mut self) -> Result<Ty<S::Ext>, Diag> {
+        let start = self.bump().span;
+        self.expect_open(Sym::LParen)?;
+        let effect = self.expect_tyid()?;
+        self.expect_sym(Sym::Comma)?;
+        let arg = self.parse_type()?;
+        self.expect_sym(Sym::Comma)?;
+        let ret = self.parse_type()?;
+        self.expect_sym(Sym::Comma)?;
+        let row = self.parse_row()?;
+        self.expect_close(Sym::RParen)?;
+        Ok(Ty {
+            kind: TyKind::Hnd {
+                effect,
+                arg: Box::new(arg),
+                ret: Box::new(ret),
+                row: Box::new(row),
+            },
+            span: self.span_from(start),
+        })
+    }
+
+    /// `'Cont' '[' mult ']' '(' ty ',' ty ',' row ')'`, where the multiplicity is `1` or `w`.
+    fn cont_ty(&mut self) -> Result<Ty<S::Ext>, Diag> {
+        let start = self.bump().span;
+        self.expect_open(Sym::LBracket)?;
+        // A.3: "mult is 1 or w".
+        let one_or_w = match &self.peek().kind {
+            TokenKind::Int(s) => s == "1",
+            TokenKind::Keyword(Keyword::W) => true,
+            _ => false,
+        };
+        let mult = if one_or_w { self.mult() } else { None }
+            .ok_or_else(|| self.unexpected("`1` or `w`"))?;
+        self.expect_close(Sym::RBracket)?;
+        self.expect_open(Sym::LParen)?;
+        let arg = self.parse_type()?;
+        self.expect_sym(Sym::Comma)?;
+        let ret = self.parse_type()?;
+        self.expect_sym(Sym::Comma)?;
+        let row = self.parse_row()?;
+        self.expect_close(Sym::RParen)?;
+        Ok(Ty {
+            kind: TyKind::Cont {
+                mult,
+                arg: Box::new(arg),
+                ret: Box::new(ret),
+                row: Box::new(row),
+            },
+            span: self.span_from(start),
+        })
+    }
+
+    /// `'{' ident ':' ty '|' pred '}'` or `'{' ident ':' ty (',' ident ':' ty)* '}'`: after the
+    /// first `ident ':' ty`, `|` makes a refinement and `,` or `}` a record (A.3).
+    fn brace_ty(&mut self) -> Result<Ty<S::Ext>, Diag> {
+        let start = self.expect_open(Sym::LBrace)?;
         let first = self.expect_ident()?;
         self.expect_sym(Sym::Colon)?;
         let ty = self.parse_type()?;
@@ -1079,7 +1234,10 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             TyKind::Record(fields)
         };
         self.expect_close(Sym::RBrace)?;
-        Ok(kind)
+        Ok(Ty {
+            kind,
+            span: self.span_from(start),
+        })
     }
 
     /// `row ::= '<' '>' | '<' tyid (',' tyid)* ('|' ident)? '>' | ident`
@@ -1117,116 +1275,148 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
 
     // ---- A.4 expressions ---------------------------------------------------------------------
 
-    /// `expr` (A.4).
+    /// `expr` (A.4). Counts one level of nesting.
     ///
     /// `let`, `if`, `fn`, `handle` and `;` end in an expression that extends as far to the right
-    /// as possible; a chain of them is read by iteration and folded from the right.
+    /// as possible; a chain of them is read by iteration and folded from the right, so a long
+    /// function body does not deepen the recursion.
     pub fn parse_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        self.nested(Self::expr)
+        self.enter()?;
+        let r = self.expr();
+        self.leave(r)
     }
 
     fn expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        let mut frames: Vec<Frame<S::Ext>> = Vec::new();
+        let mut frames = Vec::new();
         let mut tail = loop {
-            let start = self.peek().span;
-            match self.peek().kind {
-                TokenKind::Keyword(Keyword::Let) => {
-                    self.bump();
-                    let lhs = self.let_lhs()?;
-                    self.expect_sym(Sym::Eq)?;
-                    let rhs = self.parse_expr()?;
-                    self.expect_keyword(Keyword::In)?;
-                    frames.push(Frame::Let { start, lhs, rhs });
+            match self.expr_step()? {
+                Step::Push(f) => {
+                    frames.push(f);
+                    self.link(frames.len())?;
                 }
-                TokenKind::Keyword(Keyword::If) => {
-                    self.bump();
-                    let cond = self.parse_expr()?;
-                    self.expect_keyword(Keyword::Then)?;
-                    let then = self.parse_expr()?;
-                    self.expect_keyword(Keyword::Else)?;
-                    frames.push(Frame::If { start, cond, then });
-                }
-                TokenKind::Keyword(Keyword::Fn) => {
-                    self.bump();
-                    self.expect_open(Sym::LParen)?;
-                    let params = self.params()?;
-                    self.expect_close(Sym::RParen)?;
-                    let (ret, row) = if self.eat_sym(Sym::Colon) {
-                        (Some(self.parse_type()?), self.opt_row()?)
-                    } else {
-                        (None, None)
-                    };
-                    self.expect_sym(Sym::FatArrow)?;
-                    frames.push(Frame::Fn {
-                        start,
-                        params,
-                        ret,
-                        row,
-                    });
-                }
-                TokenKind::Keyword(Keyword::Handle) => {
-                    self.bump();
-                    let body = self.parse_expr()?;
-                    self.expect_keyword(Keyword::With)?;
-                    frames.push(Frame::Handle { start, body });
-                }
-                TokenKind::Keyword(Keyword::Match) => break self.match_expr()?,
-                _ => {
-                    let lhs = self.or_expr()?;
-                    if self.eat_sym(Sym::Semi) {
-                        frames.push(Frame::Seq { lhs });
-                    } else {
-                        break lhs;
-                    }
-                }
+                Step::Done(e) => break e,
             }
         };
         while let Some(frame) = frames.pop() {
-            tail = match frame {
-                Frame::Let { start, lhs, rhs } => Expr {
-                    span: join(start, tail.span),
-                    kind: ExprKind::Let {
-                        lhs,
-                        rhs: Box::new(rhs),
-                        body: Box::new(tail),
-                    },
+            tail = Self::fold(frame, tail);
+        }
+        Ok(tail)
+    }
+
+    fn expr_step(&mut self) -> Result<Step<S::Ext>, Diag> {
+        let f: fn(&mut Self) -> Result<Step<S::Ext>, Diag> = match self.peek().kind {
+            TokenKind::Keyword(Keyword::Let) => Self::let_step,
+            TokenKind::Keyword(Keyword::If) => Self::if_step,
+            TokenKind::Keyword(Keyword::Fn) => Self::fn_step,
+            TokenKind::Keyword(Keyword::Handle) => Self::handle_step,
+            TokenKind::Keyword(Keyword::Match) => Self::match_step,
+            _ => Self::seq_step,
+        };
+        f(self)
+    }
+
+    fn fold(frame: Frame<S::Ext>, tail: Expr<S::Ext>) -> Expr<S::Ext> {
+        match frame {
+            Frame::Let { start, lhs, rhs } => Expr {
+                span: join(start, tail.span),
+                kind: ExprKind::Let {
+                    lhs,
+                    rhs: Box::new(rhs),
+                    body: Box::new(tail),
                 },
-                Frame::If { start, cond, then } => Expr {
-                    span: join(start, tail.span),
-                    kind: ExprKind::If {
-                        cond: Box::new(cond),
-                        then: Box::new(then),
-                        els: Box::new(tail),
-                    },
+            },
+            Frame::If { start, cond, then } => Expr {
+                span: join(start, tail.span),
+                kind: ExprKind::If {
+                    cond: Box::new(cond),
+                    then: Box::new(then),
+                    els: Box::new(tail),
                 },
-                Frame::Fn {
-                    start,
+            },
+            Frame::Fn {
+                start,
+                params,
+                ret,
+                row,
+            } => Expr {
+                span: join(start, tail.span),
+                kind: ExprKind::Fn {
                     params,
                     ret,
                     row,
-                } => Expr {
-                    span: join(start, tail.span),
-                    kind: ExprKind::Fn {
-                        params,
-                        ret,
-                        row,
-                        body: Box::new(tail),
-                    },
+                    body: Box::new(tail),
                 },
-                Frame::Handle { start, body } => Expr {
-                    span: join(start, tail.span),
-                    kind: ExprKind::Handle {
-                        body: Box::new(body),
-                        handler: Box::new(tail),
-                    },
+            },
+            Frame::Handle { start, body } => Expr {
+                span: join(start, tail.span),
+                kind: ExprKind::Handle {
+                    body: Box::new(body),
+                    handler: Box::new(tail),
                 },
-                Frame::Seq { lhs } => Expr {
-                    span: join(lhs.span, tail.span),
-                    kind: ExprKind::Seq(Box::new(lhs), Box::new(tail)),
-                },
-            };
+            },
+            Frame::Seq { lhs } => Expr {
+                span: join(lhs.span, tail.span),
+                kind: ExprKind::Seq(Box::new(lhs), Box::new(tail)),
+            },
         }
-        Ok(tail)
+    }
+
+    /// `'let' letlhs '=' expr 'in'`, the body to follow.
+    fn let_step(&mut self) -> Result<Step<S::Ext>, Diag> {
+        let start = self.expect_keyword(Keyword::Let)?;
+        let lhs = self.let_lhs()?;
+        self.expect_sym(Sym::Eq)?;
+        let rhs = self.parse_expr()?;
+        self.expect_keyword(Keyword::In)?;
+        Ok(Step::Push(Frame::Let { start, lhs, rhs }))
+    }
+
+    /// `'if' expr 'then' expr 'else'`, the else branch to follow.
+    fn if_step(&mut self) -> Result<Step<S::Ext>, Diag> {
+        let start = self.expect_keyword(Keyword::If)?;
+        let cond = self.parse_expr()?;
+        self.expect_keyword(Keyword::Then)?;
+        let then = self.parse_expr()?;
+        self.expect_keyword(Keyword::Else)?;
+        Ok(Step::Push(Frame::If { start, cond, then }))
+    }
+
+    /// `'fn' '(' params ')' (':' ty ('!' row)?)? '=>'`, the body to follow.
+    fn fn_step(&mut self) -> Result<Step<S::Ext>, Diag> {
+        let start = self.expect_keyword(Keyword::Fn)?;
+        self.expect_open(Sym::LParen)?;
+        let params = self.params()?;
+        self.expect_close(Sym::RParen)?;
+        let (ret, row) = if self.eat_sym(Sym::Colon) {
+            (Some(Box::new(self.parse_type()?)), self.opt_boxed_row()?)
+        } else {
+            (None, None)
+        };
+        self.expect_sym(Sym::FatArrow)?;
+        Ok(Step::Push(Frame::Fn {
+            start,
+            params,
+            ret,
+            row,
+        }))
+    }
+
+    /// `'handle' expr 'with'`, the handler to follow.
+    fn handle_step(&mut self) -> Result<Step<S::Ext>, Diag> {
+        let start = self.expect_keyword(Keyword::Handle)?;
+        let body = self.parse_expr()?;
+        self.expect_keyword(Keyword::With)?;
+        Ok(Step::Push(Frame::Handle { start, body }))
+    }
+
+    /// `seq ::= or (';' expr)?`
+    fn seq_step(&mut self) -> Result<Step<S::Ext>, Diag> {
+        let lhs = self.binary_expr(0)?;
+        if self.eat_sym(Sym::Semi) {
+            Ok(Step::Push(Frame::Seq { lhs }))
+        } else {
+            Ok(Step::Done(lhs))
+        }
     }
 
     /// `letlhs ::= (ident | '_') (':' mult? ty?)? | '(' ident ',' ident ')'`, with at least one of
@@ -1249,7 +1439,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         if self.eat_sym(Sym::Colon) {
             mult = self.mult();
             if !self.at_sym(Sym::Eq) {
-                ty = Some(self.parse_type()?);
+                ty = Some(Box::new(self.parse_type()?));
             }
             if mult.is_none() && ty.is_none() {
                 return Err(self.unexpected("a multiplicity or a type after `:`"));
@@ -1259,7 +1449,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     }
 
     /// `'match' expr 'with' ('|' pat '=>' expr)+ 'end'`. A missing `end` is E-104.
-    fn match_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
+    fn match_step(&mut self) -> Result<Step<S::Ext>, Diag> {
         let start = self.expect_keyword(Keyword::Match)?;
         let scrut = self.parse_expr()?;
         self.expect_keyword(Keyword::With)?;
@@ -1291,102 +1481,73 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             );
         }
         self.bump();
-        Ok(Expr {
+        Ok(Step::Done(Expr {
             kind: ExprKind::Match {
                 scrut: Box::new(scrut),
                 arms,
             },
             span: self.span_from(start),
-        })
+        }))
     }
 
-    fn binary(lhs: Expr<S::Ext>, op: BinOp, rhs: Expr<S::Ext>) -> Expr<S::Ext> {
-        Expr {
-            span: join(lhs.span, rhs.span),
-            kind: ExprKind::Binary {
-                op,
-                lhs: Box::new(lhs),
-                rhs: Box::new(rhs),
-            },
-        }
-    }
-
-    /// `or ::= and ('||' and)*`
-    fn or_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        let mut lhs = self.and_expr()?;
-        while self.eat_sym(Sym::OrOr) {
-            let rhs = self.and_expr()?;
-            lhs = Self::binary(lhs, BinOp::Or, rhs);
-        }
-        Ok(lhs)
-    }
-
-    /// `and ::= cmp ('&&' cmp)*`
-    fn and_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        let mut lhs = self.cmp_expr()?;
-        while self.eat_sym(Sym::AndAnd) {
-            let rhs = self.cmp_expr()?;
-            lhs = Self::binary(lhs, BinOp::And, rhs);
-        }
-        Ok(lhs)
-    }
-
-    /// `cmp ::= add (op add)?`: comparisons do not associate.
-    fn cmp_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        let lhs = self.add_expr()?;
-        if let Some(op) = cmp_op(&self.peek().kind) {
-            self.bump();
-            let rhs = self.add_expr()?;
-            return Ok(Self::binary(lhs, op, rhs));
-        }
-        Ok(lhs)
-    }
-
-    /// `add ::= mul (('+' | '-' | '++') mul)*`, left associative.
-    fn add_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        let mut lhs = self.mul_expr()?;
+    /// The operator levels `or`, `and`, `cmp`, `add` and `mul` of A.4, by precedence climbing:
+    /// the operators of precedence `min` or higher. All are left associative, and comparisons do
+    /// not associate: after `||`, `&&` or a comparison has been read at this level, a comparison
+    /// ends it (`cmp ::= add (op add)?`).
+    fn binary_expr(&mut self, min: u8) -> Result<Expr<S::Ext>, Diag> {
+        let mut lhs = self.operand()?;
+        let mut low_seen = false;
+        let mut links = 0;
         loop {
-            let op = match self.peek().kind {
-                TokenKind::Sym(Sym::Plus) => BinOp::Add,
-                TokenKind::Sym(Sym::Minus) => BinOp::Sub,
-                TokenKind::Sym(Sym::PlusPlus) => BinOp::Concat,
-                _ => return Ok(lhs),
+            let Some((op, prec)) = expr_binop(&self.peek().kind) else {
+                return Ok(lhs);
             };
+            if prec < min || (prec == PREC_CMP && low_seen) {
+                return Ok(lhs);
+            }
             self.bump();
-            let rhs = self.mul_expr()?;
-            lhs = Self::binary(lhs, op, rhs);
+            links += 1;
+            self.link(links)?;
+            low_seen |= prec <= PREC_CMP;
+            let rhs = self.binary_expr(prec + 1)?;
+            lhs = Expr {
+                span: join(lhs.span, rhs.span),
+                kind: ExprKind::Binary {
+                    op,
+                    lhs: Box::new(lhs),
+                    rhs: Box::new(rhs),
+                },
+            };
         }
     }
 
-    /// `mul ::= unary (('*' | '/' | '%') unary)*`, left associative.
-    fn mul_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        let mut lhs = self.unary_expr()?;
-        loop {
-            let op = match self.peek().kind {
-                TokenKind::Sym(Sym::Star) => BinOp::Mul,
-                TokenKind::Sym(Sym::Slash) => BinOp::Div,
-                TokenKind::Sym(Sym::Percent) => BinOp::Mod,
-                _ => return Ok(lhs),
-            };
-            self.bump();
-            let rhs = self.unary_expr()?;
-            lhs = Self::binary(lhs, op, rhs);
-        }
-    }
-
-    /// `unary ::= '!' unary | '-' unary | postfix`
-    fn unary_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        let mut ops = Vec::new();
+    /// `unary ::= '!' unary | '-' unary | postfix` and
+    /// `postfix ::= primary ( '(' args? ')' | '[' tyargs ']' | '.' ident )*`
+    fn operand(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        let mut prefix = Vec::new();
         loop {
             let op = match self.peek().kind {
                 TokenKind::Sym(Sym::Bang) => UnOp::Not,
                 TokenKind::Sym(Sym::Minus) => UnOp::Neg,
                 _ => break,
             };
-            ops.push((op, self.bump().span));
+            prefix.push((op, self.bump().span));
+            self.link(prefix.len())?;
         }
-        let mut e = self.postfix_expr()?;
-        while let Some((op, span)) = ops.pop() {
+        let mut e = self.primary()?;
+        let mut suffixes = 0;
+        loop {
+            let f: Suffix<'a, S> = match self.peek().kind {
+                TokenKind::Sym(Sym::LParen) => Self::call_suffix,
+                TokenKind::Sym(Sym::LBracket) => Self::tyapp_suffix,
+                TokenKind::Sym(Sym::Dot) => Self::field_suffix,
+                _ => break,
+            };
+            suffixes += 1;
+            self.link(prefix.len() + suffixes)?;
+            e = f(self, e)?;
+        }
+        while let Some((op, span)) = prefix.pop() {
             e = Expr {
                 span: join(span, e.span),
                 kind: ExprKind::Unary {
@@ -1398,51 +1559,53 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         Ok(e)
     }
 
-    /// `postfix ::= primary ( '(' args? ')' | '[' tyargs ']' | '.' ident )*`
-    fn postfix_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        let start = self.peek().span;
-        let mut e = self.primary()?;
-        loop {
-            if self.at_sym(Sym::LParen) {
-                self.expect_open(Sym::LParen)?;
-                let args = if self.at_sym(Sym::RParen) {
-                    Vec::new()
-                } else {
-                    self.args()?
-                };
-                self.expect_close(Sym::RParen)?;
-                e = Expr {
-                    kind: ExprKind::Call {
-                        callee: Box::new(e),
-                        args,
-                    },
-                    span: self.span_from(start),
-                };
-            } else if self.at_sym(Sym::LBracket) {
-                self.expect_open(Sym::LBracket)?;
-                let (tys, rows) = self.tyargs()?;
-                self.expect_close(Sym::RBracket)?;
-                e = Expr {
-                    kind: ExprKind::TyApp {
-                        callee: Box::new(e),
-                        tys,
-                        rows,
-                    },
-                    span: self.span_from(start),
-                };
-            } else if self.eat_sym(Sym::Dot) {
-                let field = self.expect_ident()?;
-                e = Expr {
-                    kind: ExprKind::Field {
-                        record: Box::new(e),
-                        field,
-                    },
-                    span: self.span_from(start),
-                };
-            } else {
-                return Ok(e);
-            }
-        }
+    /// `'(' args? ')'` after a postfix expression.
+    fn call_suffix(&mut self, callee: Expr<S::Ext>) -> Result<Expr<S::Ext>, Diag> {
+        let start = callee.span;
+        self.expect_open(Sym::LParen)?;
+        let args = if self.at_sym(Sym::RParen) {
+            Vec::new()
+        } else {
+            self.args()?
+        };
+        self.expect_close(Sym::RParen)?;
+        Ok(Expr {
+            kind: ExprKind::Call {
+                callee: Box::new(callee),
+                args,
+            },
+            span: self.span_from(start),
+        })
+    }
+
+    /// `'[' tyargs ']'` after a postfix expression.
+    fn tyapp_suffix(&mut self, callee: Expr<S::Ext>) -> Result<Expr<S::Ext>, Diag> {
+        let start = callee.span;
+        self.expect_open(Sym::LBracket)?;
+        let (tys, rows) = self.tyargs()?;
+        self.expect_close(Sym::RBracket)?;
+        Ok(Expr {
+            kind: ExprKind::TyApp {
+                callee: Box::new(callee),
+                tys,
+                rows,
+            },
+            span: self.span_from(start),
+        })
+    }
+
+    /// `'.' ident` after a postfix expression.
+    fn field_suffix(&mut self, record: Expr<S::Ext>) -> Result<Expr<S::Ext>, Diag> {
+        let start = record.span;
+        self.expect_sym(Sym::Dot)?;
+        let field = self.expect_ident()?;
+        Ok(Expr {
+            kind: ExprKind::Field {
+                record: Box::new(record),
+                field,
+            },
+            span: self.span_from(start),
+        })
     }
 
     /// `args ::= expr (',' expr)*`
@@ -1473,161 +1636,199 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         Ok((tys, rows))
     }
 
-    /// `'(' expr ')'`, the argument form of `resume`, `new` and `get`.
-    fn paren_arg(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        self.expect_open(Sym::LParen)?;
-        let e = self.parse_expr()?;
-        self.expect_close(Sym::RParen)?;
-        Ok(e)
-    }
-
     /// `primary` (A.4).
     fn primary(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        let start = self.peek().span;
-        let kind = match self.peek().kind.clone() {
-            TokenKind::Ident(s) => {
-                self.bump();
-                ExprKind::Var(Name {
-                    text: s,
-                    span: start,
-                })
-            }
-            TokenKind::Int(s) => {
-                self.bump();
-                ExprKind::Int(s)
-            }
-            TokenKind::Str(s) => {
-                self.bump();
-                ExprKind::Str(s)
-            }
-            TokenKind::Keyword(Keyword::True) => {
-                self.bump();
-                ExprKind::Bool(true)
-            }
-            TokenKind::Keyword(Keyword::False) => {
-                self.bump();
-                ExprKind::Bool(false)
-            }
-            TokenKind::Hole(s) => {
-                self.bump();
-                ExprKind::Hole(Name {
-                    text: s,
-                    span: start,
-                })
-            }
-            TokenKind::TyId(s) => {
-                self.bump();
-                let name = Name {
-                    text: s,
-                    span: start,
-                };
-                let mut args = Vec::new();
-                if self.at_sym(Sym::LParen) {
-                    self.expect_open(Sym::LParen)?;
-                    args = self.args()?;
-                    self.expect_close(Sym::RParen)?;
-                }
-                ExprKind::Ctor { name, args }
-            }
-            TokenKind::Sym(Sym::LParen) => {
-                self.expect_open(Sym::LParen)?;
-                if self.at_sym(Sym::RParen) {
-                    self.expect_close(Sym::RParen)?;
-                    ExprKind::Unit
-                } else {
-                    let mut items = self.args()?;
-                    self.expect_close(Sym::RParen)?;
-                    if items.len() == 1 {
-                        ExprKind::Paren(Box::new(items.remove(0)))
-                    } else {
-                        ExprKind::Tuple(items)
-                    }
-                }
-            }
-            TokenKind::Sym(Sym::LBrace) => {
-                self.expect_open(Sym::LBrace)?;
-                let mut fields = Vec::new();
-                loop {
-                    let name = self.expect_ident()?;
-                    self.expect_sym(Sym::Eq)?;
-                    let value = self.parse_expr()?;
-                    fields.push(FieldExpr { name, value });
-                    if !self.eat_sym(Sym::Comma) {
-                        break;
-                    }
-                }
-                self.expect_close(Sym::RBrace)?;
-                ExprKind::Record(fields)
-            }
-            TokenKind::Keyword(Keyword::Do) => {
-                self.bump();
-                let effect = self.expect_tyid()?;
-                self.expect_sym(Sym::Dot)?;
-                let op = self.expect_ident()?;
-                let arg = self.nested(Self::primary)?;
-                ExprKind::Do {
-                    effect,
-                    op,
-                    arg: Box::new(arg),
-                }
-            }
-            TokenKind::Keyword(Keyword::Resume) => {
-                self.bump();
-                let k = self.expect_ident()?;
-                let arg = self.paren_arg()?;
-                ExprKind::Resume {
-                    k,
-                    arg: Box::new(arg),
-                }
-            }
-            TokenKind::Keyword(Keyword::New) => {
-                self.bump();
-                ExprKind::New(Box::new(self.paren_arg()?))
-            }
-            TokenKind::Keyword(Keyword::Get) => {
-                self.bump();
-                ExprKind::Get(Box::new(self.paren_arg()?))
-            }
-            TokenKind::Keyword(Keyword::Put) => {
-                self.bump();
-                self.expect_open(Sym::LParen)?;
-                let r = self.parse_expr()?;
-                self.expect_sym(Sym::Comma)?;
-                let v = self.parse_expr()?;
-                self.expect_close(Sym::RParen)?;
-                ExprKind::Put(Box::new(r), Box::new(v))
-            }
-            TokenKind::Keyword(Keyword::Unfold) => {
-                self.bump();
-                let def = self.expect_ident()?;
-                self.expect_open(Sym::LParen)?;
-                let mut args = vec![self.parse_pterm()?];
-                while self.eat_sym(Sym::Comma) {
-                    args.push(self.parse_pterm()?);
-                }
-                self.expect_close(Sym::RParen)?;
-                ExprKind::Unfold { def, args }
-            }
-            TokenKind::Keyword(Keyword::Handler) => self.handler()?,
-            TokenKind::ExtKeyword(_) => {
-                let ext = self.ext;
-                match ext.parse_primary(self) {
-                    Some(r) => ExprKind::Ext(r?),
-                    None => return Err(self.unexpected("an expression")),
-                }
-            }
+        let f: fn(&mut Self) -> Result<Expr<S::Ext>, Diag> = match &self.peek().kind {
+            TokenKind::Ident(_)
+            | TokenKind::Int(_)
+            | TokenKind::Str(_)
+            | TokenKind::Hole(_)
+            | TokenKind::Keyword(Keyword::True | Keyword::False) => Self::literal_expr,
+            TokenKind::TyId(_) => Self::ctor_expr,
+            TokenKind::Sym(Sym::LParen) => Self::paren_expr,
+            TokenKind::Sym(Sym::LBrace) => Self::record_expr,
+            TokenKind::Keyword(Keyword::Do) => Self::do_expr,
+            TokenKind::Keyword(Keyword::Resume) => Self::resume_expr,
+            TokenKind::Keyword(Keyword::New | Keyword::Get) => Self::new_get_expr,
+            TokenKind::Keyword(Keyword::Put) => Self::put_expr,
+            TokenKind::Keyword(Keyword::Unfold) => Self::unfold_expr,
+            TokenKind::Keyword(Keyword::Handler) => Self::handler_expr,
+            TokenKind::ExtKeyword(_) => Self::ext_expr,
             _ => return Err(self.unexpected("an expression")),
         };
+        f(self)
+    }
+
+    /// `ident | intlit | strlit | 'true' | 'false' | hole`
+    fn literal_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        let tok = self.bump();
+        let kind = match tok.kind {
+            TokenKind::Ident(s) => ExprKind::Var(Name {
+                text: s,
+                span: tok.span,
+            }),
+            TokenKind::Int(s) => ExprKind::Int(s),
+            TokenKind::Str(s) => ExprKind::Str(s),
+            TokenKind::Hole(s) => ExprKind::Hole(Name {
+                text: s,
+                span: tok.span,
+            }),
+            TokenKind::Keyword(Keyword::True) => ExprKind::Bool(true),
+            TokenKind::Keyword(Keyword::False) => ExprKind::Bool(false),
+            _ => return Err(Diag::new(Code::E103, tok.span, "expected an expression")),
+        };
+        Ok(Expr {
+            kind,
+            span: tok.span,
+        })
+    }
+
+    /// `tyid ('(' args ')')?`
+    fn ctor_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        let name = self.expect_tyid()?;
+        let start = name.span;
+        let mut args = Vec::new();
+        if self.at_sym(Sym::LParen) {
+            self.expect_open(Sym::LParen)?;
+            args = self.args()?;
+            self.expect_close(Sym::RParen)?;
+        }
+        Ok(Expr {
+            kind: ExprKind::Ctor { name, args },
+            span: self.span_from(start),
+        })
+    }
+
+    /// `'(' ')'`, `'(' expr ')'` or `'(' expr ',' expr (',' expr)* ')'`
+    fn paren_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        let start = self.expect_open(Sym::LParen)?;
+        let kind = if self.at_sym(Sym::RParen) {
+            ExprKind::Unit
+        } else {
+            let mut items = self.args()?;
+            if items.len() == 1 {
+                ExprKind::Paren(Box::new(items.remove(0)))
+            } else {
+                ExprKind::Tuple(items)
+            }
+        };
+        self.expect_close(Sym::RParen)?;
         Ok(Expr {
             kind,
             span: self.span_from(start),
         })
     }
 
+    /// `'{' ident '=' expr (',' ident '=' expr)* '}'`
+    fn record_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        let start = self.expect_open(Sym::LBrace)?;
+        let mut fields = Vec::new();
+        loop {
+            let name = self.expect_ident()?;
+            self.expect_sym(Sym::Eq)?;
+            let value = self.parse_expr()?;
+            fields.push(FieldExpr { name, value });
+            if !self.eat_sym(Sym::Comma) {
+                break;
+            }
+        }
+        self.expect_close(Sym::RBrace)?;
+        Ok(Expr {
+            kind: ExprKind::Record(fields),
+            span: self.span_from(start),
+        })
+    }
+
+    /// `'do' tyid '.' ident primary`
+    fn do_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        // The argument of `do` is a `primary`, not an `expr`, so a chain `do E.a do E.b ...` does
+        // not deepen the nesting of A.6's limit; it is read by iteration and folded from the
+        // right.
+        let mut heads = Vec::new();
+        while self.at_keyword(Keyword::Do) {
+            let start = self.bump().span;
+            let effect = self.expect_tyid()?;
+            self.expect_sym(Sym::Dot)?;
+            let op = self.expect_ident()?;
+            heads.push((start, effect, op));
+            self.link(heads.len())?;
+        }
+        let mut e = self.primary()?;
+        while let Some((start, effect, op)) = heads.pop() {
+            e = Expr {
+                span: join(start, e.span),
+                kind: ExprKind::Do {
+                    effect,
+                    op,
+                    arg: Box::new(e),
+                },
+            };
+        }
+        Ok(e)
+    }
+
+    /// `'resume' ident '(' expr ')'`
+    fn resume_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        let start = self.expect_keyword(Keyword::Resume)?;
+        let k = self.expect_ident()?;
+        self.expect_open(Sym::LParen)?;
+        let arg = self.parse_expr()?;
+        self.expect_close(Sym::RParen)?;
+        Ok(Expr {
+            kind: ExprKind::Resume {
+                k,
+                arg: Box::new(arg),
+            },
+            span: self.span_from(start),
+        })
+    }
+
+    /// `'new' '(' expr ')'` or `'get' '(' expr ')'`
+    fn new_get_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        let tok = self.bump();
+        self.expect_open(Sym::LParen)?;
+        let arg = Box::new(self.parse_expr()?);
+        self.expect_close(Sym::RParen)?;
+        let kind = if tok.kind.is_keyword(Keyword::New) {
+            ExprKind::New(arg)
+        } else {
+            ExprKind::Get(arg)
+        };
+        Ok(Expr {
+            kind,
+            span: self.span_from(tok.span),
+        })
+    }
+
+    /// `'put' '(' expr ',' expr ')'`
+    fn put_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        let start = self.expect_keyword(Keyword::Put)?;
+        self.expect_open(Sym::LParen)?;
+        let r = self.parse_expr()?;
+        self.expect_sym(Sym::Comma)?;
+        let v = self.parse_expr()?;
+        self.expect_close(Sym::RParen)?;
+        Ok(Expr {
+            kind: ExprKind::Put(Box::new(r), Box::new(v)),
+            span: self.span_from(start),
+        })
+    }
+
+    /// `'unfold' ident '(' pterm (',' pterm)* ')'`
+    fn unfold_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        let start = self.expect_keyword(Keyword::Unfold)?;
+        let def = self.expect_ident()?;
+        let args = self.pterm_args()?;
+        Ok(Expr {
+            kind: ExprKind::Unfold { def, args },
+            span: self.span_from(start),
+        })
+    }
+
     /// `'handler' tyid '{' '|' 'return' '(' ident ')' '=>' expr
     ///  ('|' ident '(' ident ',' ident ')' '=>' expr)* '}'`
-    fn handler(&mut self) -> Result<ExprKind<S::Ext>, Diag> {
-        self.expect_keyword(Keyword::Handler)?;
+    fn handler_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        let start = self.expect_keyword(Keyword::Handler)?;
         let effect = self.expect_tyid()?;
         self.expect_open(Sym::LBrace)?;
         self.expect_sym(Sym::Bar)?;
@@ -1636,10 +1837,10 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         let ret_var = self.expect_ident()?;
         self.expect_close(Sym::RParen)?;
         self.expect_sym(Sym::FatArrow)?;
-        let ret_body = self.parse_expr()?;
+        let ret_body = Box::new(self.parse_expr()?);
         let mut clauses = Vec::new();
         loop {
-            let start = self.peek().span;
+            let clause_start = self.peek().span;
             if !self.eat_sym(Sym::Bar) {
                 break;
             }
@@ -1656,90 +1857,102 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
                 arg,
                 k,
                 body,
-                span: self.span_from(start),
+                span: self.span_from(clause_start),
             });
         }
         self.expect_close(Sym::RBrace)?;
-        Ok(ExprKind::Handler {
-            effect,
-            ret_var,
-            ret_body: Box::new(ret_body),
-            clauses,
+        Ok(Expr {
+            kind: ExprKind::Handler {
+                effect,
+                ret_var,
+                ret_body,
+                clauses,
+            },
+            span: self.span_from(start),
         })
+    }
+
+    /// A client expression in the position of `primary`.
+    fn ext_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        let start = self.peek().span;
+        let ext = self.ext;
+        match ext.parse_primary(self) {
+            Some(r) => Ok(Expr {
+                kind: ExprKind::Ext(r?),
+                span: self.span_from(start),
+            }),
+            None => Err(self.unexpected("an expression")),
+        }
     }
 
     // ---- A.5 patterns ------------------------------------------------------------------------
 
-    /// `pat` (A.5).
+    /// `pat` (A.5). Counts one level of nesting.
     pub fn parse_pattern(&mut self) -> Result<Pat, Diag> {
-        self.nested(Self::pat)
+        self.enter()?;
+        let r = self.pat();
+        self.leave(r)
     }
 
     fn pat(&mut self) -> Result<Pat, Diag> {
-        let start = self.peek().span;
-        let kind = match self.peek().kind.clone() {
-            TokenKind::Ident(s) => {
-                self.bump();
-                PatKind::Var(Name {
-                    text: s,
-                    span: start,
+        match self.peek().kind {
+            TokenKind::TyId(_) => self.ctor_pat(),
+            TokenKind::Sym(Sym::LParen) => self.paren_pat(),
+            _ => {
+                let kind = match &self.peek().kind {
+                    TokenKind::Ident(s) => PatKind::Var(Name {
+                        text: s.clone(),
+                        span: self.peek().span,
+                    }),
+                    TokenKind::Wildcard => PatKind::Wildcard,
+                    TokenKind::Int(s) => PatKind::Int(s.clone()),
+                    TokenKind::Str(s) => PatKind::Str(s.clone()),
+                    TokenKind::Keyword(Keyword::True) => PatKind::Bool(true),
+                    TokenKind::Keyword(Keyword::False) => PatKind::Bool(false),
+                    _ => return Err(self.unexpected("a pattern")),
+                };
+                Ok(Pat {
+                    kind,
+                    span: self.bump().span,
                 })
             }
-            TokenKind::Wildcard => {
-                self.bump();
-                PatKind::Wildcard
+        }
+    }
+
+    /// `tyid ('(' pat (',' pat)* ')')?`
+    fn ctor_pat(&mut self) -> Result<Pat, Diag> {
+        let name = self.expect_tyid()?;
+        let start = name.span;
+        let mut args = Vec::new();
+        if self.at_sym(Sym::LParen) {
+            self.expect_open(Sym::LParen)?;
+            args.push(self.parse_pattern()?);
+            while self.eat_sym(Sym::Comma) {
+                args.push(self.parse_pattern()?);
             }
-            TokenKind::Int(s) => {
-                self.bump();
-                PatKind::Int(s)
+            self.expect_close(Sym::RParen)?;
+        }
+        Ok(Pat {
+            kind: PatKind::Ctor { name, args },
+            span: self.span_from(start),
+        })
+    }
+
+    /// `'(' ')'` or `'(' pat ',' pat (',' pat)* ')'`
+    fn paren_pat(&mut self) -> Result<Pat, Diag> {
+        let start = self.expect_open(Sym::LParen)?;
+        let kind = if self.at_sym(Sym::RParen) {
+            PatKind::Unit
+        } else {
+            let mut items = vec![self.parse_pattern()?];
+            self.expect_sym(Sym::Comma)?;
+            items.push(self.parse_pattern()?);
+            while self.eat_sym(Sym::Comma) {
+                items.push(self.parse_pattern()?);
             }
-            TokenKind::Str(s) => {
-                self.bump();
-                PatKind::Str(s)
-            }
-            TokenKind::Keyword(Keyword::True) => {
-                self.bump();
-                PatKind::Bool(true)
-            }
-            TokenKind::Keyword(Keyword::False) => {
-                self.bump();
-                PatKind::Bool(false)
-            }
-            TokenKind::TyId(s) => {
-                self.bump();
-                let name = Name {
-                    text: s,
-                    span: start,
-                };
-                let mut args = Vec::new();
-                if self.at_sym(Sym::LParen) {
-                    self.expect_open(Sym::LParen)?;
-                    args.push(self.parse_pattern()?);
-                    while self.eat_sym(Sym::Comma) {
-                        args.push(self.parse_pattern()?);
-                    }
-                    self.expect_close(Sym::RParen)?;
-                }
-                PatKind::Ctor { name, args }
-            }
-            TokenKind::Sym(Sym::LParen) => {
-                self.expect_open(Sym::LParen)?;
-                if self.at_sym(Sym::RParen) {
-                    self.expect_close(Sym::RParen)?;
-                    PatKind::Unit
-                } else {
-                    let mut items = vec![self.parse_pattern()?];
-                    self.expect_sym(Sym::Comma)?;
-                    items.push(self.parse_pattern()?);
-                    while self.eat_sym(Sym::Comma) {
-                        items.push(self.parse_pattern()?);
-                    }
-                    self.expect_close(Sym::RParen)?;
-                    PatKind::Tuple(items)
-                }
-            }
-            _ => return Err(self.unexpected("a pattern")),
+            PatKind::Tuple(items)
         };
+        self.expect_close(Sym::RParen)?;
         Ok(Pat {
             kind,
             span: self.span_from(start),
@@ -1748,21 +1961,24 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
 
     // ---- A.6 predicates ----------------------------------------------------------------------
 
-    /// `pred` (A.6).
+    /// `pred` (A.6). Counts one level of nesting.
     ///
     /// A `(` at the start of a predicate atom opens either `'(' pred ')'` or a parenthesised or
     /// pair term followed by the rest of a term and a comparison. The parser reads a predicate
     /// inside, the cover of both: if it is a term alone, the parentheses belong to the term and
     /// parsing goes on as for a term; otherwise they enclose a predicate.
     pub fn parse_pred(&mut self) -> Result<Pred, Diag> {
-        self.nested(Self::pred)
+        self.enter()?;
+        let r = self.pred();
+        self.leave(r)
     }
 
-    /// `pred ::= pimp`; `pimp ::= por ('==>' pimp)?`, right associative.
+    /// `pred ::= pimp`; `pimp ::= por ('==>' pimp)?`, right associative, read by iteration.
     fn pred(&mut self) -> Result<Pred, Diag> {
         let mut chain = vec![self.por()?];
         while self.eat_sym(Sym::Implies) {
             chain.push(self.por()?);
+            self.link(chain.len() - 1)?;
         }
         let mut rhs = chain.pop().ok_or_else(|| self.unexpected("a predicate"))?;
         while let Some(lhs) = chain.pop() {
@@ -1774,10 +1990,13 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         Ok(rhs)
     }
 
-    /// `por ::= pand ('||' pand)*`
+    /// `por ::= pand ('||' pand)*` and `pand ::= pnot ('&&' pnot)*`
     fn por(&mut self) -> Result<Pred, Diag> {
         let mut lhs = self.pand()?;
+        let mut links = 0;
         while self.eat_sym(Sym::OrOr) {
+            links += 1;
+            self.link(links)?;
             let rhs = self.pand()?;
             lhs = Pred {
                 span: join(lhs.span, rhs.span),
@@ -1787,10 +2006,12 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         Ok(lhs)
     }
 
-    /// `pand ::= pnot ('&&' pnot)*`
     fn pand(&mut self) -> Result<Pred, Diag> {
         let mut lhs = self.pnot()?;
+        let mut links = 0;
         while self.eat_sym(Sym::AndAnd) {
+            links += 1;
+            self.link(links)?;
             let rhs = self.pnot()?;
             lhs = Pred {
                 span: join(lhs.span, rhs.span),
@@ -1805,8 +2026,14 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         let mut bangs = Vec::new();
         while self.at_sym(Sym::Bang) {
             bangs.push(self.bump().span);
+            self.link(bangs.len())?;
         }
-        let mut p = self.patom()?;
+        let f: fn(&mut Self) -> Result<Pred, Diag> = match self.peek().kind {
+            TokenKind::Keyword(Keyword::Forall) => Self::forall_pred,
+            TokenKind::Sym(Sym::LParen) => Self::paren_patom,
+            _ => Self::term_patom,
+        };
+        let mut p = f(self)?;
         while let Some(span) = bangs.pop() {
             p = Pred {
                 span: join(span, p.span),
@@ -1816,52 +2043,50 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         Ok(p)
     }
 
-    /// `patom` (A.6), with the cover form for a leading `(` described at [`Parser::parse_pred`].
-    fn patom(&mut self) -> Result<Pred, Diag> {
-        let start = self.peek().span;
-        if self.eat_keyword(Keyword::Forall) {
-            let var = self.expect_ident()?;
-            self.expect_keyword(Keyword::In)?;
-            // `'[' intlit ',' intlit ')'` is a half-open interval, not a bracket pair.
-            self.expect_sym(Sym::LBracket)?;
-            let lo = self.int_lit()?;
-            self.expect_sym(Sym::Comma)?;
-            let hi = self.int_lit()?;
-            self.expect_sym(Sym::RParen)?;
-            self.expect_sym(Sym::Dot)?;
-            let body = self.parse_pred()?;
-            return Ok(Pred {
-                kind: PredKind::Forall {
-                    var,
-                    lo,
-                    hi,
-                    body: Box::new(body),
-                },
-                span: self.span_from(start),
-            });
-        }
-        if self.at_sym(Sym::LParen) {
-            self.expect_open(Sym::LParen)?;
-            if self.at_sym(Sym::RParen) {
-                self.expect_close(Sym::RParen)?;
-                let unit = PTerm {
-                    kind: PTermKind::Unit,
-                    span: self.span_from(start),
-                };
-                return self.term_then_cmp(unit);
-            }
+    /// `'forall' ident 'in' '[' intlit ',' intlit ')' '.' pred`
+    fn forall_pred(&mut self) -> Result<Pred, Diag> {
+        let start = self.expect_keyword(Keyword::Forall)?;
+        let var = self.expect_ident()?;
+        self.expect_keyword(Keyword::In)?;
+        // `'[' intlit ',' intlit ')'` is a half-open interval, not a pair of brackets.
+        self.expect_sym(Sym::LBracket)?;
+        let lo = self.int_lit()?;
+        self.expect_sym(Sym::Comma)?;
+        let hi = self.int_lit()?;
+        self.expect_sym(Sym::RParen)?;
+        self.expect_sym(Sym::Dot)?;
+        let body = self.parse_pred()?;
+        Ok(Pred {
+            kind: PredKind::Forall {
+                var,
+                lo,
+                hi,
+                body: Box::new(body),
+            },
+            span: self.span_from(start),
+        })
+    }
+
+    /// `pterm (op pterm)?` at the start of a predicate atom.
+    fn term_patom(&mut self) -> Result<Pred, Diag> {
+        let t = self.parse_pterm()?;
+        self.cmp_tail(t)
+    }
+
+    /// The cover form for a predicate atom that starts with `(`, described at
+    /// [`Parser::parse_pred`].
+    fn paren_patom(&mut self) -> Result<Pred, Diag> {
+        let start = self.expect_open(Sym::LParen)?;
+        let term = if self.at_sym(Sym::RParen) {
+            PTermKind::Unit
+        } else {
             let inner = self.parse_pred()?;
-            let term = match inner.kind {
-                PredKind::Term(first) => {
-                    if self.eat_sym(Sym::Comma) {
-                        let second = self.parse_pterm()?;
-                        self.expect_close(Sym::RParen)?;
-                        PTermKind::Pair(Box::new(first), Box::new(second))
-                    } else {
-                        self.expect_close(Sym::RParen)?;
-                        PTermKind::Paren(Box::new(first))
-                    }
+            match inner.kind {
+                PredKind::Term(first) if self.eat_sym(Sym::Comma) => {
+                    let second = self.parse_pterm()?;
+                    PTermKind::Pair(Box::new(first), Box::new(second))
                 }
+                PredKind::Term(first) => PTermKind::Paren(Box::new(first)),
                 kind => {
                     self.expect_close(Sym::RParen)?;
                     let inner = Pred {
@@ -1873,33 +2098,30 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
                         span: self.span_from(start),
                     });
                 }
-            };
-            let first = PTerm {
-                kind: term,
-                span: self.span_from(start),
-            };
-            let pmul = self.pmul_rest(first)?;
-            let pterm = self.pterm_rest(pmul)?;
-            return self.cmp_tail(pterm);
-        }
-        let t = self.parse_pterm()?;
+            }
+        };
+        self.expect_close(Sym::RParen)?;
+        let first = PTerm {
+            kind: term,
+            span: self.span_from(start),
+        };
+        let t = self.pterm_rest(first, PREC_MUL)?;
+        let t = self.pterm_rest(t, PREC_ADD)?;
         self.cmp_tail(t)
     }
 
-    fn term_then_cmp(&mut self, first: PTerm) -> Result<Pred, Diag> {
-        let pmul = self.pmul_rest(first)?;
-        let pterm = self.pterm_rest(pmul)?;
-        self.cmp_tail(pterm)
-    }
-
-    /// `pterm (op pterm)?` with a comparison operator, or the term alone.
+    /// The comparison after a term, if there is one; the term alone otherwise.
     fn cmp_tail(&mut self, lhs: PTerm) -> Result<Pred, Diag> {
         if let Some(op) = cmp_op(&self.peek().kind) {
             self.bump();
             let rhs = self.parse_pterm()?;
             return Ok(Pred {
                 span: join(lhs.span, rhs.span),
-                kind: PredKind::Cmp { op, lhs, rhs },
+                kind: PredKind::Cmp {
+                    op,
+                    lhs: Box::new(lhs),
+                    rhs: Box::new(rhs),
+                },
             });
         }
         Ok(Pred {
@@ -1918,57 +2140,50 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         }
     }
 
-    /// `pterm ::= pmul (('+' | '-') pmul)*`
+    /// `pterm ::= pmul (('+' | '-') pmul)*` and `pmul ::= punary (('*' | '/' | '%') punary)*`.
+    /// Counts one level of nesting.
     pub fn parse_pterm(&mut self) -> Result<PTerm, Diag> {
-        self.nested(Self::pterm)
+        self.enter()?;
+        let r = self.pterm();
+        self.leave(r)
     }
 
     fn pterm(&mut self) -> Result<PTerm, Diag> {
-        let first = self.pmul()?;
-        self.pterm_rest(first)
-    }
-
-    fn pbinary(lhs: PTerm, op: BinOp, rhs: PTerm) -> PTerm {
-        PTerm {
-            span: join(lhs.span, rhs.span),
-            kind: PTermKind::Binary {
-                op,
-                lhs: Box::new(lhs),
-                rhs: Box::new(rhs),
-            },
-        }
-    }
-
-    fn pterm_rest(&mut self, mut lhs: PTerm) -> Result<PTerm, Diag> {
-        loop {
-            let op = match self.peek().kind {
-                TokenKind::Sym(Sym::Plus) => BinOp::Add,
-                TokenKind::Sym(Sym::Minus) => BinOp::Sub,
-                _ => return Ok(lhs),
-            };
-            self.bump();
-            let rhs = self.pmul()?;
-            lhs = Self::pbinary(lhs, op, rhs);
-        }
-    }
-
-    /// `pmul ::= punary (('*' | '/' | '%') punary)*`
-    fn pmul(&mut self) -> Result<PTerm, Diag> {
         let first = self.punary()?;
-        self.pmul_rest(first)
+        let t = self.pterm_rest(first, PREC_MUL)?;
+        self.pterm_rest(t, PREC_ADD)
     }
 
-    fn pmul_rest(&mut self, mut lhs: PTerm) -> Result<PTerm, Diag> {
+    /// Continues a term whose left operand is `lhs` with the operators of precedence `prec`
+    /// (`PREC_ADD`: `+` and `-`; `PREC_MUL`: `*`, `/` and `%`), left associative.
+    fn pterm_rest(&mut self, mut lhs: PTerm, prec: u8) -> Result<PTerm, Diag> {
+        let mut links = 0;
         loop {
-            let op = match self.peek().kind {
-                TokenKind::Sym(Sym::Star) => BinOp::Mul,
-                TokenKind::Sym(Sym::Slash) => BinOp::Div,
-                TokenKind::Sym(Sym::Percent) => BinOp::Mod,
+            let op = match (prec, &self.peek().kind) {
+                (PREC_ADD, TokenKind::Sym(Sym::Plus)) => BinOp::Add,
+                (PREC_ADD, TokenKind::Sym(Sym::Minus)) => BinOp::Sub,
+                (PREC_MUL, TokenKind::Sym(Sym::Star)) => BinOp::Mul,
+                (PREC_MUL, TokenKind::Sym(Sym::Slash)) => BinOp::Div,
+                (PREC_MUL, TokenKind::Sym(Sym::Percent)) => BinOp::Mod,
                 _ => return Ok(lhs),
             };
             self.bump();
-            let rhs = self.punary()?;
-            lhs = Self::pbinary(lhs, op, rhs);
+            links += 1;
+            self.link(links)?;
+            let first = self.punary()?;
+            let rhs = if prec == PREC_ADD {
+                self.pterm_rest(first, PREC_MUL)?
+            } else {
+                first
+            };
+            lhs = PTerm {
+                span: join(lhs.span, rhs.span),
+                kind: PTermKind::Binary {
+                    op,
+                    lhs: Box::new(lhs),
+                    rhs: Box::new(rhs),
+                },
+            };
         }
     }
 
@@ -1977,6 +2192,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         let mut minuses = Vec::new();
         while self.at_sym(Sym::Minus) {
             minuses.push(self.bump().span);
+            self.link(minuses.len())?;
         }
         let mut t = self.pprim()?;
         while let Some(span) = minuses.pop() {
@@ -2001,86 +2217,103 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
 
     /// `pprim` (A.6).
     fn pprim(&mut self) -> Result<PTerm, Diag> {
-        let start = self.peek().span;
-        let kind = match self.peek().kind.clone() {
-            TokenKind::Ident(s) => {
-                self.bump();
-                let name = Name {
-                    text: s,
-                    span: start,
-                };
-                if self.at_sym(Sym::LParen) {
-                    PTermKind::Call {
-                        func: name,
-                        args: self.pterm_args()?,
-                    }
-                } else {
-                    PTermKind::Var(name)
-                }
-            }
-            TokenKind::Int(s) => {
-                self.bump();
-                PTermKind::Int(s)
-            }
-            TokenKind::Str(s) => {
-                self.bump();
-                PTermKind::Str(s)
-            }
-            TokenKind::Keyword(Keyword::True) => {
-                self.bump();
-                PTermKind::Bool(true)
-            }
-            TokenKind::Keyword(Keyword::False) => {
-                self.bump();
-                PTermKind::Bool(false)
-            }
-            TokenKind::TyId(s) => {
-                self.bump();
-                let name = Name {
-                    text: s,
-                    span: start,
-                };
-                let args = if self.at_sym(Sym::LParen) {
-                    self.pterm_args()?
-                } else {
-                    Vec::new()
-                };
-                PTermKind::Ctor { name, args }
-            }
-            TokenKind::Sym(Sym::LParen) => {
-                self.expect_open(Sym::LParen)?;
-                if self.at_sym(Sym::RParen) {
-                    self.expect_close(Sym::RParen)?;
-                    PTermKind::Unit
-                } else {
-                    let first = self.parse_pterm()?;
-                    if self.eat_sym(Sym::Comma) {
-                        let second = self.parse_pterm()?;
-                        self.expect_close(Sym::RParen)?;
-                        PTermKind::Pair(Box::new(first), Box::new(second))
-                    } else {
-                        self.expect_close(Sym::RParen)?;
-                        PTermKind::Paren(Box::new(first))
-                    }
-                }
-            }
-            TokenKind::Keyword(Keyword::If) => {
-                self.bump();
-                let cond = self.parse_pred()?;
-                self.expect_keyword(Keyword::Then)?;
-                let then = self.parse_pterm()?;
-                self.expect_keyword(Keyword::Else)?;
-                let els = self.parse_pterm()?;
-                PTermKind::If {
-                    cond: Box::new(cond),
-                    then: Box::new(then),
-                    els: Box::new(els),
-                }
-            }
+        let f: fn(&mut Self) -> Result<PTerm, Diag> = match &self.peek().kind {
+            TokenKind::Ident(_) | TokenKind::TyId(_) => Self::named_pterm,
+            TokenKind::Int(_)
+            | TokenKind::Str(_)
+            | TokenKind::Keyword(Keyword::True | Keyword::False) => Self::literal_pterm,
+            TokenKind::Sym(Sym::LParen) => Self::paren_pterm,
+            TokenKind::Keyword(Keyword::If) => Self::if_pterm,
             _ => return Err(self.unexpected("a predicate term")),
+        };
+        f(self)
+    }
+
+    /// `ident`, `ident '(' pterm (',' pterm)* ')'` or `tyid ('(' pterm (',' pterm)* ')')?`
+    fn named_pterm(&mut self) -> Result<PTerm, Diag> {
+        let tok = self.bump();
+        let args = if self.at_sym(Sym::LParen) {
+            Some(self.pterm_args()?)
+        } else {
+            None
+        };
+        let kind = match (tok.kind, args) {
+            (TokenKind::Ident(s), None) => PTermKind::Var(Name {
+                text: s,
+                span: tok.span,
+            }),
+            (TokenKind::Ident(s), Some(args)) => PTermKind::Call {
+                func: Name {
+                    text: s,
+                    span: tok.span,
+                },
+                args,
+            },
+            (TokenKind::TyId(s), args) => PTermKind::Ctor {
+                name: Name {
+                    text: s,
+                    span: tok.span,
+                },
+                args: args.unwrap_or_default(),
+            },
+            _ => return Err(Diag::new(Code::E103, tok.span, "expected a predicate term")),
         };
         Ok(PTerm {
             kind,
+            span: self.span_from(tok.span),
+        })
+    }
+
+    /// `intlit | strlit | 'true' | 'false'`
+    fn literal_pterm(&mut self) -> Result<PTerm, Diag> {
+        let tok = self.bump();
+        let kind = match tok.kind {
+            TokenKind::Int(s) => PTermKind::Int(s),
+            TokenKind::Str(s) => PTermKind::Str(s),
+            TokenKind::Keyword(Keyword::True) => PTermKind::Bool(true),
+            TokenKind::Keyword(Keyword::False) => PTermKind::Bool(false),
+            _ => return Err(Diag::new(Code::E103, tok.span, "expected a predicate term")),
+        };
+        Ok(PTerm {
+            kind,
+            span: tok.span,
+        })
+    }
+
+    /// `'(' ')'`, `'(' pterm ')'` or `'(' pterm ',' pterm ')'`
+    fn paren_pterm(&mut self) -> Result<PTerm, Diag> {
+        let start = self.expect_open(Sym::LParen)?;
+        let kind = if self.at_sym(Sym::RParen) {
+            PTermKind::Unit
+        } else {
+            let first = self.parse_pterm()?;
+            if self.eat_sym(Sym::Comma) {
+                PTermKind::Pair(Box::new(first), Box::new(self.parse_pterm()?))
+            } else {
+                PTermKind::Paren(Box::new(first))
+            }
+        };
+        self.expect_close(Sym::RParen)?;
+        Ok(PTerm {
+            kind,
+            span: self.span_from(start),
+        })
+    }
+
+    /// `'if' pred 'then' pterm 'else' pterm`
+    fn if_pterm(&mut self) -> Result<PTerm, Diag> {
+        let start = self.expect_keyword(Keyword::If)?;
+        let cond = self.parse_pred()?;
+        self.expect_keyword(Keyword::Then)?;
+        let then = self.parse_pterm()?;
+        self.expect_keyword(Keyword::Else)?;
+        let els = self.parse_pterm()?;
+        Ok(PTerm {
+            kind: PTermKind::If {
+                cond: Box::new(cond),
+                then: Box::new(then),
+                els: Box::new(els),
+            },
             span: self.span_from(start),
         })
     }

@@ -20,3 +20,16 @@ Each public item and the part of VERAI 5.1 it implements (H.9).
 | `token::Token` | H.1 (tokens with spans) |
 | `lexer::lex`, `lexer::Lexed`, `Lexed::into_result` | A.1; raises E-101, E-102 and E-105 (F.5); lexical details per D-006 |
 | `lexer::lex_with_keywords`, `TokenKind::ExtKeyword` | H.3 (a client registers extra keywords) |
+| `ast::Program`, `Decl`, `DeclKind`, `TypeDecl`, `Ctor`, `AliasDecl`, `EffectDecl`, `OpSig`, `PrimDecl`, `DefDecl`, `TParam`, `TParamKind`, `Param` | A.2, one node per production |
+| `ast::Ty`, `TyKind`, `BaseTy`, `FParam`, `FieldTy`, `Row`, `RowKind`, `Mult`, `MultAnn` | A.3 (and `mult` of A.1); the unary arrow and parentheses are kept as written |
+| `ast::Expr`, `ExprKind`, `LetLhs`, `Binder`, `Arm`, `FieldExpr`, `OpClause`, `BinOp`, `UnOp` | A.4, with the precedence and associativity of A.4 |
+| `ast::Pat`, `PatKind` | A.5 |
+| `ast::Pred`, `PredKind`, `PTerm`, `PTermKind` | A.6 |
+| `ast::Name` | `ident` and `tyid` of A.1, with spans (H.1) |
+| `ast::Ext`, `ast::NoExt`, the `Ext` variants of `DeclKind`, `ExprKind`, `TyKind` | H.3 (surface AST generic in an extension node; verai-elab takes `NoExt` only) |
+| `ast::Nesting`, `Nesting::deeper_than` | A.6, "Nesting limit": the depth of a tree, measured without recursion; D-007 |
+| `parser::Parser`, `new`, `at`, `parse_program`, `parse_decl`, `parse_expr`, `parse_type`, `parse_pattern`, `parse_pred`, `parse_pterm`, `parse_row` | H.3 entry points on a token stream positioned by the caller; A.2 to A.6 |
+| `Parser::peek`, `peek_nth`, `pos`, `bump`, `span_from`, `at_sym`, `at_keyword`, `eat_sym`, `eat_keyword`, `expect_sym`, `expect_keyword`, `expect_open`, `expect_close`, `expect_ident`, `expect_tyid`, `unexpected`, `ext` | H.3 (what a client hook needs to parse its constructs); E-103, E-104, E-105 per A.6 "Syntax errors" and D-008 |
+| `parser::SyntaxExt`, `parser::Plain` | H.3 (extra keywords and three hooks: declarations, primary expressions, type atoms) |
+| `parser::parse_source`, `parse_source_with`, `parse_fragment` | A.1 to A.6 on text; the depth check of A.6 |
+| `parser::MAX_NESTING`, `parser::PARSE_STACK_SIZE` | A.6, "Nesting limit" (256); D-007 |
