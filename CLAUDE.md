@@ -30,6 +30,16 @@ A conflict is a deliverable: DECISIONS.md entry, flag in STATUS.md.
 - Do not start work of a later stage before the current stage's exit criteria are green.
 - A change to syntax, a rule, a table or a verdict is a change to docs/spec first (VERAI Annex I.4).
 
+## Merging your own pull requests (while the owner is the only collaborator)
+- When a PR you opened has CI green, do the following without asking:
+  - mark it ready for review;
+  - merge it with squash;
+  - delete its branch (remote and local);
+  - update the local main.
+- Exception: if the PR changes anything under docs/spec/ or adds an entry to DECISIONS.md, do not
+  merge it. Explain the decision to the owner in a few lines and wait for their answer.
+- This rule ends when a second collaborator joins the project.
+
 ## Commands
 cargo build --workspace
 cargo test --workspace
