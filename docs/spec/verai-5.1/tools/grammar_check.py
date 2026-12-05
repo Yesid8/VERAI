@@ -34,6 +34,7 @@ def lex(src):
             while j < n and (src[j].isalnum() or src[j] in "_'"): j += 1
             word = src[i:j]
             if word in KEYWORDS: kind = "kw"
+            elif word == "_": kind = "wild"                 # `_` alone is the wildcard, not an ident (A.1)
             elif word[0].isupper(): kind = "rty" if word in RESERVED_TY else "tyid"
             else: kind = "ident"
             toks.append((kind, word)); i = j; continue
@@ -121,8 +122,9 @@ class P:
         self.eat(")"); self.eat(":"); self.ty()
         if self.opt("!"): self.row()
     def tparam(self):
-        self.opt("multishot")
-        if self.opt("row"): pass
+        # tparam ::= ident | 'row' ident | 'multishot' 'row' ident  (A.2)
+        if self.opt("multishot"): self.eat("row")
+        else: self.opt("row")
         self.eatk("ident")
     def params(self):
         self.param()
@@ -175,7 +177,8 @@ class P:
             self.eat(","); self.row(); self.eat(")")
         elif v == "Cont":
             self.i += 1; self.eat("[")
-            if not self.is_mult(): raise SyntaxError("E-103 expected multiplicity")
+            if not (self.at("w") or (self.kind("int") and self.peek()[1] == "1")):   # mult is 1 or w (A.3)
+                raise SyntaxError("E-103 expected 1 or w")
             self.i += 1; self.eat("]"); self.eat("("); self.ty(); self.eat(","); self.ty(); self.eat(","); self.row(); self.eat(")")
         elif v == "(":
             self.eat("("); self.ty()
@@ -221,7 +224,7 @@ class P:
     def letlhs(self):
         if self.opt("("):
             self.eatk("ident"); self.eat(","); self.eatk("ident"); self.eat(")"); return
-        if self.kind("ident"): self.i += 1
+        if self.kind("ident") or self.kind("wild"): self.i += 1
         else: raise SyntaxError(f"E-103 expected a binder, found {self.peek()[1]!r}")
         if self.opt(":"):
             got = False
@@ -303,7 +306,7 @@ class P:
     # ---- A.5 patterns
     def pat(self):
         k, v = self.peek()
-        if k in ("ident", "int", "str") or v in ("true", "false"): self.i += 1
+        if k in ("ident", "wild", "int", "str") or v in ("true", "false"): self.i += 1
         elif k == "tyid":
             self.i += 1
             if self.opt("("):

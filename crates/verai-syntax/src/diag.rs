@@ -107,6 +107,7 @@ codes! {
     E104 = "E-104", LexicalAndSyntactic, "Unbalanced delimiter, or `match` without `end`";
     E105 = "E-105", LexicalAndSyntactic, "Keyword or reserved type name used as an identifier";
     E106 = "E-106", LexicalAndSyntactic, "Hole in a program checked outside a TCLP session";
+    E107 = "E-107", LexicalAndSyntactic, "Nesting depth exceeds the limit";
 
     E201 = "E-201", NamesAndDeclarations, "Unbound variable";
     E202 = "E-202", NamesAndDeclarations, "Unbound type, constructor, effect, operation or permission";

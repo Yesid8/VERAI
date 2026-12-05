@@ -5,10 +5,10 @@
 - AURA: **Stage P (syntax pilot)** may run now; Stage S waits for VERAI stage 0.
 
 ## VERAI stage 0 exit criteria (VERAI 5.1 Annex I.2)
-- [ ] Every program of Appendix E parses with verai-syntax
+- [x] Every program of Appendix E parses with verai-syntax (`crates/verai-syntax/tests/appendix_e.rs`)
 - [ ] Parse, print, parse is a fixpoint on a corpus of at least 100 programs that includes them
 - [ ] verai-syntax agrees with docs/spec/verai-5.1/tools/grammar_check.py on that corpus
-- [ ] Each lexical and syntactic code of F.5 (E-101..E-106) has three golden tests
+- [ ] Each lexical and syntactic code of F.5 (E-101..E-107) has three golden tests
 - [ ] Regression RV-06 green
 - [ ] Regression RV-16 green (`veraic doc-check` for Appendix A and F.5, and the link check)
 - [x] RV-20, RV-21, RV-22 (checks on the repository and the document; green from the first commit)
@@ -25,7 +25,7 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
 - **S0-02 Lexer (A.1).** (#2, done) Tokens with spans for every token class of A.1. Raises E-101,
   E-102, and E-105 for a hole named by a keyword. A test compares the keywords, the reserved type
   names and the punctuation with Appendix A.
-- **S0-A Parser (A.2 to A.6).** (#3) The entry points, the surface AST generic in an extension node,
+- **S0-A Parser (A.2 to A.6).** (#3, PR #22) The entry points, the surface AST generic in an extension node,
   and the `SyntaxExt` hooks of H.3. Raises E-103, E-104 and E-105. Done when: a test reads every
   block of Appendix E and P.1 from the specification and parses each as a program (criterion 1, and
   the first half of RV-06). Replaces the former #3, #4 and #5.
@@ -58,6 +58,6 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
 
 ## Counts
 - Tests: 0 golden / 0 property / 0 differential / 0 audit regressions / 0 review regressions
-- DECISIONS delta since last update: D-001, D-002, D-003
+- DECISIONS delta since last update: D-004 to D-008
 - Open specification defects: none reported
 - Benchmarks: none yet (tracked, never gated)

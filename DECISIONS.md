@@ -111,3 +111,76 @@ rest of the file and give one useless error); ASCII-only strings (rejected, poin
 `?let` (rejected: E-105 names the actual mistake); stopping at the first error (rejected: H.9 asks
 for diagnostics, and a parser built on this needs the rest of the tokens).
 Spec sections affected: A.1 (one line added to the lexical grammar, two paragraphs after it).
+
+## D-007 (2026-12-04) — A nesting limit of 256, measured on the syntax tree, with its own code E-107
+Task S0-A (#3). Appendix A said nothing about how deeply a program may nest, and a recursive-descent
+parser, like every later pass that walks the tree (the drop of the tree included), exhausts its
+stack on deep enough input, which is a crash rather than a diagnostic (H.9). A.6 now defines the
+nesting depth of a program as the height of its tree of phrases (expressions, types, patterns,
+predicates and terms; each operator application and each postfix suffix is a phrase; phrases with
+the same tokens are one) and rejects a depth above 256 with E-107, a code added to the syntax group
+of F.5 ("Nesting depth exceeds the limit"), once for each declaration that nests that deep. Chains
+count: `let a = 1 in ...` and `a + b + ...` deepen the tree as nested parentheses do, because the
+tree that later passes walk is as deep; lists (arguments, components, arms, declarations) do not.
+The rule is exact, so the verdict does not depend on the implementation: verai-syntax measures each
+finished declaration without recursion and rejects exactly the declarations deeper than 256. While
+parsing, two caps keep the parser's stack bounded, each firing only when the depth already exceeds
+the limit (a single chain longer than 256 links; a recursion deeper than 2 x 256 + 16 levels, since
+a predicate and the term it consists of can take two levels for one phrase). A cap ends the
+declaration, so a declaration that is too deep and also has a syntax error further on can get E-107
+instead of the syntax error's code; A.6 allows either, and the golden tests of both codes use
+declarations with one fault. The functions that parse text run on a thread with a 64 MiB stack
+(reserved, committed only as used), on which a too-deep declaration is also dropped; an accepted
+tree is at most 256 deep and safe on any thread. The value 256 follows common practice for parsers
+(serde_json uses 128) and leaves room for long function bodies: a body of more than 255 `let`s or
+`;`-statements in one chain is rejected and must be split.
+Measured (2026-12-04, Windows x86-64, without optimisation unless stated; the smallest thread stack
+on which the worst input runs, over the 27 kinds of nesting of tests/nesting.rs):
+- at the limit 256: parsing an accepted program 6.5 MiB; parsing input of any depth, stopped
+  by the caps, 14 MiB; dropping the deepest tree the caps let finish (a chain of 256 links at each
+  of 526 levels of parentheses, rejected afterwards) 27 MiB; dropping an accepted tree on the
+  caller's thread 131 KiB.
+- the drop of that deepest tree grows with the square of the limit (about 2 x N x N levels of about
+  200 bytes): 60 MiB at 384, 106 MiB at 512, 408 MiB at 1024 (316 MiB with optimisation). 256 is
+  the largest round value that fits in the 64 MiB stack with a margin of two.
+- at 1024 the rest would fit: parsing an accepted program 27 MiB, parsing stopped by the caps
+  54 MiB (10 MiB to spare), dropping an accepted tree on the caller's thread 455 KiB.
+Alternatives considered: no limit (rejected: a crash on hostile or generated input, and every later
+pass inherits the problem); growing the stack on demand with a crate such as stacker (rejected: a
+dependency with platform code, and later passes would need it too); limiting bracket nesting only,
+with chains parsed by iteration (rejected: a 10,000-`let` chain parsed, then the caller's drop of
+the tree overflowed; tried and measured); a C-style minimum ("an implementation accepts at least
+256 levels") (rejected: the verdict would depend on the implementation); E-103 for this error (the
+first version of this entry; the owners chose a code of its own on review); 1024 levels (asked for
+by the owners on review, because lists written with `Cons` and sequential code count as nesting;
+not adopted, because with this parser it does not fit in the stack, see the measurements; it
+would need the parser to stop a chain inside deep brackets as soon as the depth already read
+exceeds the limit, so that no tree much deeper than the limit is ever finished, and the decision is
+the owners').
+Known difference: tools/grammar_check.py does not apply the limit yet. Measured: it stops with a
+RecursionError at 110 nested parentheses and at about 980 chained `let`s, and it accepts an operator
+chain of any length (it reads one with a loop), so a sum of 300 terms is accepted by the recogniser
+and rejected by the parser. This is resolved in S0-B (#6), whose comparison must either keep its
+corpus within depth 100 or teach the recogniser the limit.
+Spec sections affected: A.6 (new paragraph "Nesting limit"); F.5 (new row E-107).
+
+## D-008 (2026-12-04) — Which syntax error is E-103, E-104 or E-105
+Task S0-A (#3). F.5 names the three codes but does not say which one a given error gets, and the
+code is part of the verdict that the golden tests of S0-C (#9) check. A.6 now says: E-104 when the
+input ends inside an open `(`, `[` or `{`, when a closer does not close the innermost open bracket
+(the interval `[a, b)` of a `forall` is not a pair of brackets), and when the token after the last
+arm of a `match` is not `end`; E-105 when a keyword or reserved type name stands where the grammar
+expects a name (of a declaration, parameter, constructor, field, binder and so on); E-103 otherwise.
+A program with a lexical error is not parsed, so only its lexical errors are reported. In
+`(1 + )` the brackets balance and the error is E-103; in `g(1` the input ends inside `(` and it is
+E-104. A keyword where an expression is expected (`if c then else 2`) is E-103, not E-105: a name
+is one possibility there among many, and "keyword used as an identifier" would mislead.
+Alternatives considered: checking the brackets of the whole token stream before parsing (rejected:
+the interval `[0, 3)` of a `forall` is not balanced, and a separate pass gives worse messages);
+E-105 for any keyword where an identifier could appear (rejected, above); reporting the parser's
+errors after lexical ones (rejected: they would mostly repeat them).
+Also in this task, not a decision: tools/grammar_check.py (and its copy aura-3.2/tools/verai_parse.py)
+accepted three things A.1 to A.3 reject: `_` as an identifier, `multishot r` without `row` in a type
+parameter, and `Cont[0]`. The comparison of the parser and the recogniser found the second; the
+recogniser now follows the grammar in all three, and the comparison checks each.
+Spec sections affected: A.6 (new paragraph "Syntax errors").

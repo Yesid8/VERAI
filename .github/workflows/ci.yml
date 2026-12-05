@@ -12,9 +12,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # The parser's tests compare it with the recogniser in docs/spec/verai-5.1/tools/.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: cargo build --workspace
         run: cargo build --workspace --locked
       - name: cargo test --workspace
+        env:
+          VERAI_REQUIRE_ORACLE: "1"
         run: cargo test --workspace --locked
 
   grammar:

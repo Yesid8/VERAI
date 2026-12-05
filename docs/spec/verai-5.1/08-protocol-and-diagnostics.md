@@ -135,6 +135,7 @@ This is the complete table. 5.0 gave its table as a delta against a superseded d
 | E-104 | Unbalanced delimiter, or `match` without `end` |
 | E-105 | Keyword or reserved type name used as an identifier |
 | E-106 | Hole in a program checked outside a TCLP session |
+| E-107 | Nesting depth exceeds the limit |
 
 **Names and declarations.**
 
