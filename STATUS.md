@@ -25,7 +25,7 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
 - **S0-02 Lexer (A.1).** (#2, done) Tokens with spans for every token class of A.1. Raises E-101,
   E-102, and E-105 for a hole named by a keyword. A test compares the keywords, the reserved type
   names and the punctuation with Appendix A.
-- **S0-A Parser (A.2 to A.6).** (#3, PR #22) The entry points, the surface AST generic in an extension node,
+- **S0-A Parser (A.2 to A.6).** (#3, done) The entry points, the surface AST generic in an extension node,
   and the `SyntaxExt` hooks of H.3. Raises E-103, E-104 and E-105. Done when: a test reads every
   block of Appendix E and P.1 from the specification and parses each as a program (criterion 1, and
   the first half of RV-06). Replaces the former #3, #4 and #5.
@@ -42,10 +42,13 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
 - **S0-C Golden tests per code and `veraic doc-check`.** (#9) Three golden tests per lexical and
   syntactic code in testsuite/golden/, the harness that runs them, and `veraic doc-check` for
   Appendix A and F.5 with the link check. It includes resolving #15 (E-106 cannot be raised at
-  stage 0). Done when: criteria 4 and 6 (RV-16) are green in CI and #15 is closed. Replaces the
+  stage 0). The golden tests of E-107 wait for #23, which fixes the rule they check. Done when:
+  criteria 4 and 6 (RV-16) are green in CI and #15 is closed. Replaces the
   former #9 and #10 to #14.
 - **Related issues.** #15 (spec: E-106 cannot be raised at stage 0; resolved within S0-C); #16
-  (grammar recognisers: exit status and file arguments, done).
+  (grammar recognisers: exit status and file arguments, done); #23 (nesting limit: enforced while
+  parsing, one verdict per program, raised to 1024; must be resolved before the E-107 golden tests
+  of S0-C).
 
 ## AURA Stage P exit criterion (AURA 3.2 Annex I.2)
 - [ ] Pilot report recorded in DECISIONS.md (regression R-19) (#17)
