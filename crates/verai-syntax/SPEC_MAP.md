@@ -32,4 +32,4 @@ Each public item and the part of VERAI 5.1 it implements (H.9).
 | `Parser::peek`, `peek_nth`, `pos`, `bump`, `span_from`, `at_sym`, `at_keyword`, `eat_sym`, `eat_keyword`, `expect_sym`, `expect_keyword`, `expect_open`, `expect_close`, `expect_ident`, `expect_tyid`, `unexpected`, `ext` | H.3 (what a client hook needs to parse its constructs); E-103, E-104, E-105 per A.6 "Syntax errors" and D-008 |
 | `parser::SyntaxExt`, `parser::Plain` | H.3 (extra keywords and three hooks: declarations, primary expressions, type atoms) |
 | `parser::parse_source`, `parse_source_with`, `parse_fragment` | A.1 to A.6 on text; the depth check of A.6 |
-| `parser::MAX_NESTING`, `parser::PARSE_STACK_SIZE` | A.6, "Nesting limit" (256); D-007 |
+| `parser::MAX_NESTING`, `parser::PARSE_STACK_SIZE` | A.6, "Nesting limit" (256, E-107); D-007 |

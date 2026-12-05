@@ -1,6 +1,6 @@
 //! The nesting limit of A.6 (DECISIONS.md D-007): a program whose nesting depth is at most
-//! `MAX_NESTING` is accepted, a deeper one is E-103, and neither the parser nor the caller's drop
-//! of the tree exhausts the stack, whatever the input. Lists (arguments, components, arms, type
+//! `MAX_NESTING` is accepted, a deeper one is E-107 (once for each declaration that is too deep),
+//! and neither the parser nor the caller's drop of the tree exhausts the stack, whatever the input. Lists (arguments, components, arms, type
 //! arguments, declarations) are not nesting and can be arbitrarily long.
 
 use verai_syntax::ast::Nesting;
@@ -102,7 +102,7 @@ fn the_limit_is_exact_for_parentheses() {
 
     let (beyond, _) = nested("paren", MAX_NESTING);
     let diags = parse_source(FileId(0), &beyond).expect_err("one level more is rejected");
-    assert_eq!(diags[0].code(), Code::E103);
+    assert_eq!(diags[0].code(), Code::E107);
     assert!(diags[0].msg().contains("nesting"), "{}", diags[0]);
 }
 
@@ -126,12 +126,12 @@ fn every_kind_of_nesting_is_accepted_within_the_limit() {
 }
 
 #[test]
-fn every_kind_of_nesting_beyond_the_limit_is_e103_without_exhausting_the_stack() {
+fn every_kind_of_nesting_beyond_the_limit_is_e107_without_exhausting_the_stack() {
     for kind in KINDS {
         for d in [MAX_NESTING + 1, 2_000, 20_000] {
             let (src, _) = nested(kind, d);
             let diags = parse_source(FileId(0), &src).expect_err(kind);
-            assert_eq!(diags[0].code(), Code::E103, "{kind} at {d}: {}", diags[0]);
+            assert_eq!(diags[0].code(), Code::E107, "{kind} at {d}: {}", diags[0]);
             assert!(
                 diags[0].msg().contains("nesting"),
                 "{kind} at {d}: {}",
@@ -148,7 +148,7 @@ fn a_tree_deeper_than_any_single_chain_is_rejected() {
     let link = "(let a = 1 in ".to_string() + &"let a = 1 in ".repeat(199);
     let src = format!("def f() : Int = {}1{}", link.repeat(200), ")".repeat(200));
     let diags = parse_source(FileId(0), &src).expect_err("too deep");
-    assert_eq!(diags[0].code(), Code::E103);
+    assert_eq!(diags[0].code(), Code::E107);
 }
 
 #[test]
@@ -188,4 +188,16 @@ fn the_examples_of_a6() {
         let p = parse_source(FileId(0), &format!("def f() : Int = {body}")).expect("parses");
         assert_eq!(depth_of(&p), 3, "{body}");
     }
+}
+
+#[test]
+fn each_declaration_that_is_too_deep_gets_its_own_e107() {
+    // Under the caps, so each tree is finished and then measured; the syntax error in between
+    // gets its own code.
+    let (deep, _) = nested("paren", MAX_NESTING + 10);
+    let (fine, _) = nested("paren", 3);
+    let src = format!("{deep}\n{fine}\ndef g() : Int = (1\n{deep}\n");
+    let diags = parse_source(FileId(0), &src).expect_err("rejected");
+    let codes: Vec<Code> = diags.iter().map(|d| d.code()).collect();
+    assert_eq!(codes, [Code::E107, Code::E103, Code::E107]);
 }

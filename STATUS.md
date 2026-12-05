@@ -8,7 +8,7 @@
 - [x] Every program of Appendix E parses with verai-syntax (`crates/verai-syntax/tests/appendix_e.rs`)
 - [ ] Parse, print, parse is a fixpoint on a corpus of at least 100 programs that includes them
 - [ ] verai-syntax agrees with docs/spec/verai-5.1/tools/grammar_check.py on that corpus
-- [ ] Each lexical and syntactic code of F.5 (E-101..E-106) has three golden tests
+- [ ] Each lexical and syntactic code of F.5 (E-101..E-107) has three golden tests
 - [ ] Regression RV-06 green
 - [ ] Regression RV-16 green (`veraic doc-check` for Appendix A and F.5, and the link check)
 - [x] RV-20, RV-21, RV-22 (checks on the repository and the document; green from the first commit)

@@ -7,23 +7,26 @@
 //! hooks through [`SyntaxExt`]; [`parse_source`] and [`parse_fragment`] lex and parse text.
 //!
 //! The parser never panics and never backtracks. Errors are [`Diag`]s: E-103 (unexpected token),
-//! E-104 (unbalanced delimiter, or `match` without `end`) and E-105 (keyword or reserved type name
-//! where an identifier is required). Two places of A.3 and A.6 where a production cannot be chosen
+//! E-104 (unbalanced delimiter, or `match` without `end`), E-105 (keyword or reserved type name
+//! where an identifier is required) and E-107 (nesting depth beyond the limit). Two places of A.3 and A.6 where a production cannot be chosen
 //! from the next token are parsed through a cover form (see [`Parser::parse_type`] and the
 //! predicate atoms), and chains of `let`, `if`, `fn`, `handle`, `;`, `do`, prefix operators and
 //! postfix suffixes are parsed by iteration, so that a long function body does not deepen the
 //! recursion.
 //!
 //! **Nesting limit** (A.6, DECISIONS.md D-007). A program whose nesting depth, as A.6 defines it,
-//! exceeds [`MAX_NESTING`] is E-103; every other program is accepted. The depth of the finished
-//! tree is measured exactly, without recursion, by [`Nesting`]. While parsing, two caps keep the
+//! exceeds [`MAX_NESTING`] is E-107; every other program is accepted. [`Parser::parse_program`]
+//! measures the depth of each finished declaration exactly, without recursion, by [`Nesting`], and
+//! reports E-107 once for each declaration that is too deep. While parsing, two caps keep the
 //! parser's own stack bounded, and each fires only when the depth already exceeds the limit: a
 //! single chain (of `let`s, operators, suffixes, ...) longer than [`MAX_NESTING`] links, and a
 //! recursion deeper than `MAX_RECURSION` levels (each level is a phrase strictly inside the one
 //! before, except that a predicate and the term it consists of can be two levels for one phrase).
+//! A cap ends the declaration with E-107 even if a syntax error follows, which A.6 allows.
 //! The functions that parse text ([`parse_source`], [`parse_source_with`], [`parse_fragment`]) run
 //! on a thread of [`PARSE_STACK_SIZE`] bytes, where a rejected tree is also dropped; a caller of
-//! the `Parser` methods should give its own thread as much, and check [`Nesting`] itself.
+//! the `Parser` methods should give its own thread as much, and check [`Nesting`] itself on what
+//! the methods other than [`Parser::parse_program`] return.
 
 use crate::ast::*;
 use crate::diag::{Code, Diag, Note};
@@ -41,12 +44,15 @@ const MAX_RECURSION: usize = 2 * MAX_NESTING + 16;
 /// The stack of the thread on which [`parse_source`], [`parse_source_with`] and
 /// [`parse_fragment`] run (D-007). It holds `MAX_RECURSION` levels of the parser in a build
 /// without optimisation, and the recursive drop of the deepest tree the caps let through before
-/// the depth check rejects it. Only what is used is committed by the operating system.
+/// the depth check rejects it: a chain of `MAX_NESTING` links at each of `MAX_RECURSION` levels.
+/// Measured without optimisation, the recursion needs at most 14 MiB and that drop 27 MiB; the
+/// drop grows with the square of [`MAX_NESTING`]. Only what is used is committed by the operating
+/// system.
 pub const PARSE_STACK_SIZE: usize = 64 << 20;
 
 fn too_deep(span: Span) -> Diag {
     Diag::new(
-        Code::E103,
+        Code::E107,
         span,
         format!("nesting deeper than {MAX_NESTING} levels (A.6)"),
     )
@@ -157,9 +163,7 @@ where
         if !lexed.diags.is_empty() {
             return Err(lexed.diags);
         }
-        Parser::new(&lexed.tokens, ext)
-            .parse_program()
-            .and_then(within_limit)
+        Parser::new(&lexed.tokens, ext).parse_program()
     })
 }
 
@@ -584,16 +588,22 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `program ::= decl*`, to the end of the input.
     ///
     /// After an error the parser skips to the next token that can start a declaration and goes
-    /// on, so the result holds the first error of every declaration that failed.
+    /// on, so the result holds the first error of every declaration that failed. A declaration
+    /// nested more than [`MAX_NESTING`] deep is an error (E-107, A.6), and is dropped here, so that
+    /// the caller never drops or walks a tree deeper than the limit.
     pub fn parse_program(&mut self) -> Result<Program<S::Ext>, Vec<Diag>> {
         let mut decls = Vec::new();
         let mut diags = Vec::new();
         while !matches!(self.peek().kind, TokenKind::Eof) {
+            let start = self.pos;
             match self.parse_decl() {
-                Ok(d) => decls.push(d),
+                Ok(d) => match d.deeper_than(MAX_NESTING) {
+                    Some(span) => diags.push(too_deep(span)),
+                    None => decls.push(d),
+                },
                 Err(d) => {
                     diags.push(d);
-                    self.recover();
+                    self.recover(start);
                 }
             }
         }
@@ -623,12 +633,13 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         }
     }
 
-    fn recover(&mut self) {
+    /// Skips to the next token after `start` (where the failed declaration began) that can start a
+    /// declaration. The token of the error itself may be one, as in `def f() : Int = (1 def g...`.
+    fn recover(&mut self, start: usize) {
         self.open.clear();
         self.depth = 0;
-        let before = self.pos;
         while !matches!(self.peek().kind, TokenKind::Eof) {
-            if self.pos > before && self.starts_decl() {
+            if self.pos > start && self.starts_decl() {
                 return;
             }
             self.bump();

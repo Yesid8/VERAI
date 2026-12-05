@@ -752,6 +752,14 @@ fn every_failing_declaration_is_reported() {
         diags.iter().map(|d| d.code()).collect::<Vec<_>>(),
         [Code::E104, Code::E103]
     );
+    // The error can be at the keyword that starts the next declaration; that declaration is
+    // still read, and its own error reported.
+    let diags = parse_source(FileId(0), "def f() : Int = (1\ndef g() : Int = 1 +")
+        .expect_err("two declarations fail");
+    assert_eq!(
+        diags.iter().map(|d| d.code()).collect::<Vec<_>>(),
+        [Code::E103, Code::E103]
+    );
 }
 
 #[test]
