@@ -163,6 +163,10 @@ chain of any length (it reads one with a loop), so a sum of 300 terms is accepte
 and rejected by the parser. This is resolved in S0-B (#6), whose comparison must either keep its
 corpus within depth 100 or teach the recogniser the limit.
 Spec sections affected: A.6 (new paragraph "Nesting limit"); F.5 (new row E-107).
+Follow-up: #23 enforces the limit while parsing, so that the stack grows linearly, replaces
+"either code" with the first fault from left to right, raises the limit to 1024 if half of the
+stack stays free (otherwise to the largest value that leaves it free), and makes the recogniser
+apply it. It must be resolved before the E-107 golden tests of S0-C (#9) are written.
 
 ## D-008 (2026-12-04) — Which syntax error is E-103, E-104 or E-105
 Task S0-A (#3). F.5 names the three codes but does not say which one a given error gets, and the
