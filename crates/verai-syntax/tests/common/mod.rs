@@ -180,3 +180,62 @@ pub fn spec_cases() -> Vec<Case> {
     }
     cases
 }
+
+/// Every text obtained from `case` by deleting one token. The token is replaced by a space, so
+/// that its neighbours cannot fuse into a different token.
+pub fn deletions(case: &Case) -> Vec<Case> {
+    let lexed = verai_syntax::lex(verai_syntax::FileId(0), &case.src);
+    assert!(lexed.diags.is_empty(), "{} does not lex", case.name);
+    lexed
+        .tokens
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| !matches!(t.kind, verai_syntax::TokenKind::Eof))
+        .map(|(i, t)| {
+            let (a, b) = (t.span.start(), t.span.end());
+            Case {
+                name: format!("{} without token {i} ({})", case.name, t.kind),
+                kind: case.kind,
+                src: format!("{} {}", &case.src[..a], &case.src[b..]),
+            }
+        })
+        .collect()
+}
+
+/// The spec texts and every deletion of one token from each (except from the concatenation of
+/// all blocks, whose deletions repeat those of the blocks).
+pub fn spec_cases_and_deletions() -> Vec<Case> {
+    let originals = spec_cases();
+    let mut cases = originals.clone();
+    for case in &originals {
+        if !case.name.contains("as one program") {
+            cases.extend(deletions(case));
+        }
+    }
+    cases
+}
+
+/// Parses `case` with the nesting limit `limit`, on this thread (fine for small limits). `Err`
+/// holds the first diagnostic.
+pub fn parse_limited(case: &Case, limit: usize) -> Result<(), verai_syntax::Diag> {
+    use verai_syntax::{FileId, Parser, Plain, TokenKind, lex};
+    let lexed = lex(FileId(0), &case.src);
+    if let Some(d) = lexed.diags.first() {
+        return Err(d.clone());
+    }
+    let mut p = Parser::new(&lexed.tokens, &Plain).with_nesting_limit(limit);
+    match case.kind {
+        Kind::Program => p
+            .parse_program()
+            .map(|_| ())
+            .map_err(|d| d.into_iter().next().expect("an error has a diagnostic")),
+        Kind::Expr => {
+            p.parse_expr()?;
+            if matches!(p.peek().kind, TokenKind::Eof) {
+                Ok(())
+            } else {
+                Err(p.unexpected("end of input"))
+            }
+        }
+    }
+}

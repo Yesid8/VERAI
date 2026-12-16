@@ -8,25 +8,33 @@
 //!
 //! The parser never panics and never backtracks. Errors are [`Diag`]s: E-103 (unexpected token),
 //! E-104 (unbalanced delimiter, or `match` without `end`), E-105 (keyword or reserved type name
-//! where an identifier is required) and E-107 (nesting depth beyond the limit). Two places of A.3 and A.6 where a production cannot be chosen
-//! from the next token are parsed through a cover form (see [`Parser::parse_type`] and the
-//! predicate atoms), and chains of `let`, `if`, `fn`, `handle`, `;`, `do`, prefix operators and
-//! postfix suffixes are parsed by iteration, so that a long function body does not deepen the
-//! recursion.
+//! where an identifier is required) and E-107 (nesting depth beyond the limit). Two places of A.3
+//! and A.6 where a production cannot be chosen from the next token are parsed through a cover form
+//! (see [`Parser::parse_type`] and the predicate atoms), and chains of `let`, `if`, `fn`,
+//! `handle`, `;`, `do`, prefix operators and postfix suffixes are parsed by iteration, so that a
+//! long function body does not deepen the recursion. A syntax error is found at the first token
+//! at which no production can continue: where a token commits to a production (the `-` of a unary
+//! arrow, the `.` of a field), the parser takes it and reports what is missing after it.
 //!
-//! **Nesting limit** (A.6, DECISIONS.md D-007). A program whose nesting depth, as A.6 defines it,
-//! exceeds [`MAX_NESTING`] is E-107; every other program is accepted. [`Parser::parse_program`]
-//! measures the depth of each finished declaration exactly, without recursion, by [`Nesting`], and
-//! reports E-107 once for each declaration that is too deep. While parsing, two caps keep the
-//! parser's own stack bounded, and each fires only when the depth already exceeds the limit: a
-//! single chain (of `let`s, operators, suffixes, ...) longer than [`MAX_NESTING`] links, and a
-//! recursion deeper than `MAX_RECURSION` levels (each level is a phrase strictly inside the one
-//! before, except that a predicate and the term it consists of can be two levels for one phrase).
-//! A cap ends the declaration with E-107 even if a syntax error follows, which A.6 allows.
-//! The functions that parse text ([`parse_source`], [`parse_source_with`], [`parse_fragment`]) run
-//! on a thread of [`PARSE_STACK_SIZE`] bytes, where a rejected tree is also dropped; a caller of
-//! the `Parser` methods should give its own thread as much, and check [`Nesting`] itself on what
-//! the methods other than [`Parser::parse_program`] return.
+//! **Nesting limit** (A.6, DECISIONS.md D-007 and D-009). Reading a declaration from left to
+//! right, its depth exceeds the limit at the first token after which every declaration that begins
+//! with the tokens read so far nests more than [`MAX_NESTING`] deep, and the first fault is the
+//! one reported: E-107 at that token, or the syntax error if it comes first. The parser computes
+//! that depth as it reads. It counts the phrases open around the current position, and each time
+//! it consumes a token it checks the depth that the token makes certain:
+//! - a token that opens a phrase puts it one level below the phrases open around it, and if every
+//!   completion of that phrase contains another phrase (after `let`, `if`, `!` or `{`, but not
+//!   after the `(` of `()`), that one is a level further down;
+//! - an operator or a postfix suffix opens a phrase that encloses the phrase just finished, which
+//!   moves one level down with everything inside it; the deepest level inside each finished phrase
+//!   is kept for this;
+//! - a token after which a phrase must follow (the `(` of a constructor application, which cannot
+//!   be empty) puts that phrase one level below the phrase that contains it.
+//!
+//! So the parser stops at the token where the depth is exceeded, never builds a tree deeper than
+//! the limit, and needs stack in proportion to the limit. The functions that parse text
+//! ([`parse_source`], [`parse_source_with`], [`parse_fragment`]) run on a thread of
+//! [`PARSE_STACK_SIZE`] bytes; a caller of the `Parser` methods should give its own thread as much.
 
 use crate::ast::*;
 use crate::diag::{Code, Diag, Note};
@@ -34,37 +42,22 @@ use crate::lexer::lex_with_keywords;
 use crate::span::{FileId, Span};
 use crate::token::{Keyword, ReservedTy, Sym, Token, TokenKind};
 
-/// The largest nesting depth (A.6) of an accepted program (DECISIONS.md D-007).
-pub const MAX_NESTING: usize = 256;
-
-/// The deepest recursion of the parser on a program within the limit is at most twice its nesting
-/// depth; beyond this the depth certainly exceeds [`MAX_NESTING`].
-const MAX_RECURSION: usize = 2 * MAX_NESTING + 16;
+/// The largest nesting depth (A.6) of an accepted program (DECISIONS.md D-007, D-009).
+pub const MAX_NESTING: usize = 1024;
 
 /// The stack of the thread on which [`parse_source`], [`parse_source_with`] and
-/// [`parse_fragment`] run (D-007). It holds `MAX_RECURSION` levels of the parser in a build
-/// without optimisation, and the recursive drop of the deepest tree the caps let through before
-/// the depth check rejects it: a chain of `MAX_NESTING` links at each of `MAX_RECURSION` levels.
-/// Measured without optimisation, the recursion needs at most 14 MiB and that drop 27 MiB; the
-/// drop grows with the square of [`MAX_NESTING`]. Only what is used is committed by the operating
+/// [`parse_fragment`] run (D-009). It holds the deepest recursion the parser reaches before the
+/// depth exceeds [`MAX_NESTING`], with more than half to spare: measured at most 27 MiB in a build
+/// without optimisation, about 5 MiB with it. Only what is used is committed by the operating
 /// system.
 pub const PARSE_STACK_SIZE: usize = 64 << 20;
 
-fn too_deep(span: Span) -> Diag {
+fn too_deep(span: Span, limit: usize) -> Diag {
     Diag::new(
         Code::E107,
         span,
-        format!("nesting deeper than {MAX_NESTING} levels (A.6)"),
+        format!("nesting deeper than {limit} levels (A.6)"),
     )
-}
-
-/// Rejects a parsed tree nested more than [`MAX_NESTING`] deep, on the parsing thread, so that the
-/// caller never drops (or walks) a tree deeper than the limit.
-fn within_limit<T: Nesting>(value: T) -> Result<T, Vec<Diag>> {
-    match value.deeper_than(MAX_NESTING) {
-        Some(span) => Err(vec![too_deep(span)]),
-        None => Ok(value),
-    }
 }
 
 /// Runs `f` on a thread with a stack of [`PARSE_STACK_SIZE`] bytes, or on this thread if no thread
@@ -185,7 +178,7 @@ pub fn parse_fragment<T: Nesting + Send>(
         if !matches!(p.peek().kind, TokenKind::Eof) {
             return Err(vec![p.unexpected("end of input")]);
         }
-        within_limit(value)
+        Ok(value)
     })
 }
 
@@ -201,13 +194,24 @@ pub struct Parser<'a, S: SyntaxExt = Plain> {
     last: Span,
     /// The delimiters opened and not yet closed, innermost last, to tell E-104 from E-103.
     open: Vec<(Sym, Span)>,
+    /// The levels of recursion of the `parse_*` entry points, a guard against exhausting the stack
+    /// that the depth check makes redundant: it would fire only if that check missed a level.
     depth: usize,
+    /// The nesting depth (A.6) above which a declaration is rejected.
+    limit: usize,
+    /// The phrases open around the current position: a phrase that starts here is at depth
+    /// `nest + 1`.
+    nest: usize,
+    /// The deepest level reached since the last [`Parser::window`].
+    peak: usize,
 }
 
-/// The parser of one suffix of `postfix`, given the expression it follows.
+/// The parser of one suffix of `postfix`, given the expression it follows and that expression's
+/// deepest level.
 type Suffix<'a, S> = fn(
     &mut Parser<'a, S>,
     Expr<<S as SyntaxExt>::Ext>,
+    usize,
 ) -> Result<Expr<<S as SyntaxExt>::Ext>, Diag>;
 
 /// The type and row arguments of `postfix '[' tyargs ']'`.
@@ -345,7 +349,17 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             last,
             open: Vec::new(),
             depth: 0,
+            limit: MAX_NESTING,
+            nest: 0,
+            peak: 0,
         }
+    }
+
+    /// The same parser with another nesting limit, for tests of the rule of A.6 at small depths.
+    #[doc(hidden)]
+    pub fn with_nesting_limit(mut self, limit: usize) -> Self {
+        self.limit = limit;
+        self
     }
 
     // ---- cursor ------------------------------------------------------------------------------
@@ -539,27 +553,85 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         )
     }
 
-    fn enter(&mut self) -> Result<(), Diag> {
-        if self.depth >= MAX_RECURSION {
-            return Err(too_deep(self.peek().span));
+    /// Enters one of the `parse_*` entry points; returns the number of open phrases, which
+    /// [`Parser::leave`] restores whatever happened inside.
+    fn enter(&mut self) -> Result<usize, Diag> {
+        // Each entry point is entered at most twice per level of nesting (a predicate and the term
+        // it consists of), so within the limit this never fires.
+        if self.depth >= 2 * self.limit + 64 {
+            return Err(too_deep(self.peek().span, self.limit));
         }
         self.depth += 1;
-        Ok(())
+        Ok(self.nest)
     }
 
-    fn leave<T>(&mut self, r: Result<T, Diag>) -> Result<T, Diag> {
+    fn leave<T>(&mut self, nest: usize, r: Result<T, Diag>) -> Result<T, Diag> {
         self.depth -= 1;
+        self.nest = nest;
         r
     }
 
-    /// Checks the length of a chain: `links` constructs each enclosing the one before. More than
-    /// [`MAX_NESTING`] of them make the depth exceed the limit, whatever surrounds them.
-    fn link(&self, links: usize) -> Result<(), Diag> {
-        if links > MAX_NESTING {
-            Err(too_deep(self.peek().span))
-        } else {
-            Ok(())
+    // ---- the nesting depth of A.6 ------------------------------------------------------------
+    //
+    // Each method below is called right after the token that makes a phrase certain has been
+    // consumed, and checks the depth of that phrase: E-107 at that token if it is beyond the limit.
+
+    /// The tokens read so far put a phrase at depth `d`.
+    fn reach(&mut self, d: usize) -> Result<(), Diag> {
+        if d > self.limit {
+            return Err(too_deep(self.last, self.limit));
         }
+        self.peak = self.peak.max(d);
+        Ok(())
+    }
+
+    /// A phrase that contains no phrase, such as `x` or `Cap[E]`, starts here.
+    fn leaf(&mut self) -> Result<(), Diag> {
+        self.reach(self.nest + 1)
+    }
+
+    /// A phrase starts here and stays open until [`Parser::close`]. With `need`, every completion
+    /// of it contains a phrase.
+    fn open(&mut self, need: bool) -> Result<(), Diag> {
+        self.reach(self.nest + 1 + usize::from(need))?;
+        self.nest += 1;
+        Ok(())
+    }
+
+    fn close(&mut self) {
+        self.nest -= 1;
+    }
+
+    /// The phrase that just started with a leaf (a constructor or type name) goes on with phrases
+    /// inside it, until [`Parser::close`].
+    fn extend(&mut self) {
+        self.nest += 1;
+    }
+
+    /// The open phrase must contain a phrase still to come.
+    fn require(&mut self) -> Result<(), Diag> {
+        self.reach(self.nest + 1)
+    }
+
+    /// An operator or suffix opens a phrase around the phrase just finished, whose deepest level
+    /// was `peak`: that phrase moves one level down. Open until [`Parser::close`].
+    fn wrap(&mut self, peak: usize) -> Result<(), Diag> {
+        self.reach(peak + 1)?;
+        self.nest += 1;
+        Ok(())
+    }
+
+    /// Starts measuring the deepest level of the phrase about to be read; returns what
+    /// [`Parser::end_window`] needs to go on measuring the enclosing one.
+    fn window(&mut self) -> usize {
+        std::mem::replace(&mut self.peak, 0)
+    }
+
+    /// The deepest level reached since [`Parser::window`] returned `outer`.
+    fn end_window(&mut self, outer: usize) -> usize {
+        let inner = self.peak;
+        self.peak = inner.max(outer);
+        inner
     }
 
     fn mult(&mut self) -> Option<MultAnn> {
@@ -575,32 +647,21 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         Some(MultAnn { mult, span })
     }
 
-    fn is_mult_at(&self, n: usize) -> bool {
-        match &self.peek_nth(n).kind {
-            TokenKind::Int(s) => s == "0" || s == "1",
-            TokenKind::Keyword(Keyword::W) => true,
-            _ => false,
-        }
-    }
-
     // ---- A.2 declarations --------------------------------------------------------------------
 
     /// `program ::= decl*`, to the end of the input.
     ///
     /// After an error the parser skips to the next token that can start a declaration and goes
-    /// on, so the result holds the first error of every declaration that failed. A declaration
-    /// nested more than [`MAX_NESTING`] deep is an error (E-107, A.6), and is dropped here, so that
-    /// the caller never drops or walks a tree deeper than the limit.
+    /// on, so the result holds the first fault of every declaration that failed (A.6).
     pub fn parse_program(&mut self) -> Result<Program<S::Ext>, Vec<Diag>> {
         let mut decls = Vec::new();
         let mut diags = Vec::new();
         while !matches!(self.peek().kind, TokenKind::Eof) {
             let start = self.pos;
+            self.nest = 0;
+            self.peak = 0;
             match self.parse_decl() {
-                Ok(d) => match d.deeper_than(MAX_NESTING) {
-                    Some(span) => diags.push(too_deep(span)),
-                    None => decls.push(d),
-                },
+                Ok(d) => decls.push(d),
                 Err(d) => {
                     diags.push(d);
                     self.recover(start);
@@ -638,6 +699,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     fn recover(&mut self, start: usize) {
         self.open.clear();
         self.depth = 0;
+        self.nest = 0;
         while !matches!(self.peek().kind, TokenKind::Eof) {
             if self.pos > start && self.starts_decl() {
                 return;
@@ -901,32 +963,37 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     // functions on that chain are kept small: a `match` with many arms picks a helper function
     // and calls it once, rather than doing each arm's work in place.
 
-    /// `ty` (A.3). Counts one level of nesting.
+    /// `ty` (A.3).
     ///
     /// A `(` at the start of a type opens either the parameter list of a function type or a
     /// parenthesised or pair type, and only the token after the matching `)` tells which (A.3).
     /// The parser reads the list as `fparam`s, the cover of both, and decides at the `)`: `->`
     /// makes a function type; otherwise every element must be a plain type.
     pub fn parse_type(&mut self) -> Result<Ty<S::Ext>, Diag> {
-        self.enter()?;
+        let nest = self.enter()?;
         let r = self.ty();
-        self.leave(r)
+        self.leave(nest, r)
     }
 
     fn ty(&mut self) -> Result<Ty<S::Ext>, Diag> {
         let start = self.peek().span;
+        let outer = self.window();
         let app = if self.at_sym(Sym::LParen) {
             match self.paren_ty()? {
-                ParenTy::Fun(t) => return Ok(t),
+                ParenTy::Fun(t) => {
+                    self.end_window(outer);
+                    return Ok(t);
+                }
                 ParenTy::Atom(t) => t,
             }
         } else {
             self.ty_app()?
         };
-        // `tyapp '-' mult '->' ty ('!' row)?`
-        if self.at_sym(Sym::Minus) && self.is_mult_at(1) && self.peek_nth(2).kind.is_sym(Sym::Arrow)
-        {
-            return self.arrow_ty(start, app);
+        let peak = self.end_window(outer);
+        // `tyapp '-' mult '->' ty ('!' row)?`. No other production lets `-` follow a type, so the
+        // `-` commits to the arrow.
+        if self.at_sym(Sym::Minus) {
+            return self.arrow_ty(start, app, peak);
         }
         Ok(app)
     }
@@ -935,6 +1002,8 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// atoms.
     fn paren_ty(&mut self) -> Result<ParenTy<S::Ext>, Diag> {
         let start = self.expect_open(Sym::LParen)?;
+        // Both readings hold a type: `()` is not a type.
+        self.open(true)?;
         let mut fparams = vec![self.fparam()?];
         while self.eat_sym(Sym::Comma) {
             fparams.push(self.fparam()?);
@@ -943,6 +1012,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         if self.eat_sym(Sym::Arrow) {
             let ret = self.parse_type()?;
             let row = self.opt_boxed_row()?;
+            self.close();
             return Ok(ParenTy::Fun(Ty {
                 kind: TyKind::Fun {
                     params: fparams,
@@ -972,21 +1042,25 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         } else {
             TyKind::Tuple(tys)
         };
+        self.close();
         Ok(ParenTy::Atom(Ty {
             kind,
             span: self.span_from(start),
         }))
     }
 
-    /// The rest of `tyapp '-' mult '->' ty ('!' row)?` after the `tyapp`.
-    fn arrow_ty(&mut self, start: Span, arg: Ty<S::Ext>) -> Result<Ty<S::Ext>, Diag> {
+    /// The rest of `tyapp '-' mult '->' ty ('!' row)?` after the `tyapp`, whose deepest level was
+    /// `peak`.
+    fn arrow_ty(&mut self, start: Span, arg: Ty<S::Ext>, peak: usize) -> Result<Ty<S::Ext>, Diag> {
         self.expect_sym(Sym::Minus)?;
+        self.wrap(peak)?;
         let mult = self
             .mult()
             .ok_or_else(|| self.unexpected("a multiplicity"))?;
         self.expect_sym(Sym::Arrow)?;
         let ret = self.parse_type()?;
         let row = self.opt_boxed_row()?;
+        self.close();
         Ok(Ty {
             kind: TyKind::Arrow {
                 arg: Box::new(arg),
@@ -1042,7 +1116,9 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             TokenKind::TyId(_) => self.named_ty(),
             TokenKind::ReservedTy(ReservedTy::Ref) => {
                 let start = self.bump().span;
+                self.open(true)?;
                 let inner = self.ty_atom()?;
+                self.close();
                 Ok(Ty {
                     kind: TyKind::Ref(Box::new(inner)),
                     span: self.span_from(start),
@@ -1056,8 +1132,11 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// it, and ends it otherwise.
     fn named_ty(&mut self) -> Result<Ty<S::Ext>, Diag> {
         let name = self.expect_tyid()?;
+        self.leaf()?;
         let start = name.span;
         let mut args = Vec::new();
+        // The arguments are phrases inside the `tyapp`; the name is not.
+        self.extend();
         loop {
             if let TokenKind::ExtKeyword(_) = self.peek().kind {
                 match self.ext_ty_atom() {
@@ -1070,16 +1149,30 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
                 break;
             }
         }
+        self.close();
         Ok(Ty {
             kind: TyKind::Named { name, args },
             span: self.span_from(start),
         })
     }
 
+    /// A client type atom: a phrase whose first token is the client keyword under the cursor.
     fn ext_ty_atom(&mut self) -> Option<Result<Ty<S::Ext>, Diag>> {
         let start = self.peek().span;
         let ext = self.ext;
-        let r = ext.parse_ty_atom(self)?;
+        if self.nest + 1 > self.limit {
+            // Too deep if the client takes the keyword; a syntax error if it does not.
+            return ext
+                .parse_ty_atom(self)
+                .map(|_| Err(too_deep(start, self.limit)));
+        }
+        self.nest += 1;
+        let r = ext.parse_ty_atom(self);
+        self.nest -= 1;
+        let r = r?.and_then(|node| {
+            self.leaf()?;
+            Ok(node)
+        });
         Some(r.map(|node| Ty {
             kind: TyKind::Ext(node),
             span: self.span_from(start),
@@ -1129,6 +1222,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             }),
             _ => return Err(Diag::new(Code::E103, tok.span, "expected a type")),
         };
+        self.leaf()?;
         Ok(Ty {
             kind,
             span: tok.span,
@@ -1138,11 +1232,13 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'(' ty ')'` or `'(' ty ',' ty (',' ty)* ')'` in the position of an atom.
     fn paren_ty_atom(&mut self) -> Result<Ty<S::Ext>, Diag> {
         let start = self.expect_open(Sym::LParen)?;
+        self.open(true)?;
         let mut tys = vec![self.parse_type()?];
         while self.eat_sym(Sym::Comma) {
             tys.push(self.parse_type()?);
         }
         self.expect_close(Sym::RParen)?;
+        self.close();
         let kind = if tys.len() == 1 {
             TyKind::Paren(Box::new(tys.remove(0)))
         } else {
@@ -1157,6 +1253,8 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'Cap' '[' tyid ']'`
     fn cap_ty(&mut self) -> Result<Ty<S::Ext>, Diag> {
         let start = self.bump().span;
+        // The permission is a name, not a phrase.
+        self.leaf()?;
         self.expect_open(Sym::LBracket)?;
         let perm = self.expect_tyid()?;
         self.expect_close(Sym::RBracket)?;
@@ -1169,6 +1267,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'Hnd' '(' tyid ',' ty ',' ty ',' row ')'`
     fn hnd_ty(&mut self) -> Result<Ty<S::Ext>, Diag> {
         let start = self.bump().span;
+        self.open(true)?;
         self.expect_open(Sym::LParen)?;
         let effect = self.expect_tyid()?;
         self.expect_sym(Sym::Comma)?;
@@ -1178,6 +1277,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         self.expect_sym(Sym::Comma)?;
         let row = self.parse_row()?;
         self.expect_close(Sym::RParen)?;
+        self.close();
         Ok(Ty {
             kind: TyKind::Hnd {
                 effect,
@@ -1192,6 +1292,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'Cont' '[' mult ']' '(' ty ',' ty ',' row ')'`, where the multiplicity is `1` or `w`.
     fn cont_ty(&mut self) -> Result<Ty<S::Ext>, Diag> {
         let start = self.bump().span;
+        self.open(true)?;
         self.expect_open(Sym::LBracket)?;
         // A.3: "mult is 1 or w".
         let one_or_w = match &self.peek().kind {
@@ -1209,6 +1310,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         self.expect_sym(Sym::Comma)?;
         let row = self.parse_row()?;
         self.expect_close(Sym::RParen)?;
+        self.close();
         Ok(Ty {
             kind: TyKind::Cont {
                 mult,
@@ -1224,6 +1326,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// first `ident ':' ty`, `|` makes a refinement and `,` or `}` a record (A.3).
     fn brace_ty(&mut self) -> Result<Ty<S::Ext>, Diag> {
         let start = self.expect_open(Sym::LBrace)?;
+        self.open(true)?;
         let first = self.expect_ident()?;
         self.expect_sym(Sym::Colon)?;
         let ty = self.parse_type()?;
@@ -1245,6 +1348,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             TyKind::Record(fields)
         };
         self.expect_close(Sym::RBrace)?;
+        self.close();
         Ok(Ty {
             kind,
             span: self.span_from(start),
@@ -1286,25 +1390,24 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
 
     // ---- A.4 expressions ---------------------------------------------------------------------
 
-    /// `expr` (A.4). Counts one level of nesting.
+    /// `expr` (A.4).
     ///
     /// `let`, `if`, `fn`, `handle` and `;` end in an expression that extends as far to the right
     /// as possible; a chain of them is read by iteration and folded from the right, so a long
     /// function body does not deepen the recursion.
     pub fn parse_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        self.enter()?;
+        let nest = self.enter()?;
         let r = self.expr();
-        self.leave(r)
+        self.leave(nest, r)
     }
 
+    /// Each step that pushes a frame leaves its phrase open, so that the rest of the chain is
+    /// inside it; [`Parser::leave`] closes them all.
     fn expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
         let mut frames = Vec::new();
         let mut tail = loop {
             match self.expr_step()? {
-                Step::Push(f) => {
-                    frames.push(f);
-                    self.link(frames.len())?;
-                }
+                Step::Push(f) => frames.push(f),
                 Step::Done(e) => break e,
             }
         };
@@ -1375,6 +1478,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'let' letlhs '=' expr 'in'`, the body to follow.
     fn let_step(&mut self) -> Result<Step<S::Ext>, Diag> {
         let start = self.expect_keyword(Keyword::Let)?;
+        self.open(true)?;
         let lhs = self.let_lhs()?;
         self.expect_sym(Sym::Eq)?;
         let rhs = self.parse_expr()?;
@@ -1385,6 +1489,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'if' expr 'then' expr 'else'`, the else branch to follow.
     fn if_step(&mut self) -> Result<Step<S::Ext>, Diag> {
         let start = self.expect_keyword(Keyword::If)?;
+        self.open(true)?;
         let cond = self.parse_expr()?;
         self.expect_keyword(Keyword::Then)?;
         let then = self.parse_expr()?;
@@ -1395,6 +1500,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'fn' '(' params ')' (':' ty ('!' row)?)? '=>'`, the body to follow.
     fn fn_step(&mut self) -> Result<Step<S::Ext>, Diag> {
         let start = self.expect_keyword(Keyword::Fn)?;
+        self.open(true)?;
         self.expect_open(Sym::LParen)?;
         let params = self.params()?;
         self.expect_close(Sym::RParen)?;
@@ -1415,6 +1521,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'handle' expr 'with'`, the handler to follow.
     fn handle_step(&mut self) -> Result<Step<S::Ext>, Diag> {
         let start = self.expect_keyword(Keyword::Handle)?;
+        self.open(true)?;
         let body = self.parse_expr()?;
         self.expect_keyword(Keyword::With)?;
         Ok(Step::Push(Frame::Handle { start, body }))
@@ -1422,8 +1529,11 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
 
     /// `seq ::= or (';' expr)?`
     fn seq_step(&mut self) -> Result<Step<S::Ext>, Diag> {
+        let outer = self.window();
         let lhs = self.binary_expr(0)?;
+        let peak = self.end_window(outer);
         if self.eat_sym(Sym::Semi) {
+            self.wrap(peak)?;
             Ok(Step::Push(Frame::Seq { lhs }))
         } else {
             Ok(Step::Done(lhs))
@@ -1462,6 +1572,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'match' expr 'with' ('|' pat '=>' expr)+ 'end'`. A missing `end` is E-104.
     fn match_step(&mut self) -> Result<Step<S::Ext>, Diag> {
         let start = self.expect_keyword(Keyword::Match)?;
+        self.open(true)?;
         let scrut = self.parse_expr()?;
         self.expect_keyword(Keyword::With)?;
         let mut arms = Vec::new();
@@ -1492,6 +1603,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             );
         }
         self.bump();
+        self.close();
         Ok(Step::Done(Expr {
             kind: ExprKind::Match {
                 scrut: Box::new(scrut),
@@ -1506,9 +1618,10 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// not associate: after `||`, `&&` or a comparison has been read at this level, a comparison
     /// ends it (`cmp ::= add (op add)?`).
     fn binary_expr(&mut self, min: u8) -> Result<Expr<S::Ext>, Diag> {
+        let outer = self.window();
         let mut lhs = self.operand()?;
+        let mut peak = self.end_window(outer);
         let mut low_seen = false;
-        let mut links = 0;
         loop {
             let Some((op, prec)) = expr_binop(&self.peek().kind) else {
                 return Ok(lhs);
@@ -1517,10 +1630,12 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
                 return Ok(lhs);
             }
             self.bump();
-            links += 1;
-            self.link(links)?;
             low_seen |= prec <= PREC_CMP;
+            let outer = self.window();
+            self.wrap(peak)?;
             let rhs = self.binary_expr(prec + 1)?;
+            self.close();
+            peak = self.end_window(outer);
             lhs = Expr {
                 span: join(lhs.span, rhs.span),
                 kind: ExprKind::Binary {
@@ -1535,6 +1650,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `unary ::= '!' unary | '-' unary | postfix` and
     /// `postfix ::= primary ( '(' args? ')' | '[' tyargs ']' | '.' ident )*`
     fn operand(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        let nest = self.nest;
         let mut prefix = Vec::new();
         loop {
             let op = match self.peek().kind {
@@ -1543,10 +1659,11 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
                 _ => break,
             };
             prefix.push((op, self.bump().span));
-            self.link(prefix.len())?;
+            self.open(true)?;
         }
+        let outer = self.window();
         let mut e = self.primary()?;
-        let mut suffixes = 0;
+        let mut peak = self.end_window(outer);
         loop {
             let f: Suffix<'a, S> = match self.peek().kind {
                 TokenKind::Sym(Sym::LParen) => Self::call_suffix,
@@ -1554,10 +1671,14 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
                 TokenKind::Sym(Sym::Dot) => Self::field_suffix,
                 _ => break,
             };
-            suffixes += 1;
-            self.link(prefix.len() + suffixes)?;
-            e = f(self, e)?;
+            // The suffix encloses `e`: the deepest level of the result is that of `e` one level
+            // down, or of what the suffix holds.
+            let outer = self.window();
+            let r = f(self, e, peak);
+            peak = self.end_window(outer);
+            e = r?;
         }
+        self.nest = nest;
         while let Some((op, span)) = prefix.pop() {
             e = Expr {
                 span: join(span, e.span),
@@ -1570,16 +1691,18 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         Ok(e)
     }
 
-    /// `'(' args? ')'` after a postfix expression.
-    fn call_suffix(&mut self, callee: Expr<S::Ext>) -> Result<Expr<S::Ext>, Diag> {
+    /// `'(' args? ')'` after a postfix expression whose deepest level is `peak`.
+    fn call_suffix(&mut self, callee: Expr<S::Ext>, peak: usize) -> Result<Expr<S::Ext>, Diag> {
         let start = callee.span;
         self.expect_open(Sym::LParen)?;
+        self.wrap(peak)?;
         let args = if self.at_sym(Sym::RParen) {
             Vec::new()
         } else {
             self.args()?
         };
         self.expect_close(Sym::RParen)?;
+        self.close();
         Ok(Expr {
             kind: ExprKind::Call {
                 callee: Box::new(callee),
@@ -1589,12 +1712,14 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         })
     }
 
-    /// `'[' tyargs ']'` after a postfix expression.
-    fn tyapp_suffix(&mut self, callee: Expr<S::Ext>) -> Result<Expr<S::Ext>, Diag> {
+    /// `'[' tyargs ']'` after a postfix expression whose deepest level is `peak`.
+    fn tyapp_suffix(&mut self, callee: Expr<S::Ext>, peak: usize) -> Result<Expr<S::Ext>, Diag> {
         let start = callee.span;
         self.expect_open(Sym::LBracket)?;
+        self.wrap(peak)?;
         let (tys, rows) = self.tyargs()?;
         self.expect_close(Sym::RBracket)?;
+        self.close();
         Ok(Expr {
             kind: ExprKind::TyApp {
                 callee: Box::new(callee),
@@ -1605,11 +1730,13 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         })
     }
 
-    /// `'.' ident` after a postfix expression.
-    fn field_suffix(&mut self, record: Expr<S::Ext>) -> Result<Expr<S::Ext>, Diag> {
+    /// `'.' ident` after a postfix expression whose deepest level is `peak`.
+    fn field_suffix(&mut self, record: Expr<S::Ext>, peak: usize) -> Result<Expr<S::Ext>, Diag> {
         let start = record.span;
         self.expect_sym(Sym::Dot)?;
+        self.wrap(peak)?;
         let field = self.expect_ident()?;
+        self.close();
         Ok(Expr {
             kind: ExprKind::Field {
                 record: Box::new(record),
@@ -1688,6 +1815,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             TokenKind::Keyword(Keyword::False) => ExprKind::Bool(false),
             _ => return Err(Diag::new(Code::E103, tok.span, "expected an expression")),
         };
+        self.leaf()?;
         Ok(Expr {
             kind,
             span: tok.span,
@@ -1697,12 +1825,17 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `tyid ('(' args ')')?`
     fn ctor_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
         let name = self.expect_tyid()?;
+        self.leaf()?;
         let start = name.span;
         let mut args = Vec::new();
         if self.at_sym(Sym::LParen) {
             self.expect_open(Sym::LParen)?;
+            // `args` is not optional here: `C()` is not an expression.
+            self.extend();
+            self.require()?;
             args = self.args()?;
             self.expect_close(Sym::RParen)?;
+            self.close();
         }
         Ok(Expr {
             kind: ExprKind::Ctor { name, args },
@@ -1713,6 +1846,8 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'(' ')'`, `'(' expr ')'` or `'(' expr ',' expr (',' expr)* ')'`
     fn paren_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
         let start = self.expect_open(Sym::LParen)?;
+        // `()` is a phrase with nothing inside.
+        self.open(false)?;
         let kind = if self.at_sym(Sym::RParen) {
             ExprKind::Unit
         } else {
@@ -1724,6 +1859,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             }
         };
         self.expect_close(Sym::RParen)?;
+        self.close();
         Ok(Expr {
             kind,
             span: self.span_from(start),
@@ -1733,6 +1869,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'{' ident '=' expr (',' ident '=' expr)* '}'`
     fn record_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
         let start = self.expect_open(Sym::LBrace)?;
+        self.open(true)?;
         let mut fields = Vec::new();
         loop {
             let name = self.expect_ident()?;
@@ -1744,6 +1881,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             }
         }
         self.expect_close(Sym::RBrace)?;
+        self.close();
         Ok(Expr {
             kind: ExprKind::Record(fields),
             span: self.span_from(start),
@@ -1752,19 +1890,20 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
 
     /// `'do' tyid '.' ident primary`
     fn do_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        // The argument of `do` is a `primary`, not an `expr`, so a chain `do E.a do E.b ...` does
-        // not deepen the nesting of A.6's limit; it is read by iteration and folded from the
-        // right.
+        // The argument of `do` is a `primary`, so a chain `do E.a do E.b ...` does not go through
+        // `parse_expr`; it is read by iteration and folded from the right.
+        let nest = self.nest;
         let mut heads = Vec::new();
         while self.at_keyword(Keyword::Do) {
             let start = self.bump().span;
+            self.open(true)?;
             let effect = self.expect_tyid()?;
             self.expect_sym(Sym::Dot)?;
             let op = self.expect_ident()?;
             heads.push((start, effect, op));
-            self.link(heads.len())?;
         }
         let mut e = self.primary()?;
+        self.nest = nest;
         while let Some((start, effect, op)) = heads.pop() {
             e = Expr {
                 span: join(start, e.span),
@@ -1781,10 +1920,12 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'resume' ident '(' expr ')'`
     fn resume_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
         let start = self.expect_keyword(Keyword::Resume)?;
+        self.open(true)?;
         let k = self.expect_ident()?;
         self.expect_open(Sym::LParen)?;
         let arg = self.parse_expr()?;
         self.expect_close(Sym::RParen)?;
+        self.close();
         Ok(Expr {
             kind: ExprKind::Resume {
                 k,
@@ -1797,9 +1938,11 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'new' '(' expr ')'` or `'get' '(' expr ')'`
     fn new_get_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
         let tok = self.bump();
+        self.open(true)?;
         self.expect_open(Sym::LParen)?;
         let arg = Box::new(self.parse_expr()?);
         self.expect_close(Sym::RParen)?;
+        self.close();
         let kind = if tok.kind.is_keyword(Keyword::New) {
             ExprKind::New(arg)
         } else {
@@ -1814,11 +1957,13 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'put' '(' expr ',' expr ')'`
     fn put_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
         let start = self.expect_keyword(Keyword::Put)?;
+        self.open(true)?;
         self.expect_open(Sym::LParen)?;
         let r = self.parse_expr()?;
         self.expect_sym(Sym::Comma)?;
         let v = self.parse_expr()?;
         self.expect_close(Sym::RParen)?;
+        self.close();
         Ok(Expr {
             kind: ExprKind::Put(Box::new(r), Box::new(v)),
             span: self.span_from(start),
@@ -1828,8 +1973,10 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'unfold' ident '(' pterm (',' pterm)* ')'`
     fn unfold_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
         let start = self.expect_keyword(Keyword::Unfold)?;
+        self.open(true)?;
         let def = self.expect_ident()?;
         let args = self.pterm_args()?;
+        self.close();
         Ok(Expr {
             kind: ExprKind::Unfold { def, args },
             span: self.span_from(start),
@@ -1840,6 +1987,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     ///  ('|' ident '(' ident ',' ident ')' '=>' expr)* '}'`
     fn handler_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
         let start = self.expect_keyword(Keyword::Handler)?;
+        self.open(true)?;
         let effect = self.expect_tyid()?;
         self.expect_open(Sym::LBrace)?;
         self.expect_sym(Sym::Bar)?;
@@ -1872,6 +2020,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             });
         }
         self.expect_close(Sym::RBrace)?;
+        self.close();
         Ok(Expr {
             kind: ExprKind::Handler {
                 effect,
@@ -1883,26 +2032,41 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         })
     }
 
-    /// A client expression in the position of `primary`.
+    /// A client expression in the position of `primary`: a phrase whose first token is the client
+    /// keyword under the cursor.
     fn ext_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
         let start = self.peek().span;
         let ext = self.ext;
-        match ext.parse_primary(self) {
-            Some(r) => Ok(Expr {
-                kind: ExprKind::Ext(r?),
-                span: self.span_from(start),
-            }),
+        if self.nest + 1 > self.limit {
+            // Too deep if the client takes the keyword; a syntax error if it does not.
+            return match ext.parse_primary(self) {
+                Some(_) => Err(too_deep(start, self.limit)),
+                None => Err(self.unexpected("an expression")),
+            };
+        }
+        self.nest += 1;
+        let r = ext.parse_primary(self);
+        self.nest -= 1;
+        match r {
+            Some(r) => {
+                let node = r?;
+                self.leaf()?;
+                Ok(Expr {
+                    kind: ExprKind::Ext(node),
+                    span: self.span_from(start),
+                })
+            }
             None => Err(self.unexpected("an expression")),
         }
     }
 
     // ---- A.5 patterns ------------------------------------------------------------------------
 
-    /// `pat` (A.5). Counts one level of nesting.
+    /// `pat` (A.5).
     pub fn parse_pattern(&mut self) -> Result<Pat, Diag> {
-        self.enter()?;
+        let nest = self.enter()?;
         let r = self.pat();
-        self.leave(r)
+        self.leave(nest, r)
     }
 
     fn pat(&mut self) -> Result<Pat, Diag> {
@@ -1922,10 +2086,9 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
                     TokenKind::Keyword(Keyword::False) => PatKind::Bool(false),
                     _ => return Err(self.unexpected("a pattern")),
                 };
-                Ok(Pat {
-                    kind,
-                    span: self.bump().span,
-                })
+                let span = self.bump().span;
+                self.leaf()?;
+                Ok(Pat { kind, span })
             }
         }
     }
@@ -1933,15 +2096,19 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `tyid ('(' pat (',' pat)* ')')?`
     fn ctor_pat(&mut self) -> Result<Pat, Diag> {
         let name = self.expect_tyid()?;
+        self.leaf()?;
         let start = name.span;
         let mut args = Vec::new();
         if self.at_sym(Sym::LParen) {
             self.expect_open(Sym::LParen)?;
+            self.extend();
+            self.require()?;
             args.push(self.parse_pattern()?);
             while self.eat_sym(Sym::Comma) {
                 args.push(self.parse_pattern()?);
             }
             self.expect_close(Sym::RParen)?;
+            self.close();
         }
         Ok(Pat {
             kind: PatKind::Ctor { name, args },
@@ -1952,6 +2119,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'(' ')'` or `'(' pat ',' pat (',' pat)* ')'`
     fn paren_pat(&mut self) -> Result<Pat, Diag> {
         let start = self.expect_open(Sym::LParen)?;
+        self.open(false)?;
         let kind = if self.at_sym(Sym::RParen) {
             PatKind::Unit
         } else {
@@ -1964,6 +2132,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             PatKind::Tuple(items)
         };
         self.expect_close(Sym::RParen)?;
+        self.close();
         Ok(Pat {
             kind,
             span: self.span_from(start),
@@ -1972,24 +2141,31 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
 
     // ---- A.6 predicates ----------------------------------------------------------------------
 
-    /// `pred` (A.6). Counts one level of nesting.
+    /// `pred` (A.6).
     ///
     /// A `(` at the start of a predicate atom opens either `'(' pred ')'` or a parenthesised or
     /// pair term followed by the rest of a term and a comparison. The parser reads a predicate
     /// inside, the cover of both: if it is a term alone, the parentheses belong to the term and
     /// parsing goes on as for a term; otherwise they enclose a predicate.
     pub fn parse_pred(&mut self) -> Result<Pred, Diag> {
-        self.enter()?;
+        let nest = self.enter()?;
         let r = self.pred();
-        self.leave(r)
+        self.leave(nest, r)
     }
 
-    /// `pred ::= pimp`; `pimp ::= por ('==>' pimp)?`, right associative, read by iteration.
+    /// `pred ::= pimp`; `pimp ::= por ('==>' pimp)?`, right associative, read by iteration. Each
+    /// `==>` opens a phrase around the `por` before it and everything after it.
     fn pred(&mut self) -> Result<Pred, Diag> {
-        let mut chain = vec![self.por()?];
-        while self.eat_sym(Sym::Implies) {
-            chain.push(self.por()?);
-            self.link(chain.len() - 1)?;
+        let mut chain = Vec::new();
+        loop {
+            let outer = self.window();
+            let p = self.por()?;
+            let peak = self.end_window(outer);
+            chain.push(p);
+            if !self.eat_sym(Sym::Implies) {
+                break;
+            }
+            self.wrap(peak)?;
         }
         let mut rhs = chain.pop().ok_or_else(|| self.unexpected("a predicate"))?;
         while let Some(lhs) = chain.pop() {
@@ -2003,12 +2179,15 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
 
     /// `por ::= pand ('||' pand)*` and `pand ::= pnot ('&&' pnot)*`
     fn por(&mut self) -> Result<Pred, Diag> {
+        let outer = self.window();
         let mut lhs = self.pand()?;
-        let mut links = 0;
+        let mut peak = self.end_window(outer);
         while self.eat_sym(Sym::OrOr) {
-            links += 1;
-            self.link(links)?;
+            let outer = self.window();
+            self.wrap(peak)?;
             let rhs = self.pand()?;
+            self.close();
+            peak = self.end_window(outer);
             lhs = Pred {
                 span: join(lhs.span, rhs.span),
                 kind: PredKind::Or(Box::new(lhs), Box::new(rhs)),
@@ -2018,12 +2197,15 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     }
 
     fn pand(&mut self) -> Result<Pred, Diag> {
+        let outer = self.window();
         let mut lhs = self.pnot()?;
-        let mut links = 0;
+        let mut peak = self.end_window(outer);
         while self.eat_sym(Sym::AndAnd) {
-            links += 1;
-            self.link(links)?;
+            let outer = self.window();
+            self.wrap(peak)?;
             let rhs = self.pnot()?;
+            self.close();
+            peak = self.end_window(outer);
             lhs = Pred {
                 span: join(lhs.span, rhs.span),
                 kind: PredKind::And(Box::new(lhs), Box::new(rhs)),
@@ -2034,10 +2216,11 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
 
     /// `pnot ::= '!' pnot | patom`
     fn pnot(&mut self) -> Result<Pred, Diag> {
+        let nest = self.nest;
         let mut bangs = Vec::new();
         while self.at_sym(Sym::Bang) {
             bangs.push(self.bump().span);
-            self.link(bangs.len())?;
+            self.open(true)?;
         }
         let f: fn(&mut Self) -> Result<Pred, Diag> = match self.peek().kind {
             TokenKind::Keyword(Keyword::Forall) => Self::forall_pred,
@@ -2045,6 +2228,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             _ => Self::term_patom,
         };
         let mut p = f(self)?;
+        self.nest = nest;
         while let Some(span) = bangs.pop() {
             p = Pred {
                 span: join(span, p.span),
@@ -2057,6 +2241,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'forall' ident 'in' '[' intlit ',' intlit ')' '.' pred`
     fn forall_pred(&mut self) -> Result<Pred, Diag> {
         let start = self.expect_keyword(Keyword::Forall)?;
+        self.open(true)?;
         let var = self.expect_ident()?;
         self.expect_keyword(Keyword::In)?;
         // `'[' intlit ',' intlit ')'` is a half-open interval, not a pair of brackets.
@@ -2067,6 +2252,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         self.expect_sym(Sym::RParen)?;
         self.expect_sym(Sym::Dot)?;
         let body = self.parse_pred()?;
+        self.close();
         Ok(Pred {
             kind: PredKind::Forall {
                 var,
@@ -2080,14 +2266,19 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
 
     /// `pterm (op pterm)?` at the start of a predicate atom.
     fn term_patom(&mut self) -> Result<Pred, Diag> {
+        let outer = self.window();
         let t = self.parse_pterm()?;
-        self.cmp_tail(t)
+        let peak = self.end_window(outer);
+        self.cmp_tail(t, peak)
     }
 
     /// The cover form for a predicate atom that starts with `(`, described at
     /// [`Parser::parse_pred`].
     fn paren_patom(&mut self) -> Result<Pred, Diag> {
+        let outer = self.window();
         let start = self.expect_open(Sym::LParen)?;
+        // Either reading is one phrase; as a term, `()` holds nothing.
+        self.open(false)?;
         let term = if self.at_sym(Sym::RParen) {
             PTermKind::Unit
         } else {
@@ -2100,6 +2291,8 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
                 PredKind::Term(first) => PTermKind::Paren(Box::new(first)),
                 kind => {
                     self.expect_close(Sym::RParen)?;
+                    self.close();
+                    self.end_window(outer);
                     let inner = Pred {
                         kind,
                         span: inner.span,
@@ -2112,20 +2305,25 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             }
         };
         self.expect_close(Sym::RParen)?;
+        self.close();
+        let peak = self.end_window(outer);
         let first = PTerm {
             kind: term,
             span: self.span_from(start),
         };
-        let t = self.pterm_rest(first, PREC_MUL)?;
-        let t = self.pterm_rest(t, PREC_ADD)?;
-        self.cmp_tail(t)
+        let (t, peak) = self.pterm_rest(first, peak, PREC_MUL)?;
+        let (t, peak) = self.pterm_rest(t, peak, PREC_ADD)?;
+        self.cmp_tail(t, peak)
     }
 
-    /// The comparison after a term, if there is one; the term alone otherwise.
-    fn cmp_tail(&mut self, lhs: PTerm) -> Result<Pred, Diag> {
+    /// The comparison after a term whose deepest level is `peak`, if there is one; the term alone
+    /// otherwise.
+    fn cmp_tail(&mut self, lhs: PTerm, peak: usize) -> Result<Pred, Diag> {
         if let Some(op) = cmp_op(&self.peek().kind) {
             self.bump();
+            self.wrap(peak)?;
             let rhs = self.parse_pterm()?;
+            self.close();
             return Ok(Pred {
                 span: join(lhs.span, rhs.span),
                 kind: PredKind::Cmp {
@@ -2152,23 +2350,29 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     }
 
     /// `pterm ::= pmul (('+' | '-') pmul)*` and `pmul ::= punary (('*' | '/' | '%') punary)*`.
-    /// Counts one level of nesting.
     pub fn parse_pterm(&mut self) -> Result<PTerm, Diag> {
-        self.enter()?;
+        let nest = self.enter()?;
         let r = self.pterm();
-        self.leave(r)
+        self.leave(nest, r)
     }
 
     fn pterm(&mut self) -> Result<PTerm, Diag> {
+        let outer = self.window();
         let first = self.punary()?;
-        let t = self.pterm_rest(first, PREC_MUL)?;
-        self.pterm_rest(t, PREC_ADD)
+        let peak = self.end_window(outer);
+        let (t, peak) = self.pterm_rest(first, peak, PREC_MUL)?;
+        Ok(self.pterm_rest(t, peak, PREC_ADD)?.0)
     }
 
-    /// Continues a term whose left operand is `lhs` with the operators of precedence `prec`
-    /// (`PREC_ADD`: `+` and `-`; `PREC_MUL`: `*`, `/` and `%`), left associative.
-    fn pterm_rest(&mut self, mut lhs: PTerm, prec: u8) -> Result<PTerm, Diag> {
-        let mut links = 0;
+    /// Continues a term whose left operand is `lhs`, of deepest level `peak`, with the operators of
+    /// precedence `prec` (`PREC_ADD`: `+` and `-`; `PREC_MUL`: `*`, `/` and `%`), left
+    /// associative. Returns the term and its deepest level.
+    fn pterm_rest(
+        &mut self,
+        mut lhs: PTerm,
+        mut peak: usize,
+        prec: u8,
+    ) -> Result<(PTerm, usize), Diag> {
         loop {
             let op = match (prec, &self.peek().kind) {
                 (PREC_ADD, TokenKind::Sym(Sym::Plus)) => BinOp::Add,
@@ -2176,17 +2380,21 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
                 (PREC_MUL, TokenKind::Sym(Sym::Star)) => BinOp::Mul,
                 (PREC_MUL, TokenKind::Sym(Sym::Slash)) => BinOp::Div,
                 (PREC_MUL, TokenKind::Sym(Sym::Percent)) => BinOp::Mod,
-                _ => return Ok(lhs),
+                _ => return Ok((lhs, peak)),
             };
             self.bump();
-            links += 1;
-            self.link(links)?;
+            let outer = self.window();
+            self.wrap(peak)?;
+            let inner = self.window();
             let first = self.punary()?;
+            let first_peak = self.end_window(inner);
             let rhs = if prec == PREC_ADD {
-                self.pterm_rest(first, PREC_MUL)?
+                self.pterm_rest(first, first_peak, PREC_MUL)?.0
             } else {
                 first
             };
+            self.close();
+            peak = self.end_window(outer);
             lhs = PTerm {
                 span: join(lhs.span, rhs.span),
                 kind: PTermKind::Binary {
@@ -2200,12 +2408,14 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
 
     /// `punary ::= '-' punary | pprim`
     fn punary(&mut self) -> Result<PTerm, Diag> {
+        let nest = self.nest;
         let mut minuses = Vec::new();
         while self.at_sym(Sym::Minus) {
             minuses.push(self.bump().span);
-            self.link(minuses.len())?;
+            self.open(true)?;
         }
         let mut t = self.pprim()?;
+        self.nest = nest;
         while let Some(span) = minuses.pop() {
             t = PTerm {
                 span: join(span, t.span),
@@ -2215,9 +2425,10 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         Ok(t)
     }
 
-    /// `'(' pterm (',' pterm)* ')'`
+    /// `'(' pterm (',' pterm)* ')'`, inside the open phrase of a call, a constructor or `unfold`.
     fn pterm_args(&mut self) -> Result<Vec<PTerm>, Diag> {
         self.expect_open(Sym::LParen)?;
+        self.require()?;
         let mut args = vec![self.parse_pterm()?];
         while self.eat_sym(Sym::Comma) {
             args.push(self.parse_pterm()?);
@@ -2243,8 +2454,12 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `ident`, `ident '(' pterm (',' pterm)* ')'` or `tyid ('(' pterm (',' pterm)* ')')?`
     fn named_pterm(&mut self) -> Result<PTerm, Diag> {
         let tok = self.bump();
+        self.leaf()?;
         let args = if self.at_sym(Sym::LParen) {
-            Some(self.pterm_args()?)
+            self.extend();
+            let args = self.pterm_args()?;
+            self.close();
+            Some(args)
         } else {
             None
         };
@@ -2285,6 +2500,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             TokenKind::Keyword(Keyword::False) => PTermKind::Bool(false),
             _ => return Err(Diag::new(Code::E103, tok.span, "expected a predicate term")),
         };
+        self.leaf()?;
         Ok(PTerm {
             kind,
             span: tok.span,
@@ -2294,6 +2510,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'(' ')'`, `'(' pterm ')'` or `'(' pterm ',' pterm ')'`
     fn paren_pterm(&mut self) -> Result<PTerm, Diag> {
         let start = self.expect_open(Sym::LParen)?;
+        self.open(false)?;
         let kind = if self.at_sym(Sym::RParen) {
             PTermKind::Unit
         } else {
@@ -2305,6 +2522,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             }
         };
         self.expect_close(Sym::RParen)?;
+        self.close();
         Ok(PTerm {
             kind,
             span: self.span_from(start),
@@ -2314,11 +2532,13 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
     /// `'if' pred 'then' pterm 'else' pterm`
     fn if_pterm(&mut self) -> Result<PTerm, Diag> {
         let start = self.expect_keyword(Keyword::If)?;
+        self.open(true)?;
         let cond = self.parse_pred()?;
         self.expect_keyword(Keyword::Then)?;
         let then = self.parse_pterm()?;
         self.expect_keyword(Keyword::Else)?;
         let els = self.parse_pterm()?;
+        self.close();
         Ok(PTerm {
             kind: PTermKind::If {
                 cond: Box::new(cond),
