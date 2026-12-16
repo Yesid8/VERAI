@@ -46,8 +46,27 @@ def lex(src):
     toks.append(("eof", ""))
     return toks
 
+# The nesting limit of A.6: the largest nesting depth of an accepted declaration.
+LIMIT = 1024
+
+class DepthError(Exception):
+    """E-107: the depth exceeds the limit at token `index` (A.6, "Nesting limit")."""
+    def __init__(self, index, limit):
+        super().__init__(f"E-107 nesting deeper than {limit} levels, at token {index}")
+        self.index = index
+
 class P:
-    def __init__(self, toks): self.t, self.i = toks, 0
+    # Nesting depth (A.6). Reading left to right, the depth is exceeded at the first token after
+    # which every declaration beginning with the tokens read so far nests more than LIMIT deep;
+    # the first fault, that or a syntax error, is the one raised. After each token that makes a
+    # phrase certain, `reach` checks its depth: `k` counts the phrases open around the current
+    # position (a phrase starting here is at depth k + 1), and `peak` is the deepest level reached
+    # since the last `window`, so that a phrase enclosed by a later operator or suffix can be
+    # moved one level down.
+    def __init__(self, toks, limit=None):
+        self.t, self.i = toks, 0
+        self.limit = LIMIT if limit is None else limit
+        self.k = self.peak = 0
     def peek(self, k=0): return self.t[min(self.i + k, len(self.t) - 1)]
     def at(self, val, k=0): return self.peek(k)[1] == val and self.peek(k)[0] in ("sym", "kw", "rty")
     def kind(self, kind, k=0): return self.peek(k)[0] == kind
@@ -66,9 +85,29 @@ class P:
         return False
     def is_mult(self, k=0): return (self.kind("int", k) and self.peek(k)[1] in ("0", "1")) or self.at("w", k)
 
+    # ---- nesting depth (A.6); each is called right after the token it concerns is consumed
+    def reach(self, d):
+        if d > self.limit: raise DepthError(self.i - 1, self.limit)
+        self.peak = max(self.peak, d)
+    def leaf(self): self.reach(self.k + 1)                  # a phrase with no phrase inside
+    def open(self, need):                                   # a phrase, open until close(); with
+        self.reach(self.k + 1 + (1 if need else 0))         # need, every completion holds a phrase
+        self.k += 1
+    def close(self): self.k -= 1
+    def wrap(self, peak):                                   # encloses the phrase just read, whose
+        self.reach(peak + 1); self.k += 1                   # deepest level was peak
+    def window(self):
+        outer, self.peak = self.peak, 0
+        return outer
+    def end(self, outer):
+        inner = self.peak; self.peak = max(inner, outer)
+        return inner
+
     # ---- A.2 declarations
     def program(self):
-        while not self.kind("eof"): self.decl()
+        while not self.kind("eof"):
+            self.k = self.peak = 0
+            self.decl()
     def decl(self):
         if self.at("affine") or self.at("type"): return self.typedecl()
         if self.at("alias"): return self.aliasdecl()
@@ -136,60 +175,74 @@ class P:
 
     # ---- A.3 types and rows
     def ty(self):
+        # A `(` opens the parameter list of a function type or a parenthesised or pair type (A.3).
+        # The list is read as fparams, the cover of both, and `->` after the `)` decides; without
+        # it, no fparam may be named. Read without backtracking, so deep types take linear time.
+        outer = self.window()
         if self.at("("):
-            save = self.i
-            try:
-                self.eat("("); self.fparam()
-                while self.opt(","): self.fparam()
-                self.eat(")")
-                if self.at("->"):
-                    self.eat("->"); self.ty()
-                    if self.opt("!"): self.row()
-                    return
-            except SyntaxError:
-                pass
-            self.i = save
-        self.tyapp()
-        if self.at("-") and self.is_mult(1) and self.at("->", 2):
-            self.i += 3; self.ty()
+            self.eat("("); self.open(True)                  # both readings hold a type
+            named = self.fparam()
+            while self.opt(","): named = self.fparam() or named
+            self.eat(")")
+            if self.opt("->"):
+                self.ty()
+                if self.opt("!"): self.row()
+                self.close(); self.end(outer)
+                return
+            if named: raise SyntaxError("E-103 a named parameter is allowed only before `->`")
+            self.close()
+        else:
+            self.tyapp()
+        peak = self.end(outer)
+        if self.opt("-"):                                   # only the unary arrow puts `-` after a type
+            self.wrap(peak)
+            if not self.is_mult(): raise SyntaxError(f"E-103 expected a multiplicity, found {self.peek()[1]!r}")
+            self.i += 1; self.eat("->"); self.ty()
             if self.opt("!"): self.row()
+            self.close()
     def fparam(self):
-        if self.kind("ident") and self.at(":", 1):
+        named = self.kind("ident") and self.at(":", 1)
+        if named:
             self.i += 2
             if self.is_mult(): self.i += 1
         self.ty()
+        return named
     def starts_tyatom(self):
         k, v = self.peek()
         return k in ("tyid", "ident") or (k == "rty" and v != "Ref") or (k == "sym" and v in ("(", "{"))
     def tyapp(self):
         if self.kind("tyid"):
-            self.i += 1
+            self.i += 1; self.leaf()
+            self.k += 1                                     # the arguments are inside, the name is not
             while self.starts_tyatom(): self.tyatom()
-        elif self.at("Ref"): self.i += 1; self.tyatom()
+            self.close()
+        elif self.at("Ref"): self.i += 1; self.open(True); self.tyatom(); self.close()
         else: self.tyatom()
     def tyatom(self):
         k, v = self.peek()
-        if k == "rty" and v in ("Int", "Bool", "Str", "Unit"): self.i += 1
-        elif k in ("tyid", "ident"): self.i += 1
-        elif v == "Cap": self.i += 1; self.eat("["); self.eatk("tyid"); self.eat("]")
+        if k == "rty" and v in ("Int", "Bool", "Str", "Unit"): self.i += 1; self.leaf()
+        elif k in ("tyid", "ident"): self.i += 1; self.leaf()
+        elif v == "Cap": self.i += 1; self.leaf(); self.eat("["); self.eatk("tyid"); self.eat("]")
         elif v == "Hnd":
-            self.i += 1; self.eat("("); self.eatk("tyid"); self.eat(","); self.ty(); self.eat(","); self.ty()
-            self.eat(","); self.row(); self.eat(")")
+            self.i += 1; self.open(True)
+            self.eat("("); self.eatk("tyid"); self.eat(","); self.ty(); self.eat(","); self.ty()
+            self.eat(","); self.row(); self.eat(")"); self.close()
         elif v == "Cont":
-            self.i += 1; self.eat("[")
+            self.i += 1; self.open(True); self.eat("[")
             if not (self.at("w") or (self.kind("int") and self.peek()[1] == "1")):   # mult is 1 or w (A.3)
                 raise SyntaxError("E-103 expected 1 or w")
             self.i += 1; self.eat("]"); self.eat("("); self.ty(); self.eat(","); self.ty(); self.eat(","); self.row(); self.eat(")")
+            self.close()
         elif v == "(":
-            self.eat("("); self.ty()
+            self.eat("("); self.open(True); self.ty()
             while self.opt(","): self.ty()
-            self.eat(")")
+            self.eat(")"); self.close()
         elif v == "{":
-            self.eat("{"); self.eatk("ident"); self.eat(":"); self.ty()
+            self.eat("{"); self.open(True); self.eatk("ident"); self.eat(":"); self.ty()
             if self.opt("|"): self.pred()
             else:
                 while self.opt(","): self.eatk("ident"); self.eat(":"); self.ty()
-            self.eat("}")
+            self.eat("}"); self.close()
         else: raise SyntaxError(f"E-103 expected a type, found {v!r}")
     def row(self):
         if self.kind("ident"): self.i += 1; return
@@ -203,24 +256,29 @@ class P:
     # ---- A.4 expressions
     def expr(self):
         if self.at("let"):
-            self.eat("let"); self.letlhs(); self.eat("="); self.expr(); self.eat("in"); self.expr()
+            self.eat("let"); self.open(True)
+            self.letlhs(); self.eat("="); self.expr(); self.eat("in"); self.expr(); self.close()
         elif self.at("if"):
-            self.eat("if"); self.expr(); self.eat("then"); self.expr(); self.eat("else"); self.expr()
+            self.eat("if"); self.open(True)
+            self.expr(); self.eat("then"); self.expr(); self.eat("else"); self.expr(); self.close()
         elif self.at("match"):
-            self.eat("match"); self.expr(); self.eat("with"); self.eat("|"); self.pat(); self.eat("=>"); self.expr()
+            self.eat("match"); self.open(True)
+            self.expr(); self.eat("with"); self.eat("|"); self.pat(); self.eat("=>"); self.expr()
             while self.opt("|"): self.pat(); self.eat("=>"); self.expr()
-            self.eat("end")
+            self.eat("end"); self.close()
         elif self.at("fn"):
-            self.eat("fn"); self.eat("("); self.params(); self.eat(")")
+            self.eat("fn"); self.open(True); self.eat("("); self.params(); self.eat(")")
             if self.opt(":"):
                 self.ty()
                 if self.opt("!"): self.row()
-            self.eat("=>"); self.expr()
+            self.eat("=>"); self.expr(); self.close()
         elif self.at("handle"):
-            self.eat("handle"); self.expr(); self.eat("with"); self.expr()
+            self.eat("handle"); self.open(True); self.expr(); self.eat("with"); self.expr(); self.close()
         else:
+            outer = self.window()
             self.or_()
-            if self.opt(";"): self.expr()
+            peak = self.end(outer)
+            if self.opt(";"): self.wrap(peak); self.expr(); self.close()
     def letlhs(self):
         if self.opt("("):
             self.eatk("ident"); self.eat(","); self.eatk("ident"); self.eat(")"); return
@@ -231,32 +289,37 @@ class P:
             if self.is_mult(): self.i += 1; got = True
             if not self.at("="): self.ty(); got = True
             if not got: raise SyntaxError("E-103 expected multiplicity or type after ':'")
-    def or_(self):
-        self.and_()
-        while self.opt("||"): self.and_()
-    def and_(self):
-        self.cmp()
-        while self.opt("&&"): self.cmp()
-    def cmp(self):
-        self.add()
-        if self.peek()[0] == "sym" and self.peek()[1] in ("=", "!=", "<", "<=", ">", ">="): self.i += 1; self.add()
-    def add(self):
-        self.mul()
-        while self.peek()[0] == "sym" and self.peek()[1] in ("+", "-", "++"): self.i += 1; self.mul()
-    def mul(self):
-        self.unary()
-        while self.peek()[0] == "sym" and self.peek()[1] in ("*", "/", "%"): self.i += 1; self.unary()
+    def binary(self, operand, ops, once=False):
+        # operand (op operand)*, left associative; each operator encloses what is to its left
+        outer = self.window()
+        operand()
+        peak = self.end(outer)
+        while self.peek()[0] == "sym" and self.peek()[1] in ops:
+            self.i += 1
+            outer = self.window()
+            self.wrap(peak); operand(); self.close()
+            peak = self.end(outer)
+            if once: break
+    def or_(self): self.binary(self.and_, ("||",))
+    def and_(self): self.binary(self.cmp, ("&&",))
+    def cmp(self): self.binary(self.add, ("=", "!=", "<", "<=", ">", ">="), once=True)
+    def add(self): self.binary(self.mul, ("+", "-", "++"))
+    def mul(self): self.binary(self.unary, ("*", "/", "%"))
     def unary(self):
-        if self.at("!") or self.at("-"): self.i += 1; self.unary()
+        if self.at("!") or self.at("-"): self.i += 1; self.open(True); self.unary(); self.close()
         else: self.postfix()
     def postfix(self):
+        outer = self.window()
         self.primary()
+        peak = self.end(outer)
         while True:
+            outer = self.window()
             if self.opt("("):
+                self.wrap(peak)
                 if not self.at(")"): self.args()
                 self.eat(")")
-            elif self.at("["):
-                self.eat("[")
+            elif self.opt("["):
+                self.wrap(peak)
                 if not self.at(";"):
                     self.ty()
                     while self.opt(","): self.ty()
@@ -264,130 +327,137 @@ class P:
                     self.row()
                     while self.opt(","): self.row()
                 self.eat("]")
-            elif self.at(".") and self.kind("ident", 1): self.i += 2
-            else: break
+            elif self.opt("."): self.wrap(peak); self.eatk("ident")   # only a field puts `.` here
+            else:
+                self.end(outer); break
+            self.close()
+            peak = self.end(outer)
     def args(self):
         self.expr()
         while self.opt(","): self.expr()
     def primary(self):
         k, v = self.peek()
-        if k in ("ident", "int", "str", "hole") or v in ("true", "false"): self.i += 1
+        if k in ("ident", "int", "str", "hole") or v in ("true", "false"): self.i += 1; self.leaf()
         elif k == "tyid":
-            self.i += 1
-            if self.opt("("): self.args(); self.eat(")")
+            self.i += 1; self.leaf()
+            if self.opt("("): self.k += 1; self.reach(self.k + 1); self.args(); self.eat(")"); self.close()
         elif v == "(":
-            self.eat("(")
-            if self.opt(")"): return
+            self.eat("("); self.open(False)                 # `()` holds nothing
+            if self.opt(")"): self.close(); return
             self.expr()
             while self.opt(","): self.expr()
-            self.eat(")")
+            self.eat(")"); self.close()
         elif v == "{":
-            self.eat("{"); self.eatk("ident"); self.eat("="); self.expr()
+            self.eat("{"); self.open(True); self.eatk("ident"); self.eat("="); self.expr()
             while self.opt(","): self.eatk("ident"); self.eat("="); self.expr()
-            self.eat("}")
-        elif v == "do": self.i += 1; self.eatk("tyid"); self.eat("."); self.eatk("ident"); self.primary()
-        elif v == "resume": self.i += 1; self.eatk("ident"); self.eat("("); self.expr(); self.eat(")")
-        elif v in ("new", "get"): self.i += 1; self.eat("("); self.expr(); self.eat(")")
-        elif v == "put": self.i += 1; self.eat("("); self.expr(); self.eat(","); self.expr(); self.eat(")")
+            self.eat("}"); self.close()
+        elif v == "do":
+            self.i += 1; self.open(True); self.eatk("tyid"); self.eat("."); self.eatk("ident"); self.primary(); self.close()
+        elif v == "resume":
+            self.i += 1; self.open(True); self.eatk("ident"); self.eat("("); self.expr(); self.eat(")"); self.close()
+        elif v in ("new", "get"): self.i += 1; self.open(True); self.eat("("); self.expr(); self.eat(")"); self.close()
+        elif v == "put":
+            self.i += 1; self.open(True); self.eat("("); self.expr(); self.eat(","); self.expr(); self.eat(")"); self.close()
         elif v == "unfold":
-            self.i += 1; self.eatk("ident"); self.eat("("); self.pterm()
+            self.i += 1; self.open(True); self.eatk("ident"); self.eat("("); self.pterm()
             while self.opt(","): self.pterm()
-            self.eat(")")
+            self.eat(")"); self.close()
         elif v == "handler":
-            self.i += 1; self.eatk("tyid"); self.eat("{"); self.eat("|"); self.eat("return"); self.eat("(")
+            self.i += 1; self.open(True); self.eatk("tyid"); self.eat("{"); self.eat("|"); self.eat("return"); self.eat("(")
             self.eatk("ident"); self.eat(")"); self.eat("=>"); self.expr()
             while self.opt("|"):
                 self.eatk("ident"); self.eat("("); self.eatk("ident"); self.eat(","); self.eatk("ident"); self.eat(")")
                 self.eat("=>"); self.expr()
-            self.eat("}")
+            self.eat("}"); self.close()
         else: raise SyntaxError(f"E-103 expected an expression, found {v!r} near: " +
                                 " ".join(x[1] for x in self.t[max(0, self.i - 8):self.i + 4]))
 
     # ---- A.5 patterns
     def pat(self):
         k, v = self.peek()
-        if k in ("ident", "wild", "int", "str") or v in ("true", "false"): self.i += 1
+        if k in ("ident", "wild", "int", "str") or v in ("true", "false"): self.i += 1; self.leaf()
         elif k == "tyid":
-            self.i += 1
+            self.i += 1; self.leaf()
             if self.opt("("):
+                self.k += 1; self.reach(self.k + 1)
                 self.pat()
                 while self.opt(","): self.pat()
-                self.eat(")")
+                self.eat(")"); self.close()
         elif v == "(":
-            self.eat("(")
-            if self.opt(")"): return
+            self.eat("("); self.open(False)
+            if self.opt(")"): self.close(); return
             self.pat(); self.eat(","); self.pat()
             while self.opt(","): self.pat()
-            self.eat(")")
+            self.eat(")"); self.close()
         else: raise SyntaxError(f"E-103 expected a pattern, found {v!r}")
 
     # ---- A.6 predicates
     def pred(self):
+        outer = self.window()
         self.por()
-        if self.opt("==>"): self.pred()
-    def por(self):
-        self.pand()
-        while self.opt("||"): self.pand()
-    def pand(self):
-        self.pnot()
-        while self.opt("&&"): self.pnot()
+        peak = self.end(outer)
+        if self.opt("==>"): self.wrap(peak); self.pred(); self.close()
+    def por(self): self.binary(self.pand, ("||",))
+    def pand(self): self.binary(self.pnot, ("&&",))
     def pnot(self):
-        if self.opt("!"): self.pnot()
+        if self.opt("!"): self.open(True); self.pnot(); self.close()
         else: self.patom()
+    def cmp_tail(self, peak):
+        if self.peek()[0] == "sym" and self.peek()[1] in ("=", "!=", "<", "<=", ">", ">="):
+            self.i += 1; self.wrap(peak); self.pterm(); self.close()
     def patom(self):
         if self.at("forall"):
-            self.i += 1; self.eatk("ident"); self.eat("in"); self.eat("["); self.eatk("int"); self.eat(",")
-            self.eatk("int"); self.eat(")"); self.eat("."); self.pred(); return
+            self.i += 1; self.open(True); self.eatk("ident"); self.eat("in"); self.eat("["); self.eatk("int"); self.eat(",")
+            self.eatk("int"); self.eat(")"); self.eat("."); self.pred(); self.close(); return
         if self.at("("):
-            save = self.i
+            save = (self.i, self.k, self.peak)
             try:
+                outer = self.window()
                 self.pterm()
-                if self.peek()[0] == "sym" and self.peek()[1] in ("=", "!=", "<", "<=", ">", ">="): self.i += 1; self.pterm()
+                self.cmp_tail(self.end(outer))
                 return
             except SyntaxError:
-                self.i = save
-            self.eat("("); self.pred(); self.eat(")"); return
+                self.i, self.k, self.peak = save
+            self.eat("("); self.open(False)                 # as a term, `()` holds nothing
+            self.pred(); self.eat(")"); self.close(); return
+        outer = self.window()
         self.pterm()
-        if self.peek()[0] == "sym" and self.peek()[1] in ("=", "!=", "<", "<=", ">", ">="): self.i += 1; self.pterm()
-    def pterm(self):
-        self.pmul()
-        while self.peek()[0] == "sym" and self.peek()[1] in ("+", "-"): self.i += 1; self.pmul()
-    def pmul(self):
-        self.punary()
-        while self.peek()[0] == "sym" and self.peek()[1] in ("*", "/", "%"): self.i += 1; self.punary()
+        self.cmp_tail(self.end(outer))
+    def pterm(self): self.binary(self.pmul, ("+", "-"))
+    def pmul(self): self.binary(self.punary, ("*", "/", "%"))
     def punary(self):
-        if self.opt("-"): self.punary()
+        if self.opt("-"): self.open(True); self.punary(); self.close()
         else: self.pprim()
+    def pargs(self):
+        self.k += 1; self.reach(self.k + 1)                 # `f(` and `C(` hold at least one term
+        self.pterm()
+        while self.opt(","): self.pterm()
+        self.eat(")"); self.close()
     def pprim(self):
         k, v = self.peek()
-        if k == "ident":
-            self.i += 1
-            if self.opt("("):
-                self.pterm()
-                while self.opt(","): self.pterm()
-                self.eat(")")
-        elif k in ("int", "str") or v in ("true", "false"): self.i += 1
-        elif k == "tyid":
-            self.i += 1
-            if self.opt("("):
-                self.pterm()
-                while self.opt(","): self.pterm()
-                self.eat(")")
+        if k in ("ident", "tyid"):
+            self.i += 1; self.leaf()
+            if self.opt("("): self.pargs()
+        elif k in ("int", "str") or v in ("true", "false"): self.i += 1; self.leaf()
         elif v == "(":
-            self.eat("(")
-            if self.opt(")"): return
+            self.eat("("); self.open(False)
+            if self.opt(")"): self.close(); return
             self.pterm()
             if self.opt(","): self.pterm()
-            self.eat(")")
+            self.eat(")"); self.close()
         elif v == "if":
-            self.i += 1; self.pred(); self.eat("then"); self.pterm(); self.eat("else"); self.pterm()
+            self.i += 1; self.open(True); self.pred(); self.eat("then"); self.pterm(); self.eat("else"); self.pterm(); self.close()
         else: raise SyntaxError(f"E-103 expected a predicate term, found {v!r}")
 
-def parse_program(src):
-    p = P(lex(src)); p.program(); return True
+def deep_enough():
+    # A level of nesting takes about ten frames of this recogniser.
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 20 * LIMIT + 1000))
 
-def parse_expr(src):
-    p = P(lex(src)); p.expr()
+def parse_program(src, limit=None):
+    deep_enough(); p = P(lex(src), limit); p.program(); return True
+
+def parse_expr(src, limit=None):
+    deep_enough(); p = P(lex(src), limit); p.expr()
     if not p.kind("eof"): raise SyntaxError(f"E-103 trailing input at token {p.peek()!r}")
     return True
 
@@ -401,16 +471,16 @@ if __name__ == "__main__":
     ok = True
     for n, b in enumerate(blocks):
         try: parse_program(b)
-        except SyntaxError as e:
+        except (SyntaxError, DepthError) as e:
             ok = False; print(f"examples block {n}: {e}\n---\n{b[:200]}")
     # rejected variants written as complete definitions inside comments
     whole = "\n".join(blocks)
     try: parse_program(whole); print(f"examples: {len(blocks)} blocks parse, and they parse as one program")
-    except SyntaxError as e: ok = False; print("concatenated:", e)
+    except (SyntaxError, DepthError) as e: ok = False; print("concatenated:", e)
     gp = open(spec + "/04-grammar-and-prelude.md", encoding="utf-8").read()
     prelude = re.search(r"## P.1 Prelude declarations\n\n```\n(.*?)```", gp, re.S).group(1)
     try: parse_program(prelude); print("prelude P.1 parses")
-    except SyntaxError as e: ok = False; print("prelude:", e)
+    except (SyntaxError, DepthError) as e: ok = False; print("prelude:", e)
     variants = [
         ("decl", "def bad(x: Int, y: Int) : Int = safeDiv(x, y)"),
         ("decl", "def leak() : Int = prog()"),
@@ -439,10 +509,10 @@ if __name__ == "__main__":
     ]
     for kind, src in variants:
         try: (parse_program if kind == "decl" else parse_expr)(src)
-        except SyntaxError as e: ok = False; print("variant fails:", src[:70], "::", e)
+        except (SyntaxError, DepthError) as e: ok = False; print("variant fails:", src[:70], "::", e)
     # further arguments: files, each parsed as a whole program
     for name in sys.argv[2:]:
         try: parse_program(open(name, encoding="utf-8").read()); print("parses:", name)
-        except SyntaxError as e: ok = False; print("FAILS:", name, "::", e)
+        except (SyntaxError, DepthError) as e: ok = False; print("FAILS:", name, "::", e)
     print("ALL OK" if ok else "FAILURES")
     sys.exit(0 if ok else 1)

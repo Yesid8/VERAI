@@ -167,6 +167,7 @@ Follow-up: #23 enforces the limit while parsing, so that the stack grows linearl
 "either code" with the first fault from left to right, raises the limit to 1024 if half of the
 stack stays free (otherwise to the largest value that leaves it free), and makes the recogniser
 apply it. It must be resolved before the E-107 golden tests of S0-C (#9) are written.
+Resolved by D-009 (2026-12-16), which replaces the limit of 256, the caps and "either code".
 
 ## D-008 (2026-12-04) — Which syntax error is E-103, E-104 or E-105
 Task S0-A (#3). F.5 names the three codes but does not say which one a given error gets, and the
@@ -188,3 +189,52 @@ accepted three things A.1 to A.3 reject: `_` as an identifier, `multishot r` wit
 parameter, and `Cont[0]`. The comparison of the parser and the recogniser found the second; the
 recogniser now follows the grammar in all three, and the comparison checks each.
 Spec sections affected: A.6 (new paragraph "Syntax errors").
+
+## D-009 (2026-12-16) — The nesting limit is enforced while reading, the first fault wins, 1024 levels
+Task #23, the follow-up of D-007, whose points the owners approved in advance: the rule of the
+first fault, the token at which the depth is exceeded, and the limit set by measurement.
+The rule (A.6). Reading a declaration from left to right, its depth exceeds the limit at the first
+token after which every declaration that begins with the tokens read so far nests more than the
+limit. The first fault is the one reported: E-107 at that token if it comes before the token at
+which no production can continue, the syntax error otherwise. This replaces D-007's "either code",
+so a declaration has one verdict, which the golden tests of E-107 (S0-C, #9) can check. For
+example, 1024 times `(` can still become a declaration of depth 1024 (the innermost pair can be the
+phrase `()`), and a 1025th `(` exceeds the limit.
+How verai-syntax computes it. The parser counts the phrases open around the current position, and
+right after each token that makes a phrase certain it checks that phrase's depth: a token that opens
+a phrase puts it one level below the open phrases, and one more level when every completion of the
+phrase holds another (after `let`, `if`, `!`, `{`, but not after the `(` of `()`); an operator or a
+postfix suffix encloses the phrase just read, which moves one level down, so the deepest level of
+each finished phrase is kept; a token after which a phrase must follow (the `(` of `C(...)`) puts
+that phrase one level down. So the parser stops at the token where the depth is exceeded, never
+builds a tree deeper than the limit, and needs stack in proportion to the limit. The check of each
+finished declaration and the two caps of D-007 are gone; a guard on the recursion of the `parse_*`
+entry points remains (2 x limit + 64 entries), which the depth check makes unreachable.
+Two consequences, which follow from A.6 ("the token at which no production can continue") and are
+not choices: a `-` after a type commits to the unary arrow (no other production lets `-` follow a
+type) and a `.` after an expression commits to a field, so a syntax error after them is found at the
+next token. Before, the parser looked three tokens ahead at `-`, and the recogniser two at `.`, and
+reported the error at the `-` or the `.`, after which the grammar can still continue.
+The limit. Measured as in D-007 (2026-12-16, Windows x86-64; the smallest thread stack on which the
+worst input of the 27 kinds of tests/nesting.rs runs), with the limit at 1024: without optimisation,
+parsing an accepted program at the limit 27 MiB (a chain of `handler`s), input of any depth 27 MiB,
+chains inside brackets 20 MiB, dropping an accepted tree on the caller's thread 455 KiB; with
+optimisation about 5 MiB in every case. The cost is linear: 6.5 MiB without optimisation at 256.
+27 MiB of the 64 MiB stack leaves 58 % free, more than half, so the limit is 1024.
+The recogniser. tools/grammar_check.py, and its copy aura-3.2/tools/verai_parse.py, apply the same
+limit and the same rule (a DepthError, E-107 at a token index). They keep the depth in the instance,
+not in arguments, so that AURA's checker, which subclasses the recogniser and overrides some of its
+methods, works unchanged; AURA's own constructs are not counted as phrases, which this task does not
+settle. The recogniser's reading of a type that starts with `(` backtracked and took time
+exponential in the depth (255 nested parentheses did not finish); it now reads the list as fparams
+and decides at `->`, as the parser does, which accepts the same language. Its recursion limit is
+raised for the deepest inputs (about ten frames per level).
+Checked by: tests/nesting.rs (the check made while reading agrees with the depth of the finished
+tree, measured by `Nesting`, on every text of the specification and every deletion of one token from
+it, at every limit up to its depth; positions computed by hand from the rule) and
+tests/oracle_agreement.rs (every such text and targeted texts at the limits 1024, 1, 2, 3, 4 and 6:
+the parser and the recogniser give the same verdict, and the same token for each E-107).
+Alternatives considered: rejecting after the tree is built (D-007: the stack grows with the square of
+the limit); E-107 at the first token of the deepest phrase (cannot be known reading left to right: in
+`a + b + c` that is `a`); a limit above 1024 (not asked for).
+Spec sections affected: A.6 (paragraph "Nesting limit").
