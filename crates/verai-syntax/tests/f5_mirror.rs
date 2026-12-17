@@ -1,7 +1,7 @@
 //! `Code` mirrors the table of VERAI 5.1 Appendix F.5 exactly: same rows, same order, same groups,
 //! same text. The document is the source (H.0, D23); if this test fails, the code is wrong, or the
-//! document changed and the mirror must follow it. `veraic doc-check` (S0-10) will cover this
-//! table among others; this test guards the mirror until then and afterwards.
+//! document changed and the mirror must follow it. `veraic doc-check` makes the same comparison
+//! from the command line (RV-16, D-012); this test keeps it in `cargo test` as well.
 
 use std::path::PathBuf;
 use verai_syntax::{Code, Group};

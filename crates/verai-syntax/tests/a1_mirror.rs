@@ -1,8 +1,8 @@
 //! `Keyword`, `ReservedTy` and `Sym` mirror VERAI 5.1 Appendix A exactly: the two lists of A.1, and
 //! the terminals that the productions of A.2 to A.6 write in quotes. The document is the source
 //! (H.0, D23); if this test fails, the code is wrong, or the document changed and the mirror must
-//! follow it. `veraic doc-check` (S0-10) will cover Appendix A among others; this test guards the
-//! mirror until then and afterwards.
+//! follow it. `veraic doc-check` makes the same comparison from the command line (RV-16, D-012);
+//! this test keeps it in `cargo test` as well.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;

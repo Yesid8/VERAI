@@ -1,8 +1,8 @@
 # STATUS.md -- updated whenever an exit criterion changes state (VERAI 5.1 Annex I.4, AURA 3.2 Annex I.7)
 
 ## Current stage
-- VERAI: **stage 0 (Read)** -- in progress: every exit criterion green except RV-16 (`veraic doc-check`, S0-C).
-- AURA: **Stage P (syntax pilot)** may run now; Stage S waits for VERAI stage 0.
+- VERAI: **stage 0 (Read)** -- every exit criterion green; stage 1 (Run) may start.
+- AURA: **Stage P (syntax pilot)** may run now; Stage S may start (VERAI stage 0 is green).
 
 ## VERAI stage 0 exit criteria (VERAI 5.1 Annex I.2)
 - [x] Every program of Appendix E parses with verai-syntax (`crates/verai-syntax/tests/appendix_e.rs`)
@@ -14,7 +14,8 @@
 - [x] Each lexical and syntactic code of F.5 except E-106 (E-101..E-105, E-107) has three golden
   tests (E-106 moved to stage 2: D-011, #15; `crates/veraic/tests/golden.rs`, testsuite/golden/)
 - [x] Regression RV-06 green (`crates/verai-syntax/tests/appendix_e.rs` and `printer.rs`)
-- [ ] Regression RV-16 green (`veraic doc-check` for Appendix A and F.5, and the link check)
+- [x] Regression RV-16 green (`veraic doc-check` for Appendix A and F.5, and the link check;
+  `crates/veraic/tests/doc_check.rs` and a step of CI; D-012)
 - [x] RV-20, RV-21, RV-22 (checks on the repository and the document; green from the first commit)
 
 ## Tareas de la etapa 0
@@ -43,7 +44,7 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
   (which takes files and exits 1 on a failure) on every corpus file and fails on any disagreement.
   Done when: criteria 2 and 3 are green in CI (and the second half of RV-06). Replaces the former #6
   and #8.
-- **S0-C Golden tests per code and `veraic doc-check`.** (#9, PR #29) Three golden tests per lexical and
+- **S0-C Golden tests per code and `veraic doc-check`.** (#9, PRs #29 and #30) Three golden tests per lexical and
   syntactic code except E-106 in testsuite/golden/, the harness that runs them, and `veraic doc-check` for
   Appendix A and F.5 with the link check. It includes resolving #15 (E-106 cannot be raised at
   stage 0). The golden tests of E-107 check the rule of #23 (D-009): the first fault from left
@@ -66,6 +67,6 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
 
 ## Counts
 - Tests: 0 golden / 0 property / 0 differential / 0 audit regressions / 0 review regressions
-- DECISIONS delta since last update: D-004 to D-011
+- DECISIONS delta since last update: D-004 to D-012
 - Open specification defects: none reported
 - Benchmarks: none yet (tracked, never gated)
