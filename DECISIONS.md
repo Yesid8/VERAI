@@ -282,3 +282,42 @@ Alternatives considered: moving E-106 to another group of F.5 (it is still a pro
 of a program, and the group decides nothing else); having `veraic parse` raise it (parsing a
 program with holes is legitimate, and only a check outside a session is an error).
 Spec sections affected: I.2 (exit of stages 0 and 2).
+
+## D-012 (2026-12-17) — What `veraic doc-check` takes as a reference, and what as its definition
+Task S0-C (#9). RV-16 asks that every reference in the specification to a section, rule, theorem,
+test, regression or diagnostic code resolve to a definition in it. The README ("How to read
+cross-references") gives the forms and where each kind is defined. `doc-check` reads them like this:
+- Sections: `X.n` resolves to a heading `## X.n` or `### X.n`, or to an item `- **D.n` of
+  Appendix D. `Appendix X`, `Annex X` and `Part N` resolve to a top-level heading. A number after
+  `VERAI` or `AURA`, or one ending in `.0` (`5.0`), names a version, not a section.
+- Statements: `Theorem n.m`, `Definition n.m`, `Lemma X.n.m`, and the numbers listed after them
+  (`Theorems 3.4, 3.5`, `Theorems 3.1-3.6`), resolve to a statement in bold.
+- Codes resolve to a row of F.5. Tests and regressions (`PT`, `DT`, `FT`, `F-nn`, `RV-nn`) resolve
+  to a row of a table. Decisions `Dn` and conjectures `C-n` resolve to their bold entries, and open
+  problems `OP-n` to `OP-n:` in 6.2.
+- Rules are defined by a line of a code block that starts with `(Name)` (Appendices B and C).
+  Parentheses also hold ordinary words ("(optional)", "(Progress)"), so a parenthesised name counts
+  as a reference to a rule in three cases only: when it is a defined rule; when it has a shape that
+  ordinary words do not have (`S-Ref`, `let-push`); or when `rule` or `rules` comes right before it.
+  A misspelt single-word rule elsewhere, `(Lett)`, is therefore not caught; catching it would mean
+  treating every parenthesised capitalised word as a rule reference.
+- A sentence that says identifiers are retired, withdrawn or not used defines them. The
+  specification names four such identifiers in their home sections, and they resolve:
+  - `E-303` and `E-304` are "not used" (F.5);
+  - `DT-1` "is retired" (H.8);
+  - the 5.0 rules "(S-Ref) via (R-Sub)" are "withdrawn" (C.6).
+- Every relative Markdown link names a file that exists. Text between backquotes is code and holds
+  no link.
+Found on the specification: one reference that does not resolve. In 6.2, OP-10 read "Theorems
+3.1-3.6, of which 3.6 is the one with no precedent", where `3.6` reads as a section that does not
+exist. It now reads "of which Theorem 3.6", an editorial fix.
+Checked by: crates/veraic/tests/doc_check.rs, which plants one fault of each kind in a copy of the
+specification and requires `doc-check` to report it.
+Alternatives considered:
+- Taking an identifier as defined wherever its home section mentions it. This is simpler, but a
+  misspelt reference inside the home section would then define itself.
+- An exception list in the code for the retired identifiers. That would be a table completed in
+  code, which D23 forbids.
+- Changing the specification to mark retired identifiers. That is a larger edit, for what one
+  sentence already says.
+Spec sections affected: 6.2 (editorial: OP-10).

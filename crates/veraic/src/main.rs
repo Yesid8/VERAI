@@ -6,20 +6,31 @@
 //!   parses.
 //! - `veraic fmt FILE`: writes FILE formatted to standard output, with every comment kept between
 //!   the same two tokens (the printer of verai-syntax). The file itself is not changed.
+//! - `veraic doc-check [SPEC_DIR]`: checks that the tables the crates mirror equal the specification
+//!   (Appendix A and F.5 at stage 0) and that every reference in it resolves (D23, RV-16). SPEC_DIR
+//!   is docs/spec/verai-5.1 by default. Each problem is printed as `FILE:LINE: message`.
 //!
 //! Diagnostics go to standard error, one per line, as `FILE:LINE:COLUMN: error E-103: message`,
 //! with their notes on the lines that follow. The exit status is the one of the grammar
 //! recognisers (tools/grammar_check.py): 0 when the command succeeds, 1 when the program has an
-//! error, 2 when the command is used wrongly (unknown command, wrong number of arguments, a file
-//! that cannot be read as UTF-8 text, or a command of a later stage).
+//! error (for `doc-check`, when the specification and the code disagree), 2 when the command is used
+//! wrongly (unknown command, wrong number of arguments, a file that cannot be read as UTF-8 text, or
+//! a command of a later stage).
 
+mod doc_check;
+
+use std::path::Path;
 use std::process::ExitCode;
 use verai_syntax::{Diag, FileId, Span, format_source, parse_source};
 
-const USAGE: &str = "usage: veraic parse FILE\n       veraic fmt FILE";
+const USAGE: &str =
+    "usage: veraic parse FILE\n       veraic fmt FILE\n       veraic doc-check [SPEC_DIR]";
 
 /// The commands of H.1 that later stages implement.
-const LATER: [&str; 5] = ["check", "run", "vc", "tclp-serve", "doc-check"];
+const LATER: [&str; 4] = ["check", "run", "vc", "tclp-serve"];
+
+/// Where `doc-check` reads the specification when no directory is given.
+const SPEC_DIR: &str = "docs/spec/verai-5.1";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -37,6 +48,8 @@ fn run(args: &[String]) -> ExitCode {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
+        [command] if command == "doc-check" => return doc_check(SPEC_DIR),
+        [command, dir] if command == "doc-check" => return doc_check(dir),
         [command, path] => (command.as_str(), path.as_str()),
         [] => return misuse("no command given"),
         [command, ..] if LATER.contains(&command.as_str()) => {
@@ -70,6 +83,26 @@ fn run(args: &[String]) -> ExitCode {
             for d in &diags {
                 eprintln!("{}", render(path, &src, d));
             }
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn doc_check(dir: &str) -> ExitCode {
+    match doc_check::check(Path::new(dir)) {
+        Err(e) => misuse(&e),
+        Ok(problems) if problems.is_empty() => {
+            println!(
+                "doc-check: the mirrors of Appendix A and F.5 equal {dir}, and every reference in \
+                 it resolves"
+            );
+            ExitCode::SUCCESS
+        }
+        Ok(problems) => {
+            for p in &problems {
+                eprintln!("{dir}/{}:{}: {}", p.file, p.line, p.msg);
+            }
+            eprintln!("doc-check: {} problems", problems.len());
             ExitCode::from(1)
         }
     }
