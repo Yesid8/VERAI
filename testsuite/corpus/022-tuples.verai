@@ -1,0 +1,6 @@
+def triple() : (Int, Bool, Str) = (1, true, "three")
+
+def first(t: (Int, Bool, Str)) : Int =
+  match t with
+  | (a, b, c) => a
+  end

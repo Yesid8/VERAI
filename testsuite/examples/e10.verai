@@ -1,0 +1,8 @@
+def main(con: Cap[Console]) : Unit ! <IO, ST> =
+  let n = runCounter() in
+  print("ticks: " ++ intToStr(n), con)
+
+-- ACCEPTED. Prints "ticks: 2". `main` receives its capabilities from the runtime; nothing else can create one.
+-- REJECTED: main declared with row <IO, Counter>                 -> E-209 (a user effect escapes main)
+-- REJECTED: print("x", con) inside a definition with no Cap[Console] parameter in scope   -> E-201 (no such variable)
+-- REJECTED: two definitions named main                           -> E-203

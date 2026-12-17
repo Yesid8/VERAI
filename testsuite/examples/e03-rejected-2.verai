@@ -1,0 +1,16 @@
+-- A REJECTED variant of E.3 (Appendix E), a separate test (H.8). The line of the
+-- specification it implements, then the code it must fail with from the example's stage:
+-- REJECTED: let h:w = openFile("a.txt", cap) in ...              -> E-306 (annotation above the ceiling)
+-- EXPECTED: E-306
+
+def good(cap: Cap[FS]) : Unit ! <IO> =
+  let h:w = openFile("a.txt", cap) in
+  closeFile(h)
+
+def copyFile(cap: Cap[FS]) : Unit ! <IO> =
+  let h = openFile("in.txt", cap) in
+  let (s, h2) = readFile(h) in
+  let out = openFile("out.txt", cap) in
+  let out2 = writeFile(out, s) in
+  closeFile(h2);
+  closeFile(out2)

@@ -1,0 +1,3 @@
+def splitSum(p: (Int, Int)) : Int =
+  let (a, b) = p in
+  a + b

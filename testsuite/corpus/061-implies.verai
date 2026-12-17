@@ -1,0 +1,1 @@
+def monotone(x: Int) : {r: Int | x > 0 ==> r > 0 ==> r >= x} = x

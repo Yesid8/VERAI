@@ -1,0 +1,2 @@
+def greeter(con: Cap[Console]) : (u: Unit) -> Unit ! <IO> =
+  fn(u: Unit) : Unit ! <IO> => print("hello", con)

@@ -1,0 +1,3 @@
+def tickAndPick[row r](f: (u: Unit) -> Int ! <Counter, Choice | r>) : Int ! <Counter, Choice | r> =
+  do Counter.tick ();
+  f()

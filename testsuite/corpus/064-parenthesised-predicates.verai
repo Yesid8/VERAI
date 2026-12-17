@@ -1,0 +1,1 @@
+def bounded(v: {v: Int | (v > 0) && ((v < 10) || !(v = 20))}) : {u: Int | ((u)) > 0} = v

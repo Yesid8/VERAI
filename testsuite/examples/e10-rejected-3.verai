@@ -1,0 +1,12 @@
+-- A REJECTED variant of E.10 (Appendix E), a separate test (H.8). The line of the
+-- specification it implements, then the code it must fail with from the example's stage:
+-- REJECTED: two definitions named main                           -> E-203
+-- EXPECTED: E-203
+
+def main(con: Cap[Console]) : Unit ! <IO, ST> =
+  let n = runCounter() in
+  print("ticks: " ++ intToStr(n), con)
+
+def main(con: Cap[Console]) : Unit ! <IO, ST> =
+  let n = runCounter() in
+  print("ticks: " ++ intToStr(n), con)

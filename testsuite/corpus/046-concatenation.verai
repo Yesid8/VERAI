@@ -1,0 +1,1 @@
+def greet(n: Str) : Str = "Hello, " ++ n ++ "!"

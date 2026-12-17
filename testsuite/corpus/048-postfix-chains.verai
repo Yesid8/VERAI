@@ -1,0 +1,3 @@
+def inner(r: {a: {b: Int}}) : Int = r.a.b
+
+def applyTwo(f: (x: Int) -> (y: Int) -> Int) : Int = f(1)(2)

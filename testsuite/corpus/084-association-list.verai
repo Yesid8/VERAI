@@ -1,0 +1,5 @@
+def lookup(key: Str, table: List (Str, Int)) : Option Int =
+  match table with
+  | Nil => None
+  | Cons((k, v), rest) => if k = key then Some(v) else lookup(key, rest)
+  end

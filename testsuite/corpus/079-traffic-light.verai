@@ -1,0 +1,8 @@
+type Light = Red | Amber | Green
+
+def next(l: Light) : Light =
+  match l with
+  | Red => Green
+  | Green => Amber
+  | Amber => Red
+  end

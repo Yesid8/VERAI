@@ -1,0 +1,5 @@
+def maximum(x: Int, xs: List Int) : {m: Int | m >= x} =
+  match xs with
+  | Nil => x
+  | Cons(h, t) => if h > x then maximum(h, t) else maximum(x, t)
+  end

@@ -1,0 +1,1 @@
+def say[row r](msg: Str, con: Cap[Console]) : Unit ! <IO, ST | r> = print(msg, con)

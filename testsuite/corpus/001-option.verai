@@ -1,0 +1,8 @@
+-- An optional value, and functions over it with a type parameter.
+type Option a = None | Some(a)
+
+def getOr[a](o: Option a, d: a) : a =
+  match o with
+  | None => d
+  | Some(x) => x
+  end

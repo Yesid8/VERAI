@@ -1,0 +1,4 @@
+def swapRefs(a: Ref Int, b: Ref Int) : Unit ! <ST> =
+  let x = get(a) in
+  put(a, get(b));
+  put(b, x)

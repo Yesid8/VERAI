@@ -1,0 +1,10 @@
+def bothTrue(p: (Bool, Bool, Bool)) : Bool =
+  match p with
+  | (true, true, true) => true
+  | (_, _, _) => false
+  end
+
+def ofUnit(u: Unit) : Int =
+  match u with
+  | () => 0
+  end

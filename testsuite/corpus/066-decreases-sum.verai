@@ -1,0 +1,4 @@
+total def interleave(n: Nat, m: Nat) : Int decreases n + m =
+  if n = 0 then m
+  else if m = 0 then n
+  else interleave(n - 1, m) + interleave(n, m - 1)

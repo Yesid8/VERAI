@@ -1,0 +1,20 @@
+-- A REJECTED variant of E.8 (Appendix E), a separate test (H.8). The line of the
+-- specification it implements, then the code it must fail with from the example's stage:
+-- REJECTED: `logged` declared with `multishot row r`             -> E-305 at f(): `h` is used after a call that may be multishot.
+-- EXPECTED: E-305
+
+def twice[a, row r](f: (u: Unit) -> a ! r) : (a, a) ! r =
+  (f(), f())
+
+def twiceM[a, multishot row r](f: (u: Unit) -> a ! r) : (a, a) ! r =
+  (f(), f())
+
+def readTwice() : (Int, Int) ! <Counter> =
+  twice(fn(u: Unit) : Int ! <Counter> => do Counter.read ())
+
+def logged[a, multishot row r](f: (u: Unit) -> a ! r, cap: Cap[FS]) : a ! <IO | r> =
+  let h = openFile("log.txt", cap) in
+  let x = f() in
+  let h2 = writeFile(h, "called") in
+  closeFile(h2);
+  x

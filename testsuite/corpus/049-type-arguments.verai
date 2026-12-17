@@ -1,0 +1,4 @@
+def readBoth() : (Int, Int) ! <Counter> =
+  twice[Int; <Counter>](fn(u: Unit) : Int ! <Counter> => do Counter.read ())
+
+def rowsOnly(f: (u: Unit) -> Int) : (Int, Int) = twice[; <>](f)

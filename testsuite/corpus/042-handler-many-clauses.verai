@@ -1,0 +1,10 @@
+effect Log { info : Str -> Unit ; warn : Str -> Unit ; count : Unit -> Int }
+
+def silence(body: (u: Unit) -> Int ! <Log>) : Int =
+  let n = new(0) in
+  handle body() with handler Log {
+    | return(x) => x + get(n)
+    | info(m, k) => resume k(())
+    | warn(m, k) => put(n, get(n) + 1); resume k(())
+    | count(u, k) => resume k(get(n))
+  }

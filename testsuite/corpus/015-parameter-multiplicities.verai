@@ -1,0 +1,1 @@
+def consume(h:1 FileH, unused:0 Int, shared:w Int) : Unit ! <IO> = closeFile(h)

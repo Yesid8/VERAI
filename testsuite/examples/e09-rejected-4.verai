@@ -1,0 +1,24 @@
+-- A REJECTED variant of E.9 (Appendix E), a separate test (H.8). The line of the
+-- specification it implements, then the code it must fail with from the example's stage:
+-- REJECTED: a match on xs without the Nil arm                    -> E-207
+-- EXPECTED: E-207
+
+def replicate(n: Nat, x: Int) : {l: List Int | len(l) = n} =
+  if n = 0 then
+    let l: List Int = Nil in
+    unfold len(l);
+    l
+  else
+    let rest = replicate(n - 1, x) in
+    let l = Cons(x, rest) in
+    unfold len(l);
+    l
+
+def nth(xs: List Int, i: {k: Int | 0 <= k && k < len(xs)}) : Int =
+  match xs with
+  | Cons(h, t) =>
+      if i = 0 then h
+      else (unfold len(xs); nth(t, i - 1))
+  end
+
+def above(n:0 Int, x: {v: Int | v > n}) : {r: Int | r > n} = x

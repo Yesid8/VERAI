@@ -1,0 +1,19 @@
+total def rev(xs: List Int, acc: List Int) : List Int =
+  match xs with
+  | Nil => acc
+  | Cons(h, t) => rev(t, Cons(h, acc))
+  end
+
+total def revLen(xs: List Int, acc: List Int) : {u: Unit | len(rev(xs, acc)) = len(xs) + len(acc)} =
+  match xs with
+  | Nil =>
+      unfold rev(xs, acc);
+      unfold len(xs);
+      ()
+  | Cons(h, t) =>
+      revLen(t, Cons(h, acc));
+      unfold rev(xs, acc);
+      unfold len(xs);
+      unfold len(Cons(h, acc));
+      ()
+  end

@@ -1,0 +1,4 @@
+def report(fs: Cap[FS], con: Cap[Console]) : Unit ! <IO> =
+  let h = openFile("report.txt", fs) in
+  closeFile(h);
+  print("written", con)

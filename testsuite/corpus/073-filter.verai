@@ -1,0 +1,7 @@
+def filter[a](p: (x: a) -> Bool, xs: List a) : List a =
+  match xs with
+  | Nil => Nil
+  | Cons(h, t) =>
+      let rest = filter(p, t) in
+      if p(h) then Cons(h, rest) else rest
+  end

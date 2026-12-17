@@ -1,0 +1,2 @@
+def joinLen(xs: List Int, ys: List Int) : {n: Int | n = len(append(xs, ys)) + len(Cons(1, Nil))} =
+  len(append(xs, ys)) + 1

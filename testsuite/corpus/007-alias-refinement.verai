@@ -1,0 +1,3 @@
+alias Pos = {v: Int | v > 0}
+
+def half(n: Pos) : Int = n / 2

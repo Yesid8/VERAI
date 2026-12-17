@@ -1,0 +1,4 @@
+def mapAll(xs: List Int) : List Int =
+  map(fn(x: Int) =>
+        let y = x * 2 in
+        y + 1, xs)

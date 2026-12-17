@@ -1,0 +1,1 @@
+def area(r: {wide: Int, high: Int}) : Int = r.wide * r.high

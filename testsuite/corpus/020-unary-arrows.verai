@@ -1,0 +1,2 @@
+def pick(once: Int -1-> Int, many: Int -w-> Int, ghost: Int -0-> Unit ! <IO>) : Int =
+  many(many(1))

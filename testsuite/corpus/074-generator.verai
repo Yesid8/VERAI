@@ -1,0 +1,13 @@
+effect Yield { yield : Int -> Unit }
+
+def numbers() : Unit ! <Yield> =
+  do Yield.yield 1;
+  do Yield.yield 2;
+  do Yield.yield 3
+
+def collect() : List Int ! <ST> =
+  let acc = new(Nil) in
+  handle numbers() with handler Yield {
+    | return(u) => get(acc)
+    | yield(n, k) => put(acc, Cons(n, get(acc))); resume k(())
+  }

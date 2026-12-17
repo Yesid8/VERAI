@@ -238,3 +238,31 @@ Alternatives considered: rejecting after the tree is built (D-007: the stack gro
 the limit); E-107 at the first token of the deepest phrase (cannot be known reading left to right: in
 `a + b + c` that is `a`); a limit above 1024 (not asked for).
 Spec sections affected: A.6 (paragraph "Nesting limit").
+
+## D-010 (2026-12-16) — `veraic fmt` keeps every comment, and where it puts it
+Task S0-B (#6), approved in advance by the owners: comments in `fmt` and where they go.
+H.3 makes the pretty-printer the inverse of the parser up to layout. Comments are not tokens (A.1),
+so the tree does not hold them, and the specification says nothing about them. `veraic fmt` (the
+function `format_source` of verai-syntax) keeps them all:
+- Text and order. Each comment is written with its text unchanged, from `--` to the end of its
+  line, between the same two tokens as in the source. "The same two tokens" is well defined
+  because the printer writes exactly the tokens of the tree in the order of the source (a test
+  checks it on the whole corpus).
+- Where on the line. A comment that follows a token on the same line stays at the end of that
+  token's line. Any other comment goes on a line of its own, indented like the code that follows,
+  and keeps an empty line before or after it when the source had one. A line that a comment ends
+  in the middle of a phrase is continued one step further in.
+- Stability. Formatting the result again gives the same text, because each rule depends only on
+  what formatting keeps: the tokens, the place of each comment among them, whether it followed a
+  token on its line, and the empty lines around a comment on its own line.
+The rest of the layout, stated for the reader: a blank line between declarations; the body of a
+definition, the arms of a `match`, the clauses of a handler, chains of `let` and `;`, and the
+branches of an `if` that holds one of these, on lines of their own, two spaces per step; everything
+else on one line, with no line width. A string literal is written with the escapes it needs (`\"`,
+`\\`, `\n`, `\t`, and `\u{...}` for other control characters), which may differ from those of the
+source but denote the same value.
+Alternatives considered: dropping comments (a formatter that loses them cannot be run on real
+files); attaching comments to nodes of the tree (every client of H.3 would see the tree change
+shape, and a reader sees a comment's place among tokens, not nodes); keeping the source's line
+breaks (the output would depend on the input's layout, which a formatter exists to remove).
+Checked by: crates/verai-syntax/tests/printer.rs, on every file of the corpus.

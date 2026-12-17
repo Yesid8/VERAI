@@ -1,0 +1,6 @@
+def blocks(xs: List Int) : Int =
+  let n = match xs with
+          | Nil => 0
+          | Cons(h, t) => h
+          end in
+  f((let a = n in a + 1), if n > 0 then (let b = n in b) else 0)

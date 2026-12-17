@@ -1,0 +1,20 @@
+-- A queue as two lists: the front, and the back in reverse.
+type Queue a = Q(List a, List a)
+
+def reverseOnto[a](xs: List a, acc: List a) : List a =
+  match xs with
+  | Nil => acc
+  | Cons(h, t) => reverseOnto(t, Cons(h, acc))
+  end
+
+def push[a](q: Queue a, x: a) : Queue a =
+  match q with
+  | Q(f, b) => Q(f, Cons(x, b))
+  end
+
+def pop[a](q: Queue a) : Option (a, Queue a) =
+  match q with
+  | Q(Cons(x, f), b) => Some((x, Q(f, b)))
+  | Q(Nil, Nil) => None
+  | Q(Nil, b) => pop(Q(reverseOnto(b, Nil), Nil))
+  end

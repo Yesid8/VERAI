@@ -1,0 +1,10 @@
+type Tree a = Leaf | Node(Tree a, a, Tree a)
+
+def insert(t: Tree Int, v: Int) : Tree Int =
+  match t with
+  | Leaf => Node(Leaf, v, Leaf)
+  | Node(l, x, r) =>
+      if v < x then Node(insert(l, v), x, r)
+      else if v > x then Node(l, x, insert(r, v))
+      else t
+  end

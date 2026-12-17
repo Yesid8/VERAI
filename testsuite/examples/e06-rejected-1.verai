@@ -1,0 +1,34 @@
+-- A REJECTED variant of E.6 (Appendix E), a separate test (H.8). The line of the
+-- specification it implements, then the code it must fail with from the example's stage:
+-- REJECTED: omitting the recursive call lenAppend(t, ys)         -> E-505
+-- EXPECTED: E-505
+
+total def len(xs: List Int) : Nat =
+  match xs with
+  | Nil => 0
+  | Cons(h, t) => 1 + len(t)
+  end
+
+total def append(xs: List Int, ys: List Int) : List Int =
+  match xs with
+  | Nil => ys
+  | Cons(h, t) => Cons(h, append(t, ys))
+  end
+
+total def lenAppend(xs: List Int, ys: List Int)
+    : {u: Unit | len(append(xs, ys)) = len(xs) + len(ys)} =
+  match xs with
+  | Nil =>
+      unfold append(xs, ys);
+      unfold len(xs);
+      ()
+  | Cons(h, t) =>
+      unfold append(xs, ys);
+      unfold len(xs);
+      unfold len(append(xs, ys));
+      ()
+  end
+
+def concatLen(xs: List Int, ys: List Int) : {n: Int | n = len(xs) + len(ys)} =
+  let _:0 = lenAppend(xs, ys) in
+  len(append(xs, ys))

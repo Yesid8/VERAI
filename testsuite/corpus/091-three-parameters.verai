@@ -1,0 +1,6 @@
+type Triple a b c = T(a, b, c)
+
+def middle[a, b, c](t: Triple a b c) : b =
+  match t with
+  | T(_, y, _) => y
+  end

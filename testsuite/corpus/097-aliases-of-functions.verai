@@ -1,0 +1,4 @@
+alias Fun a b = (x: a) -> b
+alias Action a = (u: Unit) -> a ! <IO>
+
+def runAction(f: Action Int, g: Fun Int Str) : Str ! <IO> = g(f())

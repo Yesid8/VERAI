@@ -1,0 +1,7 @@
+multishot effect Amb { flip : Unit -> Bool }
+
+def outcomes() : List Bool =
+  handle Cons(do Amb.flip (), Nil) with handler Amb {
+    | return(x) => x
+    | flip(u, k) => append(resume k(true), resume k(false))
+  }

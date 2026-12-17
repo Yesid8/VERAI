@@ -1,0 +1,7 @@
+def sums() : List Int =
+  handle (let a = do Choice.pick Cons(1, Cons(2, Nil)) in
+          let b = do Choice.pick Cons(3, Cons(4, Nil)) in
+          Cons(a * 10 + b, Nil)) with handler Choice {
+    | return(x) => x
+    | pick(xs, k) => resumeAll(xs, k)
+  }

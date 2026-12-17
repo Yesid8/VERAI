@@ -1,0 +1,3 @@
+def main(con: Cap[Console], fs: Cap[FS]) : Unit ! <IO, ST> =
+  let s = foldSum(Cons(1, Cons(2, Nil))) in
+  print("sum: " ++ intToStr(s), con)

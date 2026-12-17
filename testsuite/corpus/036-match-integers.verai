@@ -1,0 +1,6 @@
+def name(n: Int) : Str =
+  match n with
+  | 0 => "zero"
+  | 1 => "one"
+  | _ => "many"
+  end

@@ -1,0 +1,6 @@
+def search(lo: Int, hi: {h: Int | lo <= h}, target: Int, probe: (i: Int) -> Int) : Int =
+  if lo = hi then lo
+  else
+    let mid = lo + (hi - lo) / 2 in
+    if probe(mid) < target then search(mid + 1, hi, target, probe)
+    else search(lo, mid, target, probe)

@@ -1,0 +1,12 @@
+def answerOf(s: Str) : Bool =
+  match s with
+  | "yes" => true
+  | "no" => false
+  | other => false
+  end
+
+def negate(b: Bool) : Bool =
+  match b with
+  | true => false
+  | false => true
+  end

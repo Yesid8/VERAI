@@ -1,0 +1,2 @@
+def compose[a, b, c](f: (x: a) -> b, g: (y: b) -> c) : (z: a) -> c =
+  fn(z: a) : c => g(f(z))

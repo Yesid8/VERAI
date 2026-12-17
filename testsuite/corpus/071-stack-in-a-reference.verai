@@ -1,0 +1,7 @@
+def pushAll(s: Ref (List Int), xs: List Int) : Unit ! <ST> =
+  match xs with
+  | Nil => ()
+  | Cons(h, t) =>
+      put(s, Cons(h, get(s)));
+      pushAll(s, t)
+  end

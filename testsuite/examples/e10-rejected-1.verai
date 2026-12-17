@@ -1,0 +1,8 @@
+-- A REJECTED variant of E.10 (Appendix E), a separate test (H.8). The line of the
+-- specification it implements, then the code it must fail with from the example's stage:
+-- REJECTED: main declared with row <IO, Counter>                 -> E-209 (a user effect escapes main)
+-- EXPECTED: E-209
+
+def main(con: Cap[Console]) : Unit ! <IO, Counter> =
+  let n = runCounter() in
+  print("ticks: " ++ intToStr(n), con)

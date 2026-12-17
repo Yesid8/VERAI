@@ -239,3 +239,56 @@ pub fn parse_limited(case: &Case, limit: usize) -> Result<(), verai_syntax::Diag
         }
     }
 }
+
+/// The root of the repository.
+pub fn repo_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// One file of the corpus of stage 0 (I.2, criteria 2 and 3).
+#[derive(Clone, Debug)]
+pub struct CorpusFile {
+    /// The path from the root of the repository.
+    pub path: String,
+    pub src: String,
+    /// A REJECTED variant of an example: it must parse and print like the others, but it is a
+    /// near copy of its example and does not count as a program of its own.
+    pub variant: bool,
+}
+
+/// Every `.verai` file of testsuite/corpus/ and testsuite/examples/, and prelude/prelude.verai,
+/// sorted by path.
+pub fn corpus_files() -> Vec<CorpusFile> {
+    let root = repo_dir();
+    let mut out = Vec::new();
+    for dir in ["testsuite/corpus", "testsuite/examples"] {
+        let mut entries: Vec<_> = std::fs::read_dir(root.join(dir))
+            .unwrap_or_else(|e| panic!("cannot read {dir}: {e}"))
+            .map(|e| e.expect("a directory entry").path())
+            .filter(|p| p.extension().is_some_and(|x| x == "verai"))
+            .collect();
+        entries.sort();
+        for p in entries {
+            let name = p
+                .file_name()
+                .expect("a file name")
+                .to_string_lossy()
+                .to_string();
+            out.push(CorpusFile {
+                path: format!("{dir}/{name}"),
+                src: std::fs::read_to_string(&p)
+                    .unwrap_or_else(|e| panic!("cannot read {}: {e}", p.display()))
+                    .replace("\r\n", "\n"),
+                variant: name.contains("-rejected-"),
+            });
+        }
+    }
+    out.push(CorpusFile {
+        path: "prelude/prelude.verai".into(),
+        src: std::fs::read_to_string(root.join("prelude/prelude.verai"))
+            .expect("prelude/prelude.verai")
+            .replace("\r\n", "\n"),
+        variant: false,
+    });
+    out
+}

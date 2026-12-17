@@ -1,0 +1,5 @@
+def zip[a, b](xs: List a, ys: List b) : List (a, b) =
+  match (xs, ys) with
+  | (Cons(x, xt), Cons(y, yt)) => Cons((x, y), zip(xt, yt))
+  | _ => Nil
+  end

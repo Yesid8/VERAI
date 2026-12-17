@@ -1,0 +1,7 @@
+def foldl[a, b](f: (acc: b, x: a) -> b, z: b, xs: List a) : b =
+  match xs with
+  | Nil => z
+  | Cons(h, t) => foldl(f, f(z, h), t)
+  end
+
+def sum(xs: List Int) : Int = foldl(fn(acc: Int, x: Int) => acc + x, 0, xs)

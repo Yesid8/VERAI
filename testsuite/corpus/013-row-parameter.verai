@@ -1,0 +1,1 @@
+def apply[a, b, row r](f: (x: a) -> b ! r, x: a) : b ! r = f(x)

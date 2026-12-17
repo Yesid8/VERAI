@@ -1,0 +1,32 @@
+def replicate(n: Nat, x: Int) : {l: List Int | len(l) = n} =
+  if n = 0 then
+    let l: List Int = Nil in
+    unfold len(l);
+    l
+  else
+    let rest = replicate(n - 1, x) in
+    let l = Cons(x, rest) in
+    unfold len(l);
+    l
+
+def nth(xs: List Int, i: {k: Int | 0 <= k && k < len(xs)}) : Int =
+  match xs with
+  | Nil =>
+      unfold len(xs);
+      absurd[Int](())
+  | Cons(h, t) =>
+      if i = 0 then h
+      else (unfold len(xs); nth(t, i - 1))
+  end
+
+def above(n:0 Int, x: {v: Int | v > n}) : {r: Int | r > n} = x
+
+-- ACCEPTED. `replicate` is not total and does not need to be: its contract is partial correctness.
+--   In `nth`, the type of i mentions the runtime parameter xs. In the Nil arm, len(xs) = 0 contradicts
+--   0 <= i < len(xs), so the hypotheses prove false and `absurd` is accepted: the arm is dead.
+--   In the Cons arm, len(xs) = 1 + len(t) gives i - 1 < len(t) for the recursive call.
+--   In `above`, n is erased: it occurs only in types.
+-- REJECTED: replicate(n - 1, x) without the test n = 0           -> E-505 (n - 1 >= 0 is not provable)
+-- REJECTED: nth(t, i) in the Cons arm                            -> E-505, counter-model i = len(t)
+-- REJECTED: `x + n` as the body of `above`                       -> E-302 (n has multiplicity 0)
+-- REJECTED: a match on xs without the Nil arm                    -> E-207
