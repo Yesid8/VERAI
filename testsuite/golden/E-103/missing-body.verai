@@ -1,0 +1,7 @@
+-- Golden test of E-103 (Unexpected token, F.5): `=` followed by the next declaration instead of an expression.
+-- EXPECTED: E-103
+-- AT: 7:1
+
+def f() : Int =
+
+def g() : Int = 1

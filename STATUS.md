@@ -1,7 +1,7 @@
 # STATUS.md -- updated whenever an exit criterion changes state (VERAI 5.1 Annex I.4, AURA 3.2 Annex I.7)
 
 ## Current stage
-- VERAI: **stage 0 (Read)** -- in progress: criteria 1 to 3 and RV-06 green; 4 and RV-16 remain (S0-C).
+- VERAI: **stage 0 (Read)** -- in progress: every exit criterion green except RV-16 (`veraic doc-check`, S0-C).
 - AURA: **Stage P (syntax pilot)** may run now; Stage S waits for VERAI stage 0.
 
 ## VERAI stage 0 exit criteria (VERAI 5.1 Annex I.2)
@@ -11,7 +11,8 @@
   prelude/prelude.verai)
 - [x] verai-syntax agrees with docs/spec/verai-5.1/tools/grammar_check.py on that corpus
   (`crates/verai-syntax/tests/oracle_agreement.rs`)
-- [ ] Each lexical and syntactic code of F.5 (E-101..E-107) has three golden tests
+- [x] Each lexical and syntactic code of F.5 except E-106 (E-101..E-105, E-107) has three golden
+  tests (E-106 moved to stage 2: D-011, #15; `crates/veraic/tests/golden.rs`, testsuite/golden/)
 - [x] Regression RV-06 green (`crates/verai-syntax/tests/appendix_e.rs` and `printer.rs`)
 - [ ] Regression RV-16 green (`veraic doc-check` for Appendix A and F.5, and the link check)
 - [x] RV-20, RV-21, RV-22 (checks on the repository and the document; green from the first commit)
@@ -42,16 +43,17 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
   (which takes files and exits 1 on a failure) on every corpus file and fails on any disagreement.
   Done when: criteria 2 and 3 are green in CI (and the second half of RV-06). Replaces the former #6
   and #8.
-- **S0-C Golden tests per code and `veraic doc-check`.** (#9) Three golden tests per lexical and
-  syntactic code in testsuite/golden/, the harness that runs them, and `veraic doc-check` for
+- **S0-C Golden tests per code and `veraic doc-check`.** (#9, PR #29) Three golden tests per lexical and
+  syntactic code except E-106 in testsuite/golden/, the harness that runs them, and `veraic doc-check` for
   Appendix A and F.5 with the link check. It includes resolving #15 (E-106 cannot be raised at
   stage 0). The golden tests of E-107 check the rule of #23 (D-009): the first fault from left
   to right, at the limit 1024. Done when:
   criteria 4 and 6 (RV-16) are green in CI and #15 is closed. Replaces the
   former #9 and #10 to #14.
-- **Related issues.** #15 (spec: E-106 cannot be raised at stage 0; resolved within S0-C); #16
+- **Related issues.** #15 (spec: E-106 cannot be raised at stage 0; resolved by D-011, PR #29); #16
   (grammar recognisers: exit status and file arguments, done); #23 (nesting limit: enforced while
-  parsing, one verdict per program, raised to 1024; D-009, PR #26).
+  parsing, one verdict per program, raised to 1024; D-009, PR #26); #28 (spec: E.4 mixes an
+  accepted example with the rejected `leaky`; to settle before the golden tests of stage 2).
 
 ## AURA Stage P exit criterion (AURA 3.2 Annex I.2)
 - [ ] Pilot report recorded in DECISIONS.md (regression R-19) (#17)
@@ -64,6 +66,6 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
 
 ## Counts
 - Tests: 0 golden / 0 property / 0 differential / 0 audit regressions / 0 review regressions
-- DECISIONS delta since last update: D-004 to D-010
+- DECISIONS delta since last update: D-004 to D-011
 - Open specification defects: none reported
 - Benchmarks: none yet (tracked, never gated)

@@ -1,0 +1,5 @@
+-- Golden test of E-102 (Unterminated string literal or invalid escape, F.5): the input ends before the closing quote.
+-- EXPECTED: E-102
+-- AT: 5:17
+
+def s() : Str = "never closed

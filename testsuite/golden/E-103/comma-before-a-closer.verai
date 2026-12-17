@@ -1,0 +1,5 @@
+-- Golden test of E-103 (Unexpected token, F.5): `args ::= expr (',' expr)*`: no trailing comma.
+-- EXPECTED: E-103
+-- AT: 5:22
+
+def f() : Int = g(1, )

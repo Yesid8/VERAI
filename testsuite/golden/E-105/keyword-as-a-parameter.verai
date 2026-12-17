@@ -1,0 +1,5 @@
+-- Golden test of E-105 (Keyword or reserved type name used as an identifier, F.5): `in` where a parameter name goes.
+-- EXPECTED: E-105
+-- AT: 5:7
+
+def f(in: Int) : Int = 1

@@ -1,0 +1,5 @@
+-- Golden test of E-103 (Unexpected token, F.5): a named parameter belongs to a function type, which `->` must follow (A.3).
+-- EXPECTED: E-103
+-- AT: 5:11
+
+def f(x: (y: Int)) : Int = 1

@@ -1,0 +1,10 @@
+-- Golden test of E-104 (Unbalanced delimiter, or `match` without `end`, F.5): the token after the last arm of a `match` is not `end` (A.6).
+-- EXPECTED: E-104
+-- AT: 6:3
+
+def f(x: Int) : Int =
+  match x with
+  | 0 => 1
+  | _ => 2
+
+def g() : Int = 3

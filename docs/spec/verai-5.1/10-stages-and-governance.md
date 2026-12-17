@@ -21,7 +21,7 @@ Each stage lists what is built, what must be green to leave it, and what exists 
 
 *Built:* verai-syntax (lexer, parser, surface AST, pretty-printer, extension points); the prelude as source; `veraic parse` and `veraic fmt`; the doc-check extractor for Appendix A and F.5.
 
-*Exit:* every program of Appendix E parses; parse, print, parse is a fixpoint on a corpus of at least 100 programs that includes them; each lexical and syntactic code of F.5 has three golden tests; regressions RV-06 and RV-16 green.
+*Exit:* every program of Appendix E parses; parse, print, parse is a fixpoint on a corpus of at least 100 programs that includes them; each lexical and syntactic code of F.5 except E-106 has three golden tests (E-106 needs the checker, and moves to stage 2); regressions RV-06 and RV-16 green.
 
 *Afterwards:* a parser and formatter for the language, and the shared front end that AURA's own syntax crate extends (H.3). This is the only VERAI stage AURA's standalone stage depends on.
 
@@ -37,7 +37,7 @@ Each stage lists what is built, what must be green to leave it, and what exists 
 
 *Built:* the rest of verai-elab; verai-types in mode NoRefinements: types, rows and their kinds, ceilings and usage counting, the gate, the capture rule, handlers and continuations, polymorphism, exhaustiveness, `main`; `veraic check`.
 
-*Exit:* E.2, E.3, E.4, E.5, E.8 and E.10 give every stated verdict; every other example is accepted in mode NoRefinements; each code of the name, usage and type groups of F.5 has three golden tests; audit regressions F-01, F-02, F-03, F-04, F-06, F-08; review regressions RV-01, RV-02, RV-03, RV-04, RV-05, RV-07, RV-10, RV-12, RV-17, RV-18; PT-1, PT-2, PT-3, PT-4 and DT-2 green.
+*Exit:* E.2, E.3, E.4, E.5, E.8 and E.10 give every stated verdict; every other example is accepted in mode NoRefinements; each code of the name, usage and type groups of F.5, and E-106, has three golden tests; audit regressions F-01, F-02, F-03, F-04, F-06, F-08; review regressions RV-01, RV-02, RV-03, RV-04, RV-05, RV-07, RV-10, RV-12, RV-17, RV-18; PT-1, PT-2, PT-3, PT-4 and DT-2 green.
 
 *Afterwards:* a type-and-effect checker in which a resource cannot be used twice, including across handlers. This is the stage at which the central repair of 5.1 becomes executable, and PT-4 is its most important test.
 

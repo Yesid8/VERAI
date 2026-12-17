@@ -1,0 +1,5 @@
+-- Golden test of E-102 (Unterminated string literal or invalid escape, F.5): `\q` is not one of the escapes of A.1.
+-- EXPECTED: E-102
+-- AT: 5:29
+
+def s() : Str = "tab \t ok, \q not"

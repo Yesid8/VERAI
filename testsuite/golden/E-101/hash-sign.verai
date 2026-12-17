@@ -1,0 +1,5 @@
+-- Golden test of E-101 (Unexpected character, F.5): a `#` in a type, after a valid parameter.
+-- EXPECTED: E-101
+-- AT: 5:18
+
+def f(x: Int, y: #Int) : Int = x

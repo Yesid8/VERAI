@@ -266,3 +266,19 @@ files); attaching comments to nodes of the tree (every client of H.3 would see t
 shape, and a reader sees a comment's place among tokens, not nodes); keeping the source's line
 breaks (the output would depend on the input's layout, which a formatter exists to remove).
 Checked by: crates/verai-syntax/tests/printer.rs, on every file of the corpus.
+
+## D-011 (2026-12-17) — The golden tests of E-106 move from stage 0 to stage 2
+Task S0-C (#9), resolving #15, with the resolution the owners approved in advance.
+The exit of stage 0 asked for three golden tests for each lexical and syntactic code of F.5, and
+E-106 is in that group: "Hole in a program checked outside a TCLP session". A hole `?name` is valid
+syntax (A.1): the parser must accept it, because a TCLP session sends programs with holes. The
+error is about a program being checked, so the checker raises it, and the checker comes with
+stage 2. No component of stage 0 can raise E-106, so the criterion could not be met as written.
+Annex I.2 now asks at stage 0 for three golden tests of each lexical and syntactic code except
+E-106 (E-101 to E-105 and E-107), and at stage 2 for three golden tests of E-106 together with the
+codes of the name, usage and type groups. E-106 stays in the lexical and syntactic group of F.5:
+the table is unchanged.
+Alternatives considered: moving E-106 to another group of F.5 (it is still a property of the text
+of a program, and the group decides nothing else); having `veraic parse` raise it (parsing a
+program with holes is legitimate, and only a check outside a session is an error).
+Spec sections affected: I.2 (exit of stages 0 and 2).

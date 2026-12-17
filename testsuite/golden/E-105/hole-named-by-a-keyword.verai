@@ -1,0 +1,5 @@
+-- Golden test of E-105 (Keyword or reserved type name used as an identifier, F.5): a hole named by a keyword (A.1).
+-- EXPECTED: E-105
+-- AT: 5:17
+
+def f() : Int = ?match
