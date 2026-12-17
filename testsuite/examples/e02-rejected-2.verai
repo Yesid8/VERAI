@@ -1,0 +1,18 @@
+-- A REJECTED variant of E.2 (Appendix E), a separate test (H.8). The line of the
+-- specification it implements, then the code it must fail with from the example's stage:
+-- REJECTED: a handler without the `read` clause                  -> E-405
+-- EXPECTED: E-405
+
+effect Counter { tick : Unit -> Unit ; read : Unit -> Int }
+
+def prog() : Int ! <Counter> =
+  do Counter.tick ();
+  do Counter.tick ();
+  do Counter.read ()
+
+def runCounter() : Int ! <ST> =
+  let c = new(0) in
+  handle prog() with handler Counter {
+    | return(x) => x
+    | tick(u, k) => put(c, get(c) + 1); resume k(())
+  }

@@ -1,0 +1,3 @@
+def mk(a: Int) : {x: Int, y: Int} = {x = a, y = a + 1}
+
+def sumFields(p: {x: Int, y: Int}) : Int = p.x + p.y

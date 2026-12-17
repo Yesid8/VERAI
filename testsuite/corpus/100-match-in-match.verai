@@ -1,0 +1,9 @@
+def classify(xs: List (List Int)) : Int =
+  match xs with
+  | Nil => 0
+  | Cons(inner, rest) =>
+      match inner with
+      | Nil => classify(rest)
+      | Cons(_, _) => 1 + classify(rest)
+      end
+  end

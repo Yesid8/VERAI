@@ -1,0 +1,7 @@
+type Either a b = Left(a) | Right(b)
+
+def either[a, b, c](e: Either a b, f: (x: a) -> c, g: (y: b) -> c) : c =
+  match e with
+  | Left(x) => f(x)
+  | Right(y) => g(y)
+  end

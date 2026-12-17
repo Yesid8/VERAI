@@ -1,0 +1,1 @@
+def both[multishot row r](f: (u: Unit) -> Int ! r) : Int ! r = f() + f()

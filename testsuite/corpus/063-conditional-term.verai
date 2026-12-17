@@ -1,0 +1,2 @@
+def absolute(x: Int) : {r: Int | r = (if x >= 0 then x else -x)} =
+  if x >= 0 then x else -x

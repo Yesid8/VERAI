@@ -1,0 +1,13 @@
+effect Abort { abort : Int -> Int }
+
+def firstNegative(xs: List Int) : Int ! <Abort> =
+  match xs with
+  | Nil => 0
+  | Cons(h, t) => if h < 0 then do Abort.abort h else firstNegative(t)
+  end
+
+def findIt(xs: List Int) : Int =
+  handle firstNegative(xs) with handler Abort {
+    | return(x) => x
+    | abort(v, k) => v
+  }

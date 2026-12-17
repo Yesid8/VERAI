@@ -1,0 +1,5 @@
+alias Pair a b = (a, b)
+
+def swap[a, b](p: Pair a b) : Pair b a =
+  let (x, y) = p in
+  (y, x)

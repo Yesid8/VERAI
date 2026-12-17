@@ -1,0 +1,5 @@
+def secondOr(xs: List Int, d: Int) : Int =
+  match xs with
+  | Cons(_, Cons(y, _)) => y
+  | _ => d
+  end

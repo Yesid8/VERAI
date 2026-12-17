@@ -1,0 +1,6 @@
+alias Point = {x: Int, y: Int}
+
+def manhattan(p: Point, q: Point) : Int =
+  let dx = p.x - q.x in
+  let dy = p.y - q.y in
+  dx + dy

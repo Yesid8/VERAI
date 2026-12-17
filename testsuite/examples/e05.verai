@@ -1,0 +1,25 @@
+def withFile(path: Str, cap: Cap[FS], body: (h: FileH) -> (Int, FileH) ! <IO>) : Int ! <IO> =
+  let h = openFile(path, cap) in
+  let (n, h2) = body(h) in
+  closeFile(h2);
+  n
+
+def size(cap: Cap[FS]) : Int ! <IO> =
+  withFile("a.txt", cap,
+           fn(h: FileH) : (Int, FileH) ! <IO> =>
+             let (s, h2) = readFile(h) in (strLen(s), h2))
+
+-- ACCEPTED. The resource is a parameter of the function value, never a captured variable.
+--   The body must hand a handle back: this is the result-token idiom that makes a leak loud (3.2).
+-- REJECTED:  def bad(cap: Cap[FS]) : Int ! <IO, ST> =
+--              let h = openFile("a.txt", cap) in
+--              let c = new(0) in
+--              handle prog() with handler Counter {
+--                | return(x) => x
+--                | tick(u, k) => closeFile(h); resume k(())
+--                | read(u, k) => resume k(get(c))
+--              }
+--   -> E-307: the handler captures `h`. This is finding RV-02: the clause runs once per tick.
+-- REJECTED:  let h = openFile("a.txt", cap) in
+--            let f = fn(u: Unit) : Unit ! <IO> => closeFile(h) in f(); f()
+--   -> E-307: the function value captures `h`.

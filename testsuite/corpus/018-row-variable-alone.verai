@@ -1,0 +1,1 @@
+def run[row r](f: (u: Unit) -> Unit ! r) : Unit ! r = f()

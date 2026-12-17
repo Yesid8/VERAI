@@ -1,0 +1,3 @@
+permission Net
+
+def ping(net: Cap[Net], host: Str) : Bool ! <IO> = netPing(host, net)

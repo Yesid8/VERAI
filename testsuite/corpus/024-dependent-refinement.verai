@@ -1,0 +1,2 @@
+def clamp(lo: Int, hi: {h: Int | lo <= h}, x: Int) : {r: Int | lo <= r && r <= hi} =
+  if x < lo then lo else if x > hi then hi else x

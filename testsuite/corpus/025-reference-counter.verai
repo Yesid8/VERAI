@@ -1,0 +1,5 @@
+def countTwice() : Int ! <ST> =
+  let r = new(0) in
+  put(r, get(r) + 1);
+  put(r, get(r) + 1);
+  get(r)

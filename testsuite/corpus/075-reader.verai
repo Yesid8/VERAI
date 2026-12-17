@@ -1,0 +1,9 @@
+effect Config { width : Unit -> Int }
+
+def layout() : Int ! <Config> = do Config.width () * 2
+
+def withWidth(n: Int) : Int =
+  handle layout() with handler Config {
+    | return(x) => x
+    | width(u, k) => resume k(n)
+  }

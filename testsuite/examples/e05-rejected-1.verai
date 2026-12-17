@@ -1,0 +1,24 @@
+-- A REJECTED variant of E.5 (Appendix E), a separate test (H.8). The line of the
+-- specification it implements, then the code it must fail with from the example's stage:
+-- REJECTED:  def bad(cap: Cap[FS]) : Int ! <IO, ST> =
+-- EXPECTED: E-307
+
+def withFile(path: Str, cap: Cap[FS], body: (h: FileH) -> (Int, FileH) ! <IO>) : Int ! <IO> =
+  let h = openFile(path, cap) in
+  let (n, h2) = body(h) in
+  closeFile(h2);
+  n
+
+def size(cap: Cap[FS]) : Int ! <IO> =
+  withFile("a.txt", cap,
+           fn(h: FileH) : (Int, FileH) ! <IO> =>
+             let (s, h2) = readFile(h) in (strLen(s), h2))
+
+def bad(cap: Cap[FS]) : Int ! <IO, ST> =
+  let h = openFile("a.txt", cap) in
+  let c = new(0) in
+  handle prog() with handler Counter {
+    | return(x) => x
+    | tick(u, k) => closeFile(h); resume k(())
+    | read(u, k) => resume k(get(c))
+  }

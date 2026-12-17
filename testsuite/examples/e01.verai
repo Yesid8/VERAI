@@ -1,0 +1,12 @@
+def safeDiv(n: Int, d: {d: Int | d != 0}) : Int = n / d
+
+def use(x: Int, y: Int) : Int =
+  if y = 0 then 0 else safeDiv(x, y)
+
+def max(x: Int, y: Int) : {r: Int | r >= x && r >= y} =
+  if x >= y then x else y
+
+-- ACCEPTED. In `use`, the else branch carries the hypothesis (y = 0) = false, which proves y != 0.
+--   In `max`, the result type mentions both parameters; no ghost parameter is needed (D4).
+-- REJECTED: def bad(x: Int, y: Int) : Int = safeDiv(x, y)        -> E-505, counter-model y = 0
+-- REJECTED: max with body `x`                                    -> E-505, counter-model x < y

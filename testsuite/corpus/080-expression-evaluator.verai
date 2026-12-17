@@ -1,0 +1,9 @@
+type Exp = Num(Int) | Add(Exp, Exp) | Mul(Exp, Exp) | Neg(Exp)
+
+def eval(e: Exp) : Int =
+  match e with
+  | Num(n) => n
+  | Add(a, b) => eval(a) + eval(b)
+  | Mul(a, b) => eval(a) * eval(b)
+  | Neg(a) => -eval(a)
+  end

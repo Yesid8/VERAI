@@ -1,15 +1,18 @@
 # STATUS.md -- updated whenever an exit criterion changes state (VERAI 5.1 Annex I.4, AURA 3.2 Annex I.7)
 
 ## Current stage
-- VERAI: **stage 0 (Read)** -- not started.
+- VERAI: **stage 0 (Read)** -- in progress: criteria 1 to 3 and RV-06 green; 4 and RV-16 remain (S0-C).
 - AURA: **Stage P (syntax pilot)** may run now; Stage S waits for VERAI stage 0.
 
 ## VERAI stage 0 exit criteria (VERAI 5.1 Annex I.2)
 - [x] Every program of Appendix E parses with verai-syntax (`crates/verai-syntax/tests/appendix_e.rs`)
-- [ ] Parse, print, parse is a fixpoint on a corpus of at least 100 programs that includes them
-- [ ] verai-syntax agrees with docs/spec/verai-5.1/tools/grammar_check.py on that corpus
+- [x] Parse, print, parse is a fixpoint on a corpus of at least 100 programs that includes them
+  (`crates/verai-syntax/tests/printer.rs`; 111 programs in testsuite/corpus, testsuite/examples and
+  prelude/prelude.verai)
+- [x] verai-syntax agrees with docs/spec/verai-5.1/tools/grammar_check.py on that corpus
+  (`crates/verai-syntax/tests/oracle_agreement.rs`)
 - [ ] Each lexical and syntactic code of F.5 (E-101..E-107) has three golden tests
-- [ ] Regression RV-06 green
+- [x] Regression RV-06 green (`crates/verai-syntax/tests/appendix_e.rs` and `printer.rs`)
 - [ ] Regression RV-16 green (`veraic doc-check` for Appendix A and F.5, and the link check)
 - [x] RV-20, RV-21, RV-22 (checks on the repository and the document; green from the first commit)
 
@@ -29,11 +32,11 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
   and the `SyntaxExt` hooks of H.3. Raises E-103, E-104 and E-105. Done when: a test reads every
   block of Appendix E and P.1 from the specification and parses each as a program (criterion 1, and
   the first half of RV-06). Replaces the former #3, #4 and #5.
-- **S0-07 Extraction of examples and the prelude.** (#7) E.1..E.10 into testsuite/examples/, each
+- **S0-07 Extraction of examples and the prelude.** (#7, PR #27) E.1..E.10 into testsuite/examples/, each
   `-- REJECTED:` variant as a separate test with its stated code, and P.1 into
   prelude/prelude.verai. Examples are never edited to make them pass. Stays a separate issue; if
   nobody has taken it when S0-B starts, S0-B includes it.
-- **S0-B Printer, `veraic parse` / `fmt`, corpus and oracle agreement.** (#6) The pretty-printer and
+- **S0-B Printer, `veraic parse` / `fmt`, corpus and oracle agreement.** (#6, PR #27) The pretty-printer and
   the two commands; a corpus of at least 100 programs including Appendix E; the parse, print, parse
   fixpoint on it; a harness that runs verai-syntax and docs/spec/verai-5.1/tools/grammar_check.py
   (which takes files and exits 1 on a failure) on every corpus file and fails on any disagreement.
@@ -61,6 +64,6 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
 
 ## Counts
 - Tests: 0 golden / 0 property / 0 differential / 0 audit regressions / 0 review regressions
-- DECISIONS delta since last update: D-004 to D-009
+- DECISIONS delta since last update: D-004 to D-010
 - Open specification defects: none reported
 - Benchmarks: none yet (tracked, never gated)

@@ -1,0 +1,2 @@
+def twoLayers(inner: Hnd(Counter, Int, Int, <Choice>), outer: Hnd(Choice, Int, Int, <>)) : Int =
+  handle (handle prog() with inner) with outer

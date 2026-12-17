@@ -1,0 +1,4 @@
+def quiet(con: Cap[Console]) : Int ! <IO> =
+  let _ = print("side effect", con) in
+  let _:w = 5 in
+  0

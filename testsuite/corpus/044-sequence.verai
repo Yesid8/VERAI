@@ -1,0 +1,4 @@
+def steps(con: Cap[Console]) : Unit ! <IO> =
+  print("one", con);
+  print("two", con);
+  print("three", con)

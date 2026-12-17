@@ -1,0 +1,6 @@
+def shuffle() : Int ! <ST> =
+  let a = new(1) in
+  let b = new(get(a) + 1) in
+  put(a, get(b));
+  put(new(get(a)), get(b));
+  get(a)

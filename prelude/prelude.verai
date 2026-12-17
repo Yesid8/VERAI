@@ -1,0 +1,10 @@
+type Option a = None | Some(a)
+type List a   = Nil | Cons(a, List a)
+type Either a b = Left(a) | Right(b)
+alias Nat = {n: Int | n >= 0}
+
+affine type FileH                      -- abstract: an open file
+
+permission Console
+permission FS
+permission Clock

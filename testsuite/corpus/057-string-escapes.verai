@@ -1,0 +1,1 @@
+def escapes() : Str = "tab\there\nline \"quoted\" back\\slash \u{41}\u{3bb} and raw λ"

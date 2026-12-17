@@ -9,9 +9,10 @@
 //!   the same for a client front end that registers extra keywords (H.3);
 //! - the parser of A.2 to A.6 and the surface AST ([`ast`]): the entry points of H.3 are the
 //!   `parse_*` methods of [`Parser`], a client front end extends the grammar through
-//!   [`SyntaxExt`], and [`parse_source`] lexes and parses a program.
-//!
-//! The pretty-printer is a stage 0 task still to come.
+//!   [`SyntaxExt`], and [`parse_source`] lexes and parses a program;
+//! - the pretty-printer ([`printer`]), the inverse of the parser up to layout (H.3):
+//!   [`print_program`] prints a tree, [`format_source`] formats a source text and keeps its
+//!   comments, and a client prints its own nodes through [`PrintExt`].
 
 #![deny(missing_docs)]
 
@@ -19,6 +20,7 @@ pub mod ast;
 pub mod diag;
 pub mod lexer;
 pub mod parser;
+pub mod printer;
 pub mod span;
 pub mod token;
 
@@ -28,6 +30,10 @@ pub use lexer::{Lexed, lex, lex_with_keywords};
 pub use parser::{
     MAX_NESTING, PARSE_STACK_SIZE, Parser, Plain, SyntaxExt, parse_fragment, parse_source,
     parse_source_with,
+};
+pub use printer::{
+    PrintExt, Printer, format_source, format_source_with, print_expr, print_program,
+    print_program_with,
 };
 pub use span::{FileId, Span};
 pub use token::{Keyword, ReservedTy, Sym, Token, TokenKind};

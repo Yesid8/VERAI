@@ -1,0 +1,21 @@
+-- A file whose comments sit in every kind of place.
+-- Two lines of header.
+
+def commented( -- after an open parenthesis
+  x: Int, -- after a parameter
+  y: Int) : Int = -- after `=`
+  -- on its own line before a `let`
+  let z = x + -- in the middle of a sum
+    y in
+  match z with -- after `with`
+  -- before an arm
+  | 0 => 1 -- after an arm
+
+  -- after a blank line
+  | _ => z
+  end -- after `end`
+
+-- between declarations
+
+def plain() : Int = 0
+-- at the very end

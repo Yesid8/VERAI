@@ -1,0 +1,14 @@
+-- A REJECTED variant of E.1 (Appendix E), a separate test (H.8). The line of the
+-- specification it implements, then the code it must fail with from the example's stage:
+-- REJECTED: def bad(x: Int, y: Int) : Int = safeDiv(x, y)        -> E-505, counter-model y = 0
+-- EXPECTED: E-505
+
+def safeDiv(n: Int, d: {d: Int | d != 0}) : Int = n / d
+
+def use(x: Int, y: Int) : Int =
+  if y = 0 then 0 else safeDiv(x, y)
+
+def max(x: Int, y: Int) : {r: Int | r >= x && r >= y} =
+  if x >= y then x else y
+
+def bad(x: Int, y: Int) : Int = safeDiv(x, y)

@@ -1,0 +1,43 @@
+total def len(xs: List Int) : Nat =
+  match xs with
+  | Nil => 0
+  | Cons(h, t) => 1 + len(t)
+  end
+
+total def append(xs: List Int, ys: List Int) : List Int =
+  match xs with
+  | Nil => ys
+  | Cons(h, t) => Cons(h, append(t, ys))
+  end
+
+total def lenAppend(xs: List Int, ys: List Int)
+    : {u: Unit | len(append(xs, ys)) = len(xs) + len(ys)} =
+  match xs with
+  | Nil =>
+      unfold append(xs, ys);
+      unfold len(xs);
+      ()
+  | Cons(h, t) =>
+      lenAppend(t, ys);
+      unfold append(xs, ys);
+      unfold len(xs);
+      unfold len(append(xs, ys));
+      ()
+  end
+
+def concatLen(xs: List Int, ys: List Int) : {n: Int | n = len(xs) + len(ys)} =
+  let _:0 = lenAppend(xs, ys) in
+  len(append(xs, ys))
+
+-- ACCEPTED. In the Cons arm the hypotheses are:
+--     xs = Cons(h, t)                                            path condition of the arm
+--     len(append(t, ys)) = len(t) + len(ys)                      the recursive call: the induction hypothesis
+--     append(xs, ys) = Cons(h, append(t, ys))                    first unfold, simplified with the path condition
+--     len(xs) = 1 + len(t)                                       second unfold
+--     len(append(xs, ys)) = 1 + len(append(t, ys))               third unfold
+--   from which the goal follows by linear arithmetic and congruence. No quantifier is involved.
+--   All three definitions pass the totality check by structural descent on xs.
+--   In `concatLen` the lemma call is bound at multiplicity 0 and erased; its conclusion is still a hypothesis.
+-- REJECTED: omitting the recursive call lenAppend(t, ys)         -> E-505
+-- REJECTED: lenAppend(xs, ys) as the recursive call              -> E-507 (no structural descent)
+-- REJECTED: `total` on a definition that calls `print`           -> E-507

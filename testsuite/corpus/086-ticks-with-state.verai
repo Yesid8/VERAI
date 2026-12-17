@@ -1,0 +1,10 @@
+def ticks(n: Nat) : Unit ! <Counter> =
+  if n = 0 then () else (do Counter.tick (); ticks(n - 1))
+
+def countTicks(n: Nat) : Int ! <ST> =
+  let c = new(0) in
+  handle (ticks(n); get(c)) with handler Counter {
+    | return(x) => x
+    | tick(u, k) => put(c, get(c) + 1); resume k(())
+    | read(u, k) => resume k(get(c))
+  }

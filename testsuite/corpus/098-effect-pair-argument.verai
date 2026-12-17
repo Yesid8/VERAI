@@ -1,0 +1,5 @@
+effect Store { save : (Str, Int) -> Unit ; fetch : Str -> Option Int }
+
+def remember(k: Str, v: Int) : Option Int ! <Store> =
+  do Store.save (k, v);
+  do Store.fetch k

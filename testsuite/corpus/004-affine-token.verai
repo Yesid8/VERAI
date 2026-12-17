@@ -1,0 +1,7 @@
+-- An affine datatype: a value of it can be used at most once.
+affine type Ticket = MkTicket(Int)
+
+def redeem(t: Ticket) : Int =
+  match t with
+  | MkTicket(n) => n
+  end

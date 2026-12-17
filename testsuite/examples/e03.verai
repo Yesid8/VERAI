@@ -1,0 +1,19 @@
+def good(cap: Cap[FS]) : Unit ! <IO> =
+  let h = openFile("a.txt", cap) in
+  closeFile(h)
+
+def copyFile(cap: Cap[FS]) : Unit ! <IO> =
+  let h = openFile("in.txt", cap) in
+  let (s, h2) = readFile(h) in
+  let out = openFile("out.txt", cap) in
+  let out2 = writeFile(out, s) in
+  closeFile(h2);
+  closeFile(out2)
+
+-- ACCEPTED. FileH is an affine type, so `h` is bound at multiplicity 1 without being told (D13).
+--   The pattern (s, h2) binds s at w (a string) and h2 at 1 (a handle) (D16).
+-- REJECTED: closeFile(h); closeFile(h)                           -> E-301 (finding RV-03)
+-- REJECTED: let h:w = openFile("a.txt", cap) in ...              -> E-306 (annotation above the ceiling)
+-- REJECTED: let hs = Cons(h, Nil) in ...                         -> E-308 (FileH as a type argument)
+-- REJECTED: let r = new(h) in ...                                -> E-308 (FileH in a reference)
+-- REJECTED: reading `h` again after readFile(h)                  -> E-301

@@ -1,0 +1,3 @@
+def operations() : Int ! <Choice, Counter> =
+  do Counter.tick ();
+  do Choice.pick Cons(1, Nil) + do Counter.read ()

@@ -1,0 +1,5 @@
+def appendLine(fs: Cap[FS], path: Str, line: Str) : Unit ! <IO> =
+  let h = openFile(path, fs) in
+  let (old, h2) = readFile(h) in
+  let h3 = writeFile(h2, old ++ line ++ "\n") in
+  closeFile(h3)

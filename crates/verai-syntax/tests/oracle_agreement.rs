@@ -2,7 +2,9 @@
 //! (docs/spec/verai-5.1/tools/grammar_check.py) give the same verdict on the same texts: every text
 //! that the recogniser checks (the blocks of Appendix E, all of them as one program, P.1 and its
 //! variants), every text obtained from one of those by deleting a single token, and texts aimed at
-//! the places where the two could differ. The verdict is: accepted, a syntax error, or E-107 at a
+//! the places where the two could differ; and the corpus of stage 0 (testsuite/corpus,
+//! testsuite/examples and the prelude: I.2, criterion 3), each file and every deletion of one token
+//! from it. The verdict is: accepted, a syntax error, or E-107 at a
 //! given token (A.6, "Nesting limit"); the two must agree on which, and on the token. Every text is
 //! checked at the limit of A.6 and at small limits, where the texts of the specification are deep
 //! enough for the depth to compete with syntax errors.
@@ -13,7 +15,9 @@
 
 mod common;
 
-use common::{Case, Kind, spec_cases, spec_cases_and_deletions, spec_dir};
+use common::{
+    Case, Kind, corpus_files, deletions, repo_dir, spec_cases, spec_cases_and_deletions, spec_dir,
+};
 use std::io::Write;
 use std::process::{Command, Stdio};
 use verai_syntax::{Code, FileId, MAX_NESTING, lex, parse_fragment, parse_source};
@@ -212,7 +216,7 @@ for line in sys.stdin.buffer.read().decode("utf-8").splitlines():
         out.append("0 " + str(e).replace("\n", " "))
     except Exception as e:
         out.append("X " + repr(e).replace("\n", " "))
-sys.stdout.write("\n".join(out) + "\n")
+sys.stdout.buffer.write(("\n".join(out) + "\n").encode("utf-8"))
 "#;
 
 fn python() -> Option<String> {
@@ -325,6 +329,18 @@ fn the_parser_and_the_recogniser_agree() {
         cases.extend(texts.iter().map(|c| (c.clone(), limit)));
     }
     cases.extend(at_the_limit().into_iter().map(|c| (c, MAX_NESTING)));
+    for f in corpus_files() {
+        let case = Case {
+            name: f.path.clone(),
+            kind: Kind::Program,
+            src: f.src.clone(),
+        };
+        // A variant is a near copy of its example: its deletions repeat the example's.
+        if !f.variant {
+            cases.extend(deletions(&case).into_iter().map(|c| (c, MAX_NESTING)));
+        }
+        cases.push((case, MAX_NESTING));
+    }
     let oracle = recogniser(&py, &cases);
 
     let mut disagreements = Vec::new();
@@ -352,6 +368,14 @@ fn the_parser_and_the_recogniser_agree() {
             case.name
         );
     }
+    for f in corpus_files() {
+        let case = Case {
+            name: f.path.clone(),
+            kind: Kind::Program,
+            src: f.src.clone(),
+        };
+        assert_eq!(parser(&case, MAX_NESTING), Verdict::Accepted, "{}", f.path);
+    }
     assert!(
         disagreements.is_empty(),
         "{} of {} texts get different verdicts:\n\n{}",
@@ -376,4 +400,36 @@ fn the_parser_and_the_recogniser_agree() {
         "the deletions should give many syntax errors"
     );
     assert!(counts[2] > 1000, "the small limits should give many E-107");
+}
+
+#[test]
+fn the_recogniser_accepts_every_corpus_file_given_on_its_command_line() {
+    // The recogniser takes files as arguments and exits 1 if one fails (#16); the corpus is checked
+    // through that interface too.
+    let Some(py) = python() else {
+        assert!(
+            std::env::var_os("VERAI_REQUIRE_ORACLE").is_none(),
+            "no Python 3 interpreter"
+        );
+        eprintln!("SKIPPED: no Python 3 interpreter");
+        return;
+    };
+    let root = repo_dir();
+    let out = Command::new(&py)
+        .arg("-I")
+        .arg(spec_dir().join("tools/grammar_check.py"))
+        .arg(spec_dir())
+        .args(corpus_files().iter().map(|f| root.join(&f.path)))
+        .output()
+        .expect("cannot start the Python interpreter");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the recogniser rejects a corpus file:
+{stdout}"
+    );
+    assert_eq!(
+        stdout.lines().filter(|l| l.starts_with("parses: ")).count(),
+        corpus_files().len()
+    );
 }

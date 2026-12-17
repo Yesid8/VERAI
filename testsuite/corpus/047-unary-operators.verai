@@ -1,0 +1,1 @@
+def flipSign(x: Int, b: Bool) : Int = if !b then -x else - -x

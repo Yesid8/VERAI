@@ -1,0 +1,21 @@
+total def sorted(xs: List Int) : Bool =
+  match xs with
+  | Nil => true
+  | Cons(h, t) =>
+      match t with
+      | Nil => true
+      | Cons(h2, t2) => h <= h2 && sorted(t)
+      end
+  end
+
+def pair2(x: Int, y: {v: Int | x <= v}) : {l: List Int | sorted(l)} =
+  let l = Cons(x, Cons(y, Nil)) in
+  unfold sorted(l);
+  unfold sorted(Cons(y, Nil));
+  l
+
+-- ACCEPTED. The first unfold gives sorted(l) = (if x <= y then sorted(Cons(y, Nil)) else false);
+--   the second gives sorted(Cons(y, Nil)) = true; the type of y gives x <= y.
+-- REJECTED: omitting the second unfold                           -> E-505. To the solver `sorted` is uninterpreted,
+--   and nothing says what it returns on a one-element list.
+-- REJECTED: {l: List Int | sorted(l) && x * y > 0}               -> E-503 (non-linear product in a predicate)

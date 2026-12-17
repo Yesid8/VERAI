@@ -1,0 +1,10 @@
+effect Fail { fail : Str -> Int }
+
+def safeDivide(a: Int, b: Int) : Int ! <Fail> =
+  if b = 0 then do Fail.fail "division by zero" else a / b
+
+def orZero(a: Int, b: Int) : Int =
+  handle safeDivide(a, b) with handler Fail {
+    | return(x) => x
+    | fail(msg, k) => 0
+  }

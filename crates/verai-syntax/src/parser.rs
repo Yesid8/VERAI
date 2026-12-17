@@ -62,7 +62,7 @@ fn too_deep(span: Span, limit: usize) -> Diag {
 
 /// Runs `f` on a thread with a stack of [`PARSE_STACK_SIZE`] bytes, or on this thread if no thread
 /// can be started.
-fn on_parse_stack<T: Send>(f: impl Fn() -> T + Sync) -> T {
+pub(crate) fn on_parse_stack<T: Send>(f: impl Fn() -> T + Sync) -> T {
     std::thread::scope(|scope| {
         let spawned = std::thread::Builder::new()
             .name("verai-parse".into())

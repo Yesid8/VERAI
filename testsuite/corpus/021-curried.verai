@@ -1,0 +1,2 @@
+def add() : (x: Int) -> (y: Int) -> Int =
+  fn(x: Int) => fn(y: Int) => x + y

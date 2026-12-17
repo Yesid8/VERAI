@@ -1,0 +1,6 @@
+def annotated() : Int =
+  let a: Int = 1 in
+  let b:1 = 2 in
+  let c:w Int = 3 in
+  let d:0 = 4 in
+  a + b + c

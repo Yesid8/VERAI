@@ -1,0 +1,4 @@
+def lemmaLen(xs: List Int, ys: List Int) : {u: Unit | len(append(xs, ys)) >= 0} =
+  unfold append(xs, ys);
+  unfold len(append(xs, ys));
+  ()

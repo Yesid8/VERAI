@@ -1,0 +1,7 @@
+effect Ask { ask : Int -> (Int, Int) }
+
+def answering() : Int =
+  handle (let (a, b) = do Ask.ask 1 in a + b) with handler Ask {
+    | return(x) => x
+    | ask(n, k) => resume k((n, n + 1))
+  }

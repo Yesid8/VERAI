@@ -1,0 +1,34 @@
+multishot effect Choice { pick : List Int -> Int }
+
+def leaky(cap: Cap[FS]) : Unit ! <IO, Choice> =
+  let h = openFile("a.txt", cap) in
+  let c = do Choice.pick Cons(1, Cons(2, Nil)) in
+  closeFile(h)
+
+def fine(cap: Cap[FS]) : Unit ! <IO, Choice> =
+  let c = do Choice.pick Cons(1, Cons(2, Nil)) in
+  let h = openFile("a.txt", cap) in
+  closeFile(h)
+
+def resumeAll(xs: List Int, k: Cont[w](Int, List Int, <>)) : List Int =
+  match xs with
+  | Nil => Nil
+  | Cons(h, t) => append(resume k(h), resumeAll(t, k))
+  end
+
+def allSums() : List Int =
+  handle (let a = do Choice.pick Cons(1, Cons(2, Nil)) in
+          let b = do Choice.pick Cons(10, Cons(20, Nil)) in
+          Cons(a + b, Nil))
+  with handler Choice {
+    | return(x) => x
+    | pick(xs, k) => resumeAll(xs, k)
+  }
+
+-- REJECTED: `leaky`                                              -> E-305 at `do Choice.pick`:
+--   `h` has multiplicity 1 and is used after an operation of the multishot effect Choice.
+--   This is finding RV-01, the program that VERAI 5.0 accepted. A handler that resumes twice would close the file twice.
+-- ACCEPTED: `fine`. The file is opened after the choice, so each resumption opens and closes its own.
+-- ACCEPTED: `allSums`, which evaluates to Cons(11, Cons(21, Cons(12, Cons(22, Nil)))).
+--   The continuation of a multishot effect has type Cont[w](...), ceiling w, and may be passed around and resumed repeatedly.
+--   `append` is defined in E.6.

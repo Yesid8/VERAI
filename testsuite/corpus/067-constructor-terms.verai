@@ -1,0 +1,1 @@
+def single(x: Int) : {l: List Int | l = Cons(x, Nil) && l != Nil} = Cons(x, Nil)

@@ -1,0 +1,22 @@
+def twice[a, row r](f: (u: Unit) -> a ! r) : (a, a) ! r =
+  (f(), f())
+
+def twiceM[a, multishot row r](f: (u: Unit) -> a ! r) : (a, a) ! r =
+  (f(), f())
+
+def readTwice() : (Int, Int) ! <Counter> =
+  twice(fn(u: Unit) : Int ! <Counter> => do Counter.read ())
+
+def logged[a, row r](f: (u: Unit) -> a ! r, cap: Cap[FS]) : a ! <IO | r> =
+  let h = openFile("log.txt", cap) in
+  let x = f() in
+  let h2 = writeFile(h, "called") in
+  closeFile(h2);
+  x
+
+-- ACCEPTED. In readTwice the elaborator infers a := Int and r := <Counter>.
+--   `logged` holds a file handle across the call f(): allowed, because r is a one-shot row variable.
+-- REJECTED: twice(fn(u: Unit) : Int ! <Choice> => do Choice.pick Cons(1, Nil))
+--   -> E-407 (a one-shot row variable cannot be instantiated with the multishot label Choice); twiceM accepts it.
+-- REJECTED: `logged` declared with `multishot row r`             -> E-305 at f(): `h` is used after a call that may be multishot.
+-- REJECTED: twice[FileH; <>](...)                                -> E-308 (once-only type argument)

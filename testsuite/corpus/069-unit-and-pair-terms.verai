@@ -1,0 +1,1 @@
+def unitAndPair(u: {u: Unit | u = ()}, p: {p: (Int, Int) | p = (1, 2)}) : Int = 0

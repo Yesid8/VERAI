@@ -1,0 +1,20 @@
+effect Counter { tick : Unit -> Unit ; read : Unit -> Int }
+
+def prog() : Int ! <Counter> =
+  do Counter.tick ();
+  do Counter.tick ();
+  do Counter.read ()
+
+def runCounter() : Int ! <ST> =
+  let c = new(0) in
+  handle prog() with handler Counter {
+    | return(x) => x
+    | tick(u, k) => put(c, get(c) + 1); resume k(())
+    | read(u, k) => resume k(get(c))
+  }
+
+-- ACCEPTED. runCounter() evaluates to 2. The handler has type Hnd(Counter, Int, Int, <ST>).
+--   It captures `c`, a reference, which is unrestricted. Each clause uses its continuation once.
+-- REJECTED: | tick(u, k) => resume k(()); resume k(())           -> E-301 (k has multiplicity 1: Counter is one-shot)
+-- REJECTED: a handler without the `read` clause                  -> E-405
+-- REJECTED: def leak() : Int = prog()                            -> E-403 (Counter is not in the row <>)

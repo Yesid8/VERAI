@@ -1,0 +1,3 @@
+def once(k: Cont[1](Int, Int, <>), v: Int) : Int = resume k(v)
+
+def twiceResumed(k: Cont[w](Int, Int, <Counter>)) : Int ! <Counter> = resume k(1) + resume k(2)

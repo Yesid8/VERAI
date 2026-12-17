@@ -1,0 +1,5 @@
+effect State { load : Unit -> Int ; store : Int -> Unit }
+
+def incr() : Unit ! <State> =
+  let n = do State.load () in
+  do State.store (n + 1)
