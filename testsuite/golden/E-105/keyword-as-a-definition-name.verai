@@ -1,0 +1,5 @@
+-- Golden test of E-105 (Keyword or reserved type name used as an identifier, F.5): `let` where the name of a definition goes.
+-- EXPECTED: E-105
+-- AT: 5:5
+
+def let() : Int = 1

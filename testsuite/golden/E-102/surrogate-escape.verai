@@ -1,0 +1,5 @@
+-- Golden test of E-102 (Unterminated string literal or invalid escape, F.5): `\u{...}` must name a Unicode scalar value, and D800 is a surrogate.
+-- EXPECTED: E-102
+-- AT: 5:18
+
+def s() : Str = "\u{D800}"

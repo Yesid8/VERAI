@@ -1,0 +1,5 @@
+-- Golden test of E-101 (Unexpected character, F.5): a letter outside ASCII in an identifier (D-006: only comments and strings may hold one).
+-- EXPECTED: E-101
+-- AT: 5:8
+
+def café() : Int = 1

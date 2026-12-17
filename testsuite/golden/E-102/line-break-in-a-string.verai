@@ -1,0 +1,6 @@
+-- Golden test of E-102 (Unterminated string literal or invalid escape, F.5): a string literal does not span lines (A.1).
+-- EXPECTED: E-102
+-- AT: 5:17
+
+def s() : Str = "one line
+and another"

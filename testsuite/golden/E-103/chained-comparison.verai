@@ -1,0 +1,5 @@
+-- Golden test of E-103 (Unexpected token, F.5): comparisons do not associate: `cmp ::= add (op add)?` (A.4).
+-- EXPECTED: E-103
+-- AT: 5:46
+
+def f(a: Int, b: Int, c: Int) : Bool = a < b < c

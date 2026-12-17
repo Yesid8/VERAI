@@ -1,0 +1,5 @@
+-- Golden test of E-104 (Unbalanced delimiter, or `match` without `end`, F.5): a `)` with no bracket open.
+-- EXPECTED: E-104
+-- AT: 5:19
+
+def f() : Int = 1 )
