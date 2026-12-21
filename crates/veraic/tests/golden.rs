@@ -76,6 +76,10 @@ fn every_golden_test_of_a_lexical_or_syntactic_code_gives_its_code_at_its_place(
             .expect("a name")
             .to_string_lossy()
             .to_string();
+        // The printed cores of Appendix E, compared by crates/verai-elab/tests/core.rs.
+        if name == "core" {
+            continue;
+        }
         let code = Code::lookup(&name)
             .unwrap_or_else(|| panic!("testsuite/golden/{name} is not a code of F.5"));
         let mut files: Vec<_> = std::fs::read_dir(&dir)

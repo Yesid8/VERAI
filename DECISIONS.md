@@ -502,3 +502,45 @@ Alternatives considered: recording in H.6 that ARIA no longer requires aria-cont
 draft only, and H.6 is a record of what was read); making `if` as the value of a `set` end at the `;`
 (it would read differently from the same `if` after `:=`).
 Spec sections affected (AURA 3.2): A.5, 2.7, C.4, C.6 (R8, R10), Theorem 5.3, H.6, E.3.
+
+## D-017 (2026-12-21) — The prelude's primitives, and what elaboration does before there are types
+Issue #41 (S1-A). The first point was approved in advance by the owners.
+1. **P.1.** The operators of A.4 are part of the language and have no `primitive` declaration. The
+   prelude declares only the primitives with a name: `strLen`, `intToStr`, `absurd` and the seven of
+   P.4. P.1 asked for one declaration for each row of P.3, but an operator is not an identifier, so A.2
+   has no way to write one. The block of P.1 now lists the ten, and prelude/prelude.verai is still that
+   block.
+
+The rest are choices of implementation. None changes the language.
+2. **Two additions to the shapes of H.2.** A core term carries the span of its source, because a run
+   that gets stuck has to say where. And the multiplicity of a `let` is optional: when the source writes
+   none it is the ceiling of a type (A.7, step 4), which stage 2 computes, and until then it is absent
+   rather than guessed. Parameters have theirs, since their types are written.
+3. **Names in the core.** Every binder of a definition has a name of its own, different from the
+   top-level names, so nothing is shadowed: `x`, then `x$2`, `x$3`. The binders that A-normalisation
+   adds are `$1`, `$2`, .... No source identifier contains `$`.
+4. **Errors that need no types are found now:** E-103 (a primitive or an abstract type outside the
+   prelude), E-201 to E-204, E-207, E-405 (the clauses of a handler), E-501 (a variable of a predicate
+   that is not in scope), E-506, E-401 when one match mixes patterns of different types, and the warning
+   W-208. A duplicate parameter is E-203, and an alias that stands for itself is E-202: F.5 has no code
+   of their own for them.
+5. **What cannot be elaborated yet** is reported without a code of F.5, because it is not an error of
+   the program: records, which need types (I.2), and programs whose types or matches are too large once
+   expanded. Aliases can double a type at each step, and splitting can multiply the arms of a match, so
+   a short program could otherwise stand for a term of any size.
+6. **Matches** (A.7, step 5). The leftmost part that the first arm asks about is split first. A match on
+   Bool becomes an `if` and `()` asks for nothing, because rule (MatchLit) wants a wildcard after the
+   literals. An arm may be the body of several arms of the core; it is shared, not copied.
+7. **A primitive used as a value** stands for the function that calls it, because an atom of the core is
+   a variable, a literal or a definition (2.1).
+8. **Bounded quantifiers.** 4.6 limits each to 256 instances. Nested ones are limited to 65,536
+   together, for the reason of point 5.
+9. **num-bigint** is the first dependency of the workspace. Integers have arbitrary precision (A.1,
+   P.3).
+Checked by: crates/verai-elab/tests/core.rs, which compares the printed core of the prelude and of every
+example of Appendix E with testsuite/golden/core/; crates/verai-elab/tests/names.rs.
+Alternatives considered: giving a `let` without a multiplicity `w` until stage 2 (the core would then say
+that a file handle may be used many times); renaming binders only when they clash (the machine and the
+checker would both need capture-avoiding substitution); letting two arms share their body through a
+local function (it could not capture a once-only value, E-307).
+Spec sections affected: P.1.

@@ -1,0 +1,20 @@
+def withFile(path:w Str, cap:w Cap[FS], body:w (h:1 FileH) -> (Int, FileH) ! <IO>) : Int ! <IO> =
+  let h = openFile(path, cap) in
+  let $1 = body(h) in
+  match $1 with {
+    (n, h2) =>
+      let _ = closeFile(h2) in
+      n
+  }
+
+def size(cap:w Cap[FS]) : Int ! <IO> =
+  let $3 =
+    fn(h:1 FileH) =>
+      let $1 = readFile(h) in
+      match $1 with {
+        (s, h2) =>
+          let $2 = strLen(s) in
+          ($2, h2)
+      }
+  in
+  withFile("a.txt", cap, $3)

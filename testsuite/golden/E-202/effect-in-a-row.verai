@@ -1,0 +1,5 @@
+-- Golden test of E-202 (Unbound type, constructor, effect, operation or permission, F.5): an effect that is not declared, in a row.
+-- EXPECTED: E-202
+-- AT: 5:19
+
+def f() : Unit ! <Logging> = ()

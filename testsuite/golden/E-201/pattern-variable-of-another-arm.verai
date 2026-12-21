@@ -1,0 +1,9 @@
+-- Golden test of E-201 (Unbound variable, F.5): a variable of one arm used in the next.
+-- EXPECTED: E-201
+-- AT: 8:12
+
+def f(xs: List Int) : Int =
+  match xs with
+  | Cons(h, t) => h
+  | Nil => h
+  end

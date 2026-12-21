@@ -1,7 +1,7 @@
 # STATUS.md -- updated whenever an exit criterion changes state (VERAI 5.1 Annex I.4, AURA 3.2 Annex I.7)
 
 ## Current stage
-- VERAI: **stage 1 (Run)** -- not started. Stage 0 is closed.
+- VERAI: **stage 1 (Run)** -- in progress. Stage 0 is closed.
 - AURA: **Stage S (standalone)** -- not started; it may start, because VERAI stage 0 is closed. Stage P is
   done.
 
@@ -13,6 +13,9 @@
 - [ ] A hand-built core term that closes a handle twice traps with E-902, and division by zero traps
   with E-904
 - [ ] Audit regression F-09 green
+
+Tasks: S1-A Core and elaboration (#41, PR #44); S1-B Machine, primitives, host and `veraic run` (#42,
+depends on S1-A), which closes the stage.
 
 ## VERAI stage 0 (Read): closed on 2026-12-17
 Every exit criterion is green in CI. Tasks: #1, #2, #3, #6, #7 and #9; pull requests #18, #19, #22, #26,
@@ -37,9 +40,10 @@ R-19). What it changed: D-015 and D-016. Components: [pilot/](pilot/README.md).
 - [ ] UC-1 models and baseline tool versions
 
 ## Counts
-- Tests: 26 golden (E-101..E-105, E-107) / 0 property (PT) / 0 differential (DT) / 0 audit regressions /
+- Tests: 35 golden by code (E-101..E-105, E-107, E-201, E-202) and 11 printed cores / 0 property (PT) / 0 differential (DT) / 0 audit regressions /
   2 review regressions (RV-06, RV-16)
-- DECISIONS delta since last update: D-004 to D-016
+- DECISIONS delta since last update: D-004 to D-017
+- Open specification changes: #43 (threat model and contract preservation)
 - Open specification defects: #33 (AURA: no style variants for selected or checked nodes), #38 (AURA: an
   expanded combobox whose list is not rendered)
 - Benchmarks: none yet (tracked, never gated)

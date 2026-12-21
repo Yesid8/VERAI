@@ -1,0 +1,5 @@
+-- Golden test of E-202 (Unbound type, constructor, effect, operation or permission, F.5): a type that is not declared.
+-- EXPECTED: E-202
+-- AT: 5:10
+
+def f(x: Integer) : Int = 1

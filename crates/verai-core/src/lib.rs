@@ -1,3 +1,73 @@
-//! verai-core: core AST of section 2.1.
+//! verai-core: the core language of VERAI 5.1 (section 2.1, shapes of H.2).
 //!
-//! Stub. See README.md and VERAI 5.1 Annex H.1.
+//! The core is in A-normal form: every argument, operand and scrutinee is an [`Atom`]. The surface
+//! language elaborates into it (A.7, crate verai-elab), the checker checks it (Appendix C) and the
+//! machine runs it (Appendix B). [`print`] gives its printed form, which is what golden tests
+//! compare and what [`Program::digest`] hashes.
+//!
+//! Two things are added to the shapes of H.2 (DECISIONS.md D-017). Every [`Term`] has the span of
+//! the source it comes from, so that a run that gets stuck can say where. And the multiplicity of a
+//! `let` is optional: when the source writes none it is the ceiling of a type (A.7, step 4), which
+//! stage 2 computes; until then it is absent, not guessed.
+
+#![deny(missing_docs)]
+
+mod mult;
+pub mod print;
+mod program;
+mod term;
+mod ty;
+
+pub use mult::{Kappa, Mult, RowKind};
+pub use num_bigint::BigInt;
+pub use program::{CtorDecl, DataDecl, Def, EffectDecl, OpDecl, PrimDecl, Program};
+pub use term::{Arm, Atom, CorePat, Lit, OpClause, PrimOp, Term, TermKind};
+pub use ty::{PTerm, Param, Pred, Row, Type};
+
+use std::fmt;
+use std::sync::Arc;
+
+/// A name of the core: a variable, a definition, a constructor, a label, and so on. Cheap to clone.
+///
+/// Names made by the elaborator contain `$`, which no source identifier can.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Id(Arc<str>);
+
+impl Id {
+    /// The name spelled `s`.
+    pub fn new(s: &str) -> Id {
+        Id(Arc::from(s))
+    }
+
+    /// The binder that binds nothing: `_`.
+    pub fn wildcard() -> Id {
+        Id::new("_")
+    }
+
+    /// True for `_`, which is never referred to.
+    pub fn is_wildcard(&self) -> bool {
+        &*self.0 == "_"
+    }
+
+    /// The spelling.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// True if both are the same allocation, which is a fast sufficient test for equality.
+    pub fn same(&self, other: &Id) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl fmt::Display for Id {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<&str> for Id {
+    fn from(s: &str) -> Id {
+        Id::new(s)
+    }
+}

@@ -1,0 +1,32 @@
+def replicate(n:w {n: Int | n >= 0}, x:w Int) : {l: List Int | len(l) = n} ! <> =
+  let $1 = n = 0 in
+  if $1 then
+    let l:w List Int = Nil in
+    let _ = unfold len(l) in
+    l
+  else
+    let rest =
+      let $2 = n - 1 in
+      replicate($2, x)
+    in
+    let l$2 = Cons(x, rest) in
+    let _ = unfold len(l$2) in
+    l$2
+
+def nth(xs:w List Int, i:w {k: Int | 0 <= k && k < len(xs)}) : Int ! <> =
+  match xs with {
+    Nil =>
+      let _ = unfold len(xs) in
+      absurd(())
+    Cons(h, t) =>
+      let $1 = i = 0 in
+      if $1 then
+        h
+      else
+        let _ = unfold len(xs) in
+        let $2 = i - 1 in
+        nth(t, $2)
+  }
+
+def above(n:0 Int, x:w {v: Int | v > n}) : {r: Int | r > n} ! <> =
+  x

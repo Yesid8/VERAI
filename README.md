@@ -91,8 +91,8 @@ python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
 
 ## What is honest to say today
 
-- What the tests cover is syntax: the parser, the formatter, the error codes and the consistency of
-  the VERAI specification.
+- What the tests cover is syntax, names and the translation to the core language: the parser, the
+  formatter, the elaborator, their error codes, and the consistency of the VERAI specification.
 - No theorem is proved. They are sketches, each with a named test that is not written yet. The only
   statement that AURA marks as proved holds by the construction of a compiler that does not exist yet.
 - Every verdict about types, effects, contracts and accessibility in the specifications was derived by
@@ -108,7 +108,7 @@ python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
 | `docs/spec/*/tools/` | The independent grammar checkers, in Python. |
 | `docs/spec/archive/` | Superseded versions, kept for history. |
 | `docs/reviews/` | Reviews, in Spanish: the one that led to VERAI 5.1, and a comparison with Rattle. |
-| `crates/` | The Rust code. `verai-syntax` and `veraic` work; the other six are stubs until their stage. |
+| `crates/` | The Rust code. Four of the eight crates are stubs until their stage. |
 | `prelude/` | The declarations every VERAI program starts with. |
 | `testsuite/` | The programs the tests run on: examples, error codes and a corpus. |
 | `pilot/` | Ten AURA components written by a model to test the syntax, unedited. |
