@@ -1,0 +1,61 @@
+-- A labelled on/off switch, and a settings panel that uses three of them.
+-- Uses the themes Light and Dark of section E.0.
+
+-- The switch is a native button with role="switch". The browser turns the space key on a
+-- focused button into a click, so onClick covers mouse and keyboard; a separate onKeyDown
+-- would change the value twice. The accessible name is the label text inside the button.
+component Switch {
+  props {
+    label    : NonEmptyStr,
+    checked  : Bool,
+    onChange : (Bool -w-> Unit ! <sig.write>)
+  }
+  style {
+    @control  { surface: panel  ink: fg  text: body  focus: accent  size: barw hit  pad: s2
+                layout: row  gap: s2
+                on hover { surface: panelHover } }
+    @trackOn  { surface: accent  border: accent  size: hit barh  pad: s1  layout: row  gap: s1 }
+    @trackOff { surface: bg  border: edge  size: hit barh  pad: s1  layout: row  gap: s1 }
+    @spacer   { size: s3 s3 }
+    @thumbOn  { surface: onAccent  size: s3 s3 }
+    @thumbOff { surface: edge  size: s3 s3 }
+    @name     { ink: fg  text: body }
+  }
+  render =>
+    <button @control role="switch" aria-checked={checked}
+            onClick={onChange (if checked then false else true)}>
+      if checked {
+        <span @trackOn><span @spacer/><span @thumbOn/></span>
+      } else {
+        <span @trackOff><span @thumbOff/></span>
+      }
+      <span @name>{label}</span>
+    </button>
+}
+
+component SettingsPanel {
+  props { }
+  signal emailOn  : Bool = false
+  signal weeklyOn : Bool = false
+  signal darkOn   : Bool = false
+  style {
+    @card     { surface: panel  border: edge  pad: s3  layout: column  gap: s2 }
+    @title    { ink: fg  text: head }
+    @resetAll { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: hit hit  pad: s2
+                on hover { surface: panelHover } }
+  }
+  render =>
+    <section @card aria-labelledby={@title}>
+      <h2 @title>"Settings"</h2>
+      <Switch label="Email notifications" checked={read emailOn}
+              onChange={fn(v: Bool) => emailOn := v}/>
+      <Switch label="Weekly summary" checked={read weeklyOn}
+              onChange={fn(v: Bool) => weeklyOn := v}/>
+      <Switch label="Dark sidebar" checked={read darkOn}
+              onChange={fn(v: Bool) => darkOn := v}/>
+      <button @resetAll
+              onClick={(emailOn := false); (weeklyOn := false); (darkOn := false)}>
+        "Turn all off"
+      </button>
+    </section>
+}

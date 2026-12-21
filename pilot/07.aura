@@ -1,0 +1,152 @@
+-- Task list: add, mark as done, delete, filter, and a count of the pending tasks.
+-- Uses the themes Light and Dark of E.0.
+
+alias Task = { id : Int, title : NonEmptyStr, finished : Bool }
+
+total def addLast(ts: List Task, added: Task) : List Task =
+  match ts with
+  | Nil => Cons(added, Nil)
+  | Cons(t, rest) => Cons(t, addLast(rest, added))
+  end
+
+total def toggleTask(ts: List Task, id: Int) : List Task =
+  match ts with
+  | Nil => Nil
+  | Cons(t, rest) =>
+      if t.id = id
+      then Cons({ id = t.id, title = t.title, finished = (if t.finished then false else true) }, rest)
+      else Cons(t, toggleTask(rest, id))
+  end
+
+total def removeTask(ts: List Task, id: Int) : List Task =
+  match ts with
+  | Nil => Nil
+  | Cons(t, rest) => if t.id = id then rest else Cons(t, removeTask(rest, id))
+  end
+
+total def onlyPending(ts: List Task) : List Task =
+  match ts with
+  | Nil => Nil
+  | Cons(t, rest) => if t.finished then onlyPending(rest) else Cons(t, onlyPending(rest))
+  end
+
+total def onlyDone(ts: List Task) : List Task =
+  match ts with
+  | Nil => Nil
+  | Cons(t, rest) => if t.finished then Cons(t, onlyDone(rest)) else onlyDone(rest)
+  end
+
+total def countPending(ts: List Task) : Int =
+  match ts with
+  | Nil => 0
+  | Cons(t, rest) => if t.finished then countPending(rest) else 1 + countPending(rest)
+  end
+
+-- choice is "all", "pending" or "done"
+total def visibleTasks(ts: List Task, choice: Str) : List Task =
+  if choice = "pending" then onlyPending(ts)
+  else if choice = "done" then onlyDone(ts)
+  else ts
+
+component FilterButton {
+  props {
+    label  : NonEmptyStr,
+    active : Bool,
+    onPick : (Unit -w-> Unit ! <sig.write>)
+  }
+  style {
+    @choice { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: hit hit
+              pad: s2  layout: column  gap: s1
+              on hover { surface: panelHover } }
+    @mark   { surface: accent  size: s3 s1 }
+  }
+  render =>
+    <button @choice type="button" aria-pressed={active} onClick={onPick}>
+      {label}
+      if active { <span @mark/> }
+    </button>
+}
+
+component TaskRow {
+  props {
+    title    : NonEmptyStr,
+    finished : Bool,
+    onToggle : (Unit -w-> Unit ! <sig.write>),
+    onDelete : (Unit -w-> Unit ! <sig.write>)
+  }
+  style {
+    @line   { layout: row  gap: s2 }
+    @check  { surface: bg  border: edge  focus: accent  size: hit hit }
+    @name   { ink: fg  text: body  pad: s2 }
+    @remove { surface: bg  ink: danger  text: body  border: edge  focus: accent  size: hit hit  pad: s2 }
+  }
+  render =>
+    <div @line>
+      <input @check type="checkbox" checked={finished}
+             onChange={fn(v: Bool) => onToggle ()}/>
+      <label @name for={@check}>{title}</label>
+      <button @remove type="button" onClick={onDelete}>"Delete " {title}</button>
+    </div>
+}
+
+component TaskList {
+  props { }
+  signal tasks  : List Task = Nil
+  signal nextId : Int = 1
+  signal draft  : Str = ""
+  signal shown  : Str = "all"
+  derive pending : Int = countPending(read tasks)
+  derive visible : List Task = visibleTasks(read tasks, read shown)
+  style {
+    @card    { surface: panel  pad: s3  layout: column  gap: s3 }
+    @heading { ink: fg  text: head }
+    @form    { layout: column  gap: s2 }
+    @lbl     { ink: fg  text: body }
+    @field   { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: barw hit  pad: s2 }
+    @add     { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2
+               on disabled { surface: track  ink: fg } }
+    @filters { layout: row  gap: s2 }
+    @list    { layout: column  gap: s2 }
+    @count   { ink: fg  text: body }
+  }
+  render =>
+    <section @card aria-labelledby={@heading}>
+      <h2 @heading>"Tasks"</h2>
+
+      <form @form aria-label="Add a task"
+            onSubmit={
+              let d = read draft in
+              if d = "" then ()
+              else (
+                (tasks := addLast(read tasks, { id = read nextId, title = d, finished = false }));
+                (nextId := read nextId + 1);
+                (draft := "")
+              )
+            }>
+        <label @lbl for={@field}>"New task"</label>
+        <input @field type="text" value={read draft} onInput={fn(v: Str) => draft := v}/>
+        <button @add type="submit" aria-disabled={read draft = ""}>"Add task"</button>
+      </form>
+
+      <div @filters role="group" aria-label="Tasks to show">
+        <FilterButton label="All" active={read shown = "all"}
+                      onPick={fn(u: Unit) => shown := "all"}/>
+        <FilterButton label="Pending" active={read shown = "pending"}
+                      onPick={fn(u: Unit) => shown := "pending"}/>
+        <FilterButton label="Done" active={read shown = "done"}
+                      onPick={fn(u: Unit) => shown := "done"}/>
+      </div>
+
+      <ul @list>
+        for t in read visible key t.id {
+          <li>
+            <TaskRow title={t.title} finished={t.finished}
+                     onToggle={fn(u: Unit) => tasks := toggleTask(read tasks, t.id)}
+                     onDelete={fn(u: Unit) => tasks := removeTask(read tasks, t.id)}/>
+          </li>
+        }
+      </ul>
+
+      <p @count role="status">"Pending tasks: " {read pending}</p>
+    </section>
+}

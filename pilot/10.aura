@@ -1,0 +1,91 @@
+-- A small player for one song. Uses the themes Light and Dark of section E.0.
+
+alias Volume = {x: Int | 0 <= x && x <= 100}
+
+total def louder(v: Volume) : Volume = if v > 90 then 100 else v + 10
+
+total def quieter(v: Volume) : Volume = if v < 10 then 0 else v - 10
+
+fsm Playback {
+  states { Stopped, Playing, Paused }
+  events { Play, Pause, Stop }
+  transitions {
+    Stopped -Play->  Playing
+    Playing -Pause-> Paused
+    Playing -Stop->  Stopped
+    Paused  -Play->  Playing
+    Paused  -Stop->  Stopped
+  }
+}
+
+-- A separate machine, so no playback event can change whether the sound is muted.
+fsm Sound {
+  states { Audible, Muted }
+  events { Mute, Unmute }
+  transitions {
+    Audible -Mute->   Muted
+    Muted   -Unmute-> Audible
+  }
+}
+
+export component SongPlayer {
+  props {
+    title         : Str,
+    initialVolume : Volume
+  }
+  signal volume : Volume = initialVolume
+  machine player : Playback
+  machine sound : Sound
+  style {
+    @card       { surface: panel  border: edge  pad: s3  layout: column  gap: s2 }
+    @songTitle  { ink: fg  text: head }
+    @playState  { ink: fg  text: body }
+    @level      { ink: fg  text: body }
+    @transport  { layout: row  gap: s2 }
+    @playBtn    { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2 }
+    @pauseBtn   { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2 }
+    @stopBtn    { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: hit hit  pad: s2
+                  on hover { surface: panelHover } }
+    @volumeRow  { layout: row  gap: s2 }
+    @quieterBtn { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: hit hit  pad: s2
+                  on hover { surface: panelHover } }
+    @louderBtn  { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: hit hit  pad: s2
+                  on hover { surface: panelHover } }
+    @muteBtn    { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: hit hit  pad: s2
+                  on hover { surface: panelHover } }
+  }
+  degradation {
+    on refinement_failure(initialVolume) => fallback value (if it < 0 then 0 else 100) fail_open
+  }
+  render =>
+    <section @card aria-label="Song player">
+      <p @songTitle>{title}</p>
+      <p @playState role="status">
+        if player is Stopped { "Stopped" }
+        if player is Playing { "Playing" }
+        if player is Paused { "Paused" }
+      </p>
+      <div @transport>
+        if player is Playing {
+          <button @pauseBtn type="button" onClick={send player.Pause}>"Pause"</button>
+        } else {
+          <button @playBtn type="button" onClick={send player.Play}>"Play"</button>
+        }
+        if player is Stopped { } else {
+          <button @stopBtn type="button" onClick={send player.Stop}>"Stop"</button>
+        }
+      </div>
+      <p @level role="status">
+        "Volume: "
+        if sound is Muted { "muted" } else { {read volume} }
+      </p>
+      <div @volumeRow>
+        <button @quieterBtn type="button" onClick={volume := quieter(read volume)}>"Volume down"</button>
+        <button @louderBtn type="button" onClick={volume := louder(read volume)}>"Volume up"</button>
+        <button @muteBtn type="button"
+                onClick={if sound is Muted then send sound.Unmute else send sound.Mute}>
+          if sound is Muted { "Unmute" } else { "Mute" }
+        </button>
+      </div>
+    </section>
+}

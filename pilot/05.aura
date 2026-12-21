@@ -1,0 +1,145 @@
+-- Two-step sign-up form. Uses the themes Light and Dark of section E.0.
+
+alias NewAccount = { name : Str, email : Str }
+
+total def filled(s: Str) : Bool = if s = "" then false else true
+
+total def validEmail(s: Str) : Bool = strContains(s, "@")
+
+def accountRequest(endpoint: Url, name: Str, email: Str) : Request =
+  { method = "POST", url = endpoint, headers = Nil,
+    body = encode[NewAccount]({ name = name, email = email }) }
+
+-- What was typed lives in the machine context, so going back keeps it.
+fsm SignUpFlow {
+  states { Details, Review, Sending, Welcome, Failed }
+  events { EditName(Str), EditEmail(Str), Next, Back, SetTerms(Bool), Create, Resolve, Reject }
+  context { name : Str = "", email : Str = "", terms : Bool = false }
+  transitions {
+    Details -EditName(v)->  Details { set name = v }
+    Details -EditEmail(v)-> Details { set email = v }
+    Details -Next->         Review  when filled(name) && validEmail(email)
+    Review  -SetTerms(v)->  Review  { set terms = v }
+    Review  -Back->         Details
+    Review  -Create->       Sending when terms
+    Sending -Resolve->      Welcome
+    Sending -Reject->       Failed
+    Failed  -Create->       Sending when terms
+  }
+}
+
+component SignUp {
+  props { endpoint : Url }
+
+  -- Error messages appear only after the person has tried to go on.
+  signal triedNext   : Bool = false
+  signal triedCreate : Bool = false
+  machine flow : SignUpFlow
+
+  on flow enter Sending =>
+    let r = do Fetch.request (accountRequest(endpoint, flow.ctx.name, flow.ctx.email)) in
+    if r.status = 200 then send flow.Resolve
+    else if r.status = 201 then send flow.Resolve
+    else send flow.Reject
+
+  style {
+    @panel    { surface: panel  pad: s3  layout: column  gap: s2 }
+    @title    { ink: fg  text: head }
+    @txt      { ink: fg  text: body }
+    @lbl      { ink: fg  text: body }
+    @name     { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: barw hit  pad: s2 }
+    @email    { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: barw hit  pad: s2 }
+    @terms    { surface: bg  ink: fg  border: edge  focus: accent  size: hit hit }
+    @nameErr  { ink: danger  text: body }
+    @emailErr { ink: danger  text: body }
+    @termsErr { ink: danger  text: body }
+    @failure  { ink: danger  text: body }
+    @check    { layout: row  gap: s2 }
+    @actions  { layout: row  gap: s2 }
+    @go       { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2
+                on disabled { surface: track  ink: fg } }
+    @back     { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: hit hit  pad: s2
+                on hover { surface: panelHover } }
+  }
+
+  -- Step 1. The error paragraphs are always present and only their text is conditional,
+  -- so aria-describedby always points to a node that exists.
+  render when flow in Details =>
+    <form @panel aria-label="Create account, step 1 of 2"
+          onSubmit={(triedNext := true); send flow.Next}>
+      <h2 @title>"Your details"</h2>
+
+      <label @lbl for={@name}>"Name"</label>
+      <input @name type="text" value={flow.ctx.name}
+             aria-invalid={if filled(flow.ctx.name) then false else read triedNext}
+             aria-describedby={@nameErr}
+             onInput={fn(v: Str) => send flow.EditName(v)}/>
+      <p @nameErr role="alert">
+        if read triedNext {
+          if filled(flow.ctx.name) { } else { "Enter your name." }
+        }
+      </p>
+
+      -- type="text": the browser's own check of type="email" would block the submit event
+      -- before the message below could be shown.
+      <label @lbl for={@email}>"Email address"</label>
+      <input @email type="text" value={flow.ctx.email}
+             aria-invalid={if validEmail(flow.ctx.email) then false else read triedNext}
+             aria-describedby={@emailErr}
+             onInput={fn(v: Str) => send flow.EditEmail(v)}/>
+      <p @emailErr role="alert">
+        if read triedNext {
+          if validEmail(flow.ctx.email) { } else { "Enter an email address that contains @." }
+        }
+      </p>
+
+      <div @actions>
+        <button @go type="submit">"Next"</button>
+      </div>
+    </form>
+
+  -- Step 2.
+  render when flow in Review =>
+    <form @panel aria-label="Create account, step 2 of 2"
+          onSubmit={(triedCreate := true); send flow.Create}>
+      <h2 @title>"Check your details"</h2>
+      <p @txt>"Name: " {flow.ctx.name}</p>
+      <p @txt>"Email address: " {flow.ctx.email}</p>
+
+      <div @check>
+        <input @terms type="checkbox" checked={flow.ctx.terms}
+               aria-invalid={if flow.ctx.terms then false else read triedCreate}
+               aria-describedby={@termsErr}
+               onChange={fn(v: Bool) => send flow.SetTerms(v)}/>
+        <label @lbl for={@terms}>"I accept the terms"</label>
+      </div>
+      <p @termsErr role="alert">
+        if read triedCreate {
+          if flow.ctx.terms { } else { "Accept the terms to create the account." }
+        }
+      </p>
+
+      <div @actions>
+        <button @back type="button" onClick={send flow.Back}>"Back"</button>
+        <button @go type="submit" aria-disabled={if flow.ctx.terms then false else true}>
+          "Create account"
+        </button>
+      </div>
+    </form>
+
+  render when flow in Sending =>
+    <div @panel>
+      <p @txt role="status">"Creating your account."</p>
+    </div>
+
+  render when flow in Welcome =>
+    <div @panel>
+      <p @txt role="status">"Welcome, " {flow.ctx.name} "."</p>
+    </div>
+
+  render when flow in Failed =>
+    <div @panel>
+      <p @failure role="alert">"We could not create your account."</p>
+      <button @go onClick={send flow.Create}>"Try again"</button>
+    </div>
+}

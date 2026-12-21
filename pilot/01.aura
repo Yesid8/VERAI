@@ -1,0 +1,86 @@
+-- Shop questions: an accordion with at most one answer visible.
+-- Uses the themes Light and Dark of E.0.
+
+-- The state names the open answer, so two answers can never be open together.
+-- The first state is initial: the page loads with the delivery answer open.
+fsm OpenAnswer {
+  states { Delivery, Returns, Payment, AllClosed }
+  events { ToggleDelivery, ToggleReturns, TogglePayment }
+  transitions {
+    Delivery  -ToggleDelivery-> AllClosed
+    Delivery  -ToggleReturns->  Returns
+    Delivery  -TogglePayment->  Payment
+
+    Returns   -ToggleDelivery-> Delivery
+    Returns   -ToggleReturns->  AllClosed
+    Returns   -TogglePayment->  Payment
+
+    Payment   -ToggleDelivery-> Delivery
+    Payment   -ToggleReturns->  Returns
+    Payment   -TogglePayment->  AllClosed
+
+    AllClosed -ToggleDelivery-> Delivery
+    AllClosed -ToggleReturns->  Returns
+    AllClosed -TogglePayment->  Payment
+  }
+}
+
+-- One question: a heading with a button, and the answer below it.
+component Question {
+  props {
+    question : NonEmptyStr,
+    answer   : NonEmptyStr,
+    expanded : Bool,
+    onToggle : (Unit -w-> Unit ! <fsm.send>)
+  }
+  style {
+    @item    { layout: column  gap: s1 }
+    @heading { ink: fg  text: head }
+    @toggle  { surface: panel  ink: fg  text: head  border: edge  focus: accent
+               size: hit hit  pad: s2
+               on hover { surface: panelHover } }
+    @region  { layout: column }
+    @content { pad: s2  layout: column }
+    @copy    { ink: fg  text: body }
+  }
+  render =>
+    <div @item>
+      <h2 @heading>
+        <button @toggle type="button" aria-expanded={expanded} aria-controls={@region}
+                onClick={onToggle}>
+          {question}
+        </button>
+      </h2>
+      -- This node is always present, so aria-controls always has a target.
+      <div @region>
+        if expanded {
+          <section @content aria-labelledby={@toggle}>
+            <p @copy>{answer}</p>
+          </section>
+        }
+      </div>
+    </div>
+}
+
+component ShopQuestions {
+  props { }
+  machine view : OpenAnswer
+  style {
+    @list { surface: panel  pad: s3  layout: column  gap: s2 }
+  }
+  render when view in _ =>
+    <div @list>
+      <Question question="How long does delivery take?"
+                answer="Orders arrive within three to five working days."
+                expanded={view is Delivery}
+                onToggle={fn(u: Unit) => send view.ToggleDelivery}/>
+      <Question question="Can I return an item?"
+                answer="Yes. You can return any unused item within 30 days of delivery."
+                expanded={view is Returns}
+                onToggle={fn(u: Unit) => send view.ToggleReturns}/>
+      <Question question="Which payment methods do you accept?"
+                answer="We accept credit cards, debit cards and bank transfers."
+                expanded={view is Payment}
+                onToggle={fn(u: Unit) => send view.TogglePayment}/>
+    </div>
+}

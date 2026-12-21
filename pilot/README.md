@@ -21,6 +21,13 @@ not parse is a result: never correct it.
 - Each file then went through the recogniser:
   `python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2 pilot/NN.aura`
 
+## Result
+
+9 of 10 parse. 01 fails at `<fsm.send>`, an effect label that A.1 lists and its own production cannot
+generate. See D-014 for the classification, the doubts that recur and the proposals.
+
+Claude Code also loaded this repository's CLAUDE.md into each agent's context; it shows no AURA syntax.
+
 ## Prompt
 
 The same for every agent, with the description in place of DESCRIPTION and the number in place of NN:

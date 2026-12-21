@@ -1,0 +1,126 @@
+-- Product page section with three tabs: description, specifications, reviews.
+-- Uses the themes Light and Dark of E.0.
+
+alias Specification = { id : Int, title : Str, detail : Str }
+
+alias Review = { id : Int, author : Str, stars : Int, comment : Str }
+
+-- One state per tab, so exactly one tab is selected at any time.
+-- Selecting the tab that is already selected has no transition: the event is dropped.
+fsm ProductTabs {
+  states { Description, Specifications, Reviews }
+  events { ShowDescription, ShowSpecifications, ShowReviews }
+  transitions {
+    Description    -ShowSpecifications-> Specifications
+    Description    -ShowReviews->        Reviews
+    Specifications -ShowDescription->    Description
+    Specifications -ShowReviews->        Reviews
+    Reviews        -ShowDescription->    Description
+    Reviews        -ShowSpecifications-> Specifications
+  }
+}
+
+component ProductDetails {
+  props {
+    description    : NonEmptyStr,
+    specifications : List Specification,
+    reviews        : List Review
+  }
+  machine tab : ProductTabs
+  style {
+    @card { surface: panel  pad: s3  layout: column  gap: s2 }
+    @tabs { layout: row  gap: s2 }
+
+    @tabDescription    { surface: panel  ink: fg  text: body  border: edge  focus: accent
+                         size: hit hit  pad: s2  layout: column  gap: s1
+                         on hover { surface: panelHover } }
+    @tabSpecifications { surface: panel  ink: fg  text: body  border: edge  focus: accent
+                         size: hit hit  pad: s2  layout: column  gap: s1
+                         on hover { surface: panelHover } }
+    @tabReviews        { surface: panel  ink: fg  text: body  border: edge  focus: accent
+                         size: hit hit  pad: s2  layout: column  gap: s1
+                         on hover { surface: panelHover } }
+
+    -- the bar under the name of the selected tab
+    @markDescription    { surface: accent  size: hit s1 }
+    @markSpecifications { surface: accent  size: hit s1 }
+    @markReviews        { surface: accent  size: hit s1 }
+
+    -- no layout here: these nodes are hidden with the attribute `hidden`
+    @panelDescription    { surface: bg  ink: fg  text: body  border: edge  pad: s3 }
+    @panelSpecifications { surface: bg  ink: fg  text: body  border: edge  pad: s3 }
+    @panelReviews        { surface: bg  ink: fg  text: body  border: edge  pad: s3 }
+
+    @specificationList { layout: column  gap: s1 }
+    @reviewList        { layout: column  gap: s2 }
+  }
+  render when tab in _ =>
+    <section @card aria-label="Product details">
+      <div @tabs role="tablist" aria-label="Product details">
+        <button @tabDescription type="button" role="tab"
+                aria-selected={tab is Description}
+                aria-controls={@panelDescription}
+                tabindex={if tab is Description then "0" else "-1"}
+                onClick={send tab.ShowDescription}
+                onKeyDown={fn(k: Str) =>
+                  if k = "ArrowRight" then
+                    (send tab.ShowSpecifications; do Dom.focus (@tabSpecifications))
+                  else if k = "ArrowLeft" || k = "End" then
+                    (send tab.ShowReviews; do Dom.focus (@tabReviews))
+                  else ()}>
+          "Description"
+          if tab is Description { <span @markDescription/> }
+        </button>
+        <button @tabSpecifications type="button" role="tab"
+                aria-selected={tab is Specifications}
+                aria-controls={@panelSpecifications}
+                tabindex={if tab is Specifications then "0" else "-1"}
+                onClick={send tab.ShowSpecifications}
+                onKeyDown={fn(k: Str) =>
+                  if k = "ArrowRight" || k = "End" then
+                    (send tab.ShowReviews; do Dom.focus (@tabReviews))
+                  else if k = "ArrowLeft" || k = "Home" then
+                    (send tab.ShowDescription; do Dom.focus (@tabDescription))
+                  else ()}>
+          "Specifications"
+          if tab is Specifications { <span @markSpecifications/> }
+        </button>
+        <button @tabReviews type="button" role="tab"
+                aria-selected={tab is Reviews}
+                aria-controls={@panelReviews}
+                tabindex={if tab is Reviews then "0" else "-1"}
+                onClick={send tab.ShowReviews}
+                onKeyDown={fn(k: Str) =>
+                  if k = "ArrowRight" || k = "Home" then
+                    (send tab.ShowDescription; do Dom.focus (@tabDescription))
+                  else if k = "ArrowLeft" then
+                    (send tab.ShowSpecifications; do Dom.focus (@tabSpecifications))
+                  else ()}>
+          "Reviews"
+          if tab is Reviews { <span @markReviews/> }
+        </button>
+      </div>
+
+      -- The three panels always exist, so every aria-controls has a target.
+      <div @panelDescription role="tabpanel" aria-labelledby={@tabDescription}
+           hidden={tab is Specifications || tab is Reviews}>
+        <p>{description}</p>
+      </div>
+      <div @panelSpecifications role="tabpanel" aria-labelledby={@tabSpecifications}
+           hidden={tab is Description || tab is Reviews}>
+        <ul @specificationList>
+          for s in specifications key s.id {
+            <li>{s.title} ": " {s.detail}</li>
+          }
+        </ul>
+      </div>
+      <div @panelReviews role="tabpanel" aria-labelledby={@tabReviews}
+           hidden={tab is Description || tab is Specifications}>
+        <ul @reviewList>
+          for r in reviews key r.id {
+            <li>{r.author} ", " {r.stars} " out of 5: " {r.comment}</li>
+          }
+        </ul>
+      </div>
+    </section>
+}
