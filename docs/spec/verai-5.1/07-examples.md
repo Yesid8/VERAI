@@ -83,11 +83,6 @@ def copyFile(cap: Cap[FS]) : Unit ! <IO> =
 ```
 multishot effect Choice { pick : List Int -> Int }
 
-def leaky(cap: Cap[FS]) : Unit ! <IO, Choice> =
-  let h = openFile("a.txt", cap) in
-  let c = do Choice.pick Cons(1, Cons(2, Nil)) in
-  closeFile(h)
-
 def fine(cap: Cap[FS]) : Unit ! <IO, Choice> =
   let c = do Choice.pick Cons(1, Cons(2, Nil)) in
   let h = openFile("a.txt", cap) in
@@ -110,7 +105,11 @@ def allSums() : List Int =
 ```
 
 ```
--- REJECTED: `leaky`                                              -> E-305 at `do Choice.pick`:
+-- REJECTED:  def leaky(cap: Cap[FS]) : Unit ! <IO, Choice> =
+--              let h = openFile("a.txt", cap) in
+--              let c = do Choice.pick Cons(1, Cons(2, Nil)) in
+--              closeFile(h)
+--   -> E-305 at `do Choice.pick`:
 --   `h` has multiplicity 1 and is used after an operation of the multishot effect Choice.
 --   This is finding RV-01, the program that VERAI 5.0 accepted. A handler that resumes twice would close the file twice.
 -- ACCEPTED: `fine`. The file is opened after the choice, so each resumption opens and closes its own.

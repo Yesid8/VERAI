@@ -1,9 +1,29 @@
 -- A REJECTED variant of E.4 (Appendix E), a separate test (H.8). The line of the
 -- specification it implements, then the code it must fail with from the example's stage:
--- REJECTED: `leaky`                                              -> E-305 at `do Choice.pick`:
+-- REJECTED:  def leaky(cap: Cap[FS]) : Unit ! <IO, Choice> =
 -- EXPECTED: E-305
 
 multishot effect Choice { pick : List Int -> Int }
+
+def fine(cap: Cap[FS]) : Unit ! <IO, Choice> =
+  let c = do Choice.pick Cons(1, Cons(2, Nil)) in
+  let h = openFile("a.txt", cap) in
+  closeFile(h)
+
+def resumeAll(xs: List Int, k: Cont[w](Int, List Int, <>)) : List Int =
+  match xs with
+  | Nil => Nil
+  | Cons(h, t) => append(resume k(h), resumeAll(t, k))
+  end
+
+def allSums() : List Int =
+  handle (let a = do Choice.pick Cons(1, Cons(2, Nil)) in
+          let b = do Choice.pick Cons(10, Cons(20, Nil)) in
+          Cons(a + b, Nil))
+  with handler Choice {
+    | return(x) => x
+    | pick(xs, k) => resumeAll(xs, k)
+  }
 
 def leaky(cap: Cap[FS]) : Unit ! <IO, Choice> =
   let h = openFile("a.txt", cap) in

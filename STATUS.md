@@ -53,8 +53,8 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
   former #9 and #10 to #14.
 - **Related issues.** #15 (spec: E-106 cannot be raised at stage 0; resolved by D-011, PR #29); #16
   (grammar recognisers: exit status and file arguments, done); #23 (nesting limit: enforced while
-  parsing, one verdict per program, raised to 1024; D-009, PR #26); #28 (spec: E.4 mixes an
-  accepted example with the rejected `leaky`; to settle before the golden tests of stage 2).
+  parsing, one verdict per program, raised to 1024; D-009, PR #26); #28 (spec: E.4 mixed an
+  accepted example with the rejected `leaky`; resolved by D-013, PR #31).
 
 ## AURA Stage P exit criterion (AURA 3.2 Annex I.2)
 - [ ] Pilot report recorded in DECISIONS.md (regression R-19) (#17)
@@ -66,7 +66,8 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
 - [ ] UC-1 models and baseline tool versions
 
 ## Counts
-- Tests: 0 golden / 0 property / 0 differential / 0 audit regressions / 0 review regressions
-- DECISIONS delta since last update: D-004 to D-012
+- Tests: 26 golden (E-101..E-105, E-107) / 0 property (PT) / 0 differential (DT) / 0 audit regressions /
+  2 review regressions (RV-06, RV-16)
+- DECISIONS delta since last update: D-004 to D-013
 - Open specification defects: none reported
 - Benchmarks: none yet (tracked, never gated)
