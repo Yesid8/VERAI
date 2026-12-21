@@ -1,0 +1,127 @@
+-- Pricing: three plans side by side, the middle one recommended.
+-- This program declares its own themes and does not use those of E.0.
+
+theme Light {
+  page: #ffffff        words: #1b1f24       card: #f3f5f8        line: #667085
+  brand: #1d4ed8       brandHover: #1e40af  onBrand: #ffffff
+  star: #1e3a8a        onStar: #ffffff
+  badge: #fde68a       onBadge: #1b1f24
+  starBtn: #ffffff     starBtnHover: #dbe6ff  onStarBtn: #1e3a8a  starFocus: #fde68a
+  titleText: text(28px, bold)     planText: text(20px, bold)   priceText: text(32px, bold)
+  bodyText: text(16px, regular)   badgeText: text(14px, bold)
+  hit: 44px   s1: 4px   s2: 8px   s3: 16px   s4: 24px   s5: 32px
+}
+
+theme Dark {
+  page: #0f1419        words: #f2f4f7       card: #1d2530        line: #98a2b3
+  brand: #8fb4ff       brandHover: #b3ccff  onBrand: #0f1419
+  star: #c7d7fe        onStar: #14213d
+  badge: #14213d       onBadge: #ffffff
+  starBtn: #14213d     starBtnHover: #24365e  onStarBtn: #ffffff  starFocus: #14213d
+  titleText: text(28px, bold)     planText: text(20px, bold)   priceText: text(32px, bold)
+  bodyText: text(16px, regular)   badgeText: text(14px, bold)
+  hit: 44px   s1: 4px   s2: 8px   s3: 16px   s4: 24px   s5: 32px
+}
+
+-- Each variant applies below its bound: phone under 600px, medium under 1024px.
+breakpoints { phone: 600px  medium: 1024px }
+
+component PlanCard {
+  props {
+    title    : NonEmptyStr,
+    price    : NonEmptyStr,
+    features : List Str,
+    onChoose : (Unit -w-> Unit ! <sig.write>)
+  }
+  style {
+    @card     { surface: card  ink: words  text: bodyText  border: line
+                pad: s4  layout: column  gap: s3
+                on medium { pad: s3  gap: s2 }
+                on phone  { pad: s3  gap: s2 } }
+    @heading  { ink: words  text: planText }
+    @amount   { ink: words  text: priceText }
+    @period   { ink: words  text: bodyText }
+    @included { ink: words  text: bodyText  layout: column  gap: s1 }
+    @choose   { surface: brand  ink: onBrand  text: bodyText  focus: words  size: hit hit  pad: s2
+                on hover { surface: brandHover } }
+  }
+  render =>
+    <div @card>
+      <h3 @heading>{title}</h3>
+      <p @amount>{price}</p>
+      <p @period>"per month"</p>
+      <ul @included>
+        for feature in features key feature {
+          <li>{feature}</li>
+        }
+      </ul>
+      <button @choose type="button" onClick={onChoose}>"Choose " {title}</button>
+    </div>
+}
+
+-- The same content as PlanCard, with the recommended mark and its own colours.
+component RecommendedPlanCard {
+  props {
+    title    : NonEmptyStr,
+    price    : NonEmptyStr,
+    features : List Str,
+    onChoose : (Unit -w-> Unit ! <sig.write>)
+  }
+  style {
+    @card     { surface: star  ink: onStar  text: bodyText
+                pad: s4  layout: column  gap: s3
+                on medium { pad: s3  gap: s2 }
+                on phone  { pad: s3  gap: s2 } }
+    @mark     { surface: badge  ink: onBadge  text: badgeText  pad: s1 }
+    @heading  { ink: onStar  text: planText }
+    @amount   { ink: onStar  text: priceText }
+    @period   { ink: onStar  text: bodyText }
+    @included { ink: onStar  text: bodyText  layout: column  gap: s1 }
+    @choose   { surface: starBtn  ink: onStarBtn  text: bodyText  focus: starFocus  size: hit hit  pad: s2
+                on hover { surface: starBtnHover } }
+  }
+  render =>
+    <div @card>
+      <h3 @heading>{title}</h3>
+      <p @mark>"Recommended"</p>
+      <p @amount>{price}</p>
+      <p @period>"per month"</p>
+      <ul @included>
+        for feature in features key feature {
+          <li>{feature}</li>
+        }
+      </ul>
+      <button @choose type="button" onClick={onChoose}>"Choose " {title}</button>
+    </div>
+}
+
+export component Pricing {
+  props { }
+  signal chosen : Str = "none"
+  style {
+    @pricing { surface: page  ink: words  text: bodyText  pad: s5  layout: column  gap: s4
+               on medium { pad: s4  gap: s3 }
+               on phone  { pad: s3  gap: s3 } }
+    @title   { ink: words  text: titleText }
+    @plans   { layout: row  gap: s5
+               on medium { gap: s3 }
+               on phone  { layout: column  gap: s3 } }
+    @choice  { ink: words  text: bodyText }
+  }
+  render =>
+    <section @pricing aria-labelledby={@title}>
+      <h2 @title>"Choose your plan"</h2>
+      <div @plans>
+        <PlanCard title="Basic" price="$9"
+                  features={Cons("1 user", Cons("5 projects", Cons("Email support", Nil)))}
+                  onChoose={fn(u: Unit) => chosen := "Basic"}/>
+        <RecommendedPlanCard title="Team" price="$29"
+                  features={Cons("10 users", Cons("Unlimited projects", Cons("Shared workspaces", Cons("Priority support", Nil))))}
+                  onChoose={fn(u: Unit) => chosen := "Team"}/>
+        <PlanCard title="Company" price="$99"
+                  features={Cons("Unlimited users", Cons("Unlimited projects", Cons("Single sign-on", Cons("Dedicated support", Nil))))}
+                  onChoose={fn(u: Unit) => chosen := "Company"}/>
+      </div>
+      <p @choice role="status">"Chosen plan: " {read chosen}</p>
+    </section>
+}

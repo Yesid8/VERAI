@@ -1,0 +1,71 @@
+-- Product search: a field that filters a list of products by name.
+-- Uses the themes Light and Dark of section E.0.
+
+-- price is in whole euros
+alias Product = { id : Int, name : Str, price : Int }
+
+-- The products whose name contains the text, in their original order.
+total def matching(items: List Product, needle: Str) : List Product =
+  match items with
+  | Nil => Nil
+  | Cons(p, others) =>
+      if strContains(p.name, needle)
+      then Cons(p, matching(others, needle))
+      else matching(others, needle)
+  end
+
+total def countProducts(items: List Product) : Int =
+  match items with
+  | Nil => 0
+  | Cons(p, others) => 1 + countProducts(others)
+  end
+
+export component ProductSearch {
+  props {
+    products : List Product
+  }
+  signal query : Str = ""
+  derive shown : List Product = if read query = "" then products else matching(products, read query)
+  derive found : Int = countProducts(read shown)
+  style {
+    @panel   { surface: panel  pad: s3  layout: column  gap: s2 }
+    @caption { ink: fg  text: body }
+    @bar     { layout: row  gap: s2 }
+    @field   { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: barw hit  pad: s2 }
+    @clear   { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: hit hit  pad: s2
+               on hover { surface: panelHover } }
+    @status  { ink: fg  text: small }
+    @empty   { ink: fg  text: body }
+    @results { layout: column  gap: s1 }
+    @item    { ink: fg  text: body  pad: s1  layout: row  gap: s3 }
+  }
+  render =>
+    <div @panel>
+      <label @caption for={@field}>"Search products"</label>
+      <div @bar>
+        <input @field type="text" value={read query}
+               onInput={fn(v: Str) => query := v}/>
+        if read query = "" {
+          -- no text in the field: no clear button
+        } else {
+          <button @clear onClick={query := ""}>"Clear search"</button>
+        }
+      </div>
+      <p @status role="status">
+        {read found}
+        if read found = 1 { " result" } else { " results" }
+      </p>
+      if read found = 0 {
+        <p @empty>"No products match your search."</p>
+      } else {
+        <ul @results>
+          for p in read shown key p.id {
+            <li @item>
+              <span>{p.name}</span>
+              <span>{p.price} " EUR"</span>
+            </li>
+          }
+        </ul>
+      }
+    </div>
+}

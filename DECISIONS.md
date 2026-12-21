@@ -341,3 +341,83 @@ Alternatives considered: leaving the example as it was, with a rule in H.8 for e
 verdicts (an exception for one example, which every later harness would have to know); dropping
 `leaky` (it is the program of RV-01, and F-01 needs it).
 Spec sections affected: E.4.
+
+## D-014 (2026-12-21) — Report of the AURA syntax pilot (Stage P, regression R-19)
+Issue #17. Ten components were written in AURA by a model that had only the reference text, and each
+first attempt went through the recogniser unchanged. The descriptions, the prompt and the ten files are
+in pilot/. This entry reports and proposes; **nothing in docs/spec/aura-3.2/ has changed**, and the
+proposals wait for the owners. The pilot is not a measurement and proves nothing about yield.
+
+**Procedure.** One new agent per description (model claude-opus-5-6), told to read the README,
+Appendix A and Appendix E and nothing else, and to write its file once without checking it. Their logs
+confirm it: each read those three files and wrote one file, identical to the one in pilot/. The
+descriptions were committed before any agent ran.
+
+**Result: 9 of 10 parse; 1 fails.** The nine were also read with a stricter version of the recogniser,
+which holds style properties, their values and their variants exactly to A.3, and they pass that too.
+
+| Construct | Files that fail | Cause |
+|---|---|---|
+| Effect label in a row (`label`, A.1) | 01: `Unit -w-> Unit ! <fsm.send>` | A defect of the grammar, not of the model |
+
+With that label read as a label, the rest of 01 parses. No class of failure recurs.
+
+**The defect.** A.1 says `label ::= tyid | ident ('.' ident)?` and gives `sig.read`, `fsm.read` and
+`fsm.send` among its examples, but `fsm`, `read` and `send` are reserved words of the same section, and
+a reserved word is not an `ident`. Of the ten labels of 2.1, the production cannot generate five:
+`sig.read`, `fsm.read`, `fsm.send`, `clock` and `telemetry`. The recogniser lets the first one through
+and rejects the other four. Appendix E writes only `<sig.write>`, so no example met it. Any component
+with a callback that sends an event to its parent's machine will.
+
+**Doubts that recur.** Each agent listed where it was unsure. These recur without breaking the parse, so
+the recogniser alone would not have shown them:
+
+| Doubt | Files | What they did |
+|---|---|---|
+| No operator seen for "not" or "not equal" | 02 03 05 07 10 | `if x then false else true`, or `if x { } else { ... }` |
+| How far `:=` reaches before a `;` | 03 05 07 | Parentheses around every write |
+| Colours or marks that depend on a state such as "selected" | 03 07 08 09 | Two copies of a node or of a component |
+| How to build a non-empty list | 02 07 08 | Guessed `Cons`, correctly |
+| How to join strings | 04 07 08 | Avoided it |
+| How to move the focus | 02 04 06 09 | 09 guessed `do Dom.focus (@n)`, correctly; the others left it out |
+| Whether a node reference may point to a node that is not rendered | 01 05 09 | Kept the node always present |
+| `render =>` without `when` in a component with a machine | 01 09 10 | Two wrote `when m in _`, one wrote `render =>` |
+| The change event of a checkbox | 05 07 | Both wrote `onChange`; 2.6 says `onToggle`, so both would be UI-103 |
+
+The second is a real trap. `:=` takes a whole `expr`, and `;` is part of `expr`, so `a := 1; b := 2`
+writes to `a` the value of `1; b := 2`. Those three files avoided it by caution. E.7 does not: its
+variant `(base := 2; 0)` reads as a write of `2; 0` to `base`, not as a write followed by 0. Its verdict,
+UI-403, holds either way.
+
+**Proposals, for the owners to decide.**
+1. *Change the grammar:* `label ::= tyid | name ('.' name)?` in A.1. `name` already means "ident or
+   keyword". The recogniser follows, and an example or variant of Appendix E uses `<fsm.send>`.
+2. *Change the grammar:* the right-hand side of `:=` ends at a `;`, so that `a := 1; b := 2` is two
+   writes. A right-hand side that is a `let`, `if`, `match`, `fn` or `handle` still extends to the right
+   as in VERAI. No example changes its text, and E.7 comes to mean what it says.
+3. *Change the reference text:* a short table at the start of Appendix A with what AURA inherits and a
+   writer needs at once: `true`, `false`, `!`, `!=`, `||`, `++`, `Nil` and `Cons`, and `e1; e2`. It
+   answers the doubts about negation, lists and strings, which come from inherited syntax that
+   Appendix A mentions but does not show.
+4. *Change an example:* E.10 moves the focus into its dialog and back, and E.3 or a new example has a
+   checkbox with `checked` and `onToggle`. No example of Appendix E performs a `Dom` operation today,
+   although one shows a dialog.
+5. *Change the reference text, one sentence each:* A.4 says that `render =>` without `when` covers every
+   state of a machine (B.3 already does); 2.6 says what a reference to a node that is not rendered means.
+6. *Leave it, with the reason:* style variants for "selected", "checked" or "pressed". It is not a
+   syntax problem: D13 closed the set of state variants on purpose, and widening it changes the pairs
+   that the contrast rules enumerate (C.2). Four of ten components worked around it, so it deserves an
+   issue of its own for a later revision.
+
+**Limits.**
+- Parsing is not acceptance: no checker exists, so nothing here says that a component is valid. Read
+  against the specification, at least 05 and 07 (`onChange`), 07 (`aria-pressed`, and a `Str` used as a
+  `NonEmptyStr`) and 09 (`hidden`) would be rejected later.
+- Appendix B, VERAI's grammar and the tables of Appendix C were withheld, as the procedure of I.2 asks.
+  Some doubts come from that and not from the syntax.
+- One model, one attempt per component, ten components. Another model may stumble elsewhere.
+- Claude Code also loaded this repository's CLAUDE.md into each agent's context. It shows no AURA syntax.
+- The UC-1 suite is not in the repository, so that no description repeats one of its prompts could not
+  be checked.
+
+Spec sections affected: none yet. Proposals 1 to 5 would change A.1, A.4, A.6, 2.6 and Appendix E.

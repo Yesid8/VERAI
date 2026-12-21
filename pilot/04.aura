@@ -1,0 +1,70 @@
+-- Delete project: a button, a confirmation dialog, and a request that may fail.
+-- Uses the themes Light and Dark of section E.0.
+
+def deleteRequest(target: Url) : Request =
+  { method = "DELETE", url = target, headers = Nil, body = "" }
+
+-- Deleting has no transition for Confirm or Cancel: while the request is running,
+-- a second press of Delete, the Cancel button and Escape are all dropped.
+fsm DeleteFlow {
+  states { Closed, Confirming, Deleting, Failed, Deleted }
+  events { Ask, Cancel, Confirm, Resolve, Reject }
+  transitions {
+    Closed     -Ask->     Confirming
+    Confirming -Cancel->  Closed
+    Confirming -Confirm-> Deleting
+    Deleting   -Resolve-> Deleted
+    Deleting   -Reject->  Failed
+    Failed     -Confirm-> Deleting
+    Failed     -Cancel->  Closed
+  }
+}
+
+component DeleteProject {
+  props {
+    project  : NonEmptyStr,     -- the name of the project, as the person knows it
+    endpoint : Url              -- the address that deletes this project
+  }
+  machine flow : DeleteFlow
+  on flow enter Deleting =>
+    let r = do Fetch.request (deleteRequest(endpoint)) in
+    if 200 <= r.status && r.status < 300 then send flow.Resolve else send flow.Reject
+  style {
+    @open    { surface: danger  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2 }
+    @sheet   { surface: panel  border: edge  focus: accent  pad: s3
+               layout: column  gap: s3  layer: overlay }
+    @title   { ink: fg  text: head }
+    @ask     { ink: fg  text: body }
+    @busy    { ink: fg  text: body }
+    @err     { ink: danger  text: body }
+    @actions { layout: row  gap: s2 }
+    @cancel  { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: hit hit  pad: s2
+               on disabled { surface: track  ink: fg } }
+    @confirm { surface: danger  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2
+               on disabled { surface: track  ink: fg } }
+    @gone    { ink: fg  text: body }
+  }
+  render when flow in Closed =>
+    <div>
+      <button @open onClick={send flow.Ask}>"Delete project"</button>
+    </div>
+  render when flow in Deleted =>
+    <p @gone role="status">"The project " {project} " was deleted."</p>
+  -- Confirming, Deleting and Failed share one dialog, so it stays open between them.
+  render when flow in _ =>
+    <div @sheet role="dialog" aria-labelledby={@title} aria-describedby={@ask} tabindex="-1"
+         onKeyDown={fn(k: Str) => if k = "Escape" then send flow.Cancel else ()}>
+      <h2 @title>"Delete project"</h2>
+      <p @ask>"Do you want to delete the project " {project} "? This cannot be undone."</p>
+      if flow is Deleting {
+        <p @busy role="status">"Deleting"</p>
+      }
+      if flow is Failed {
+        <p @err role="alert">"The project could not be deleted. Try again."</p>
+      }
+      <div @actions>
+        <button @cancel aria-disabled={flow is Deleting} onClick={send flow.Cancel}>"Cancel"</button>
+        <button @confirm aria-disabled={flow is Deleting} onClick={send flow.Confirm}>"Delete"</button>
+      </div>
+    </div>
+}

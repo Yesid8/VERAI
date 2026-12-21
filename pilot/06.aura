@@ -1,0 +1,48 @@
+-- Session watcher: ten minutes without activity, then a warning; one more minute, then signed out.
+-- Uses the themes Light and Dark of section E.0.
+
+fsm SessionWatch {
+  states { Active, Warning, Ended }
+  events { Activity, StaySignedIn }
+  clock c
+  transitions {
+    Active  -Activity->      Active  { reset c }
+    Active  -after(600000ms)-> Warning { reset c }
+    Warning -StaySignedIn->  Active  { reset c }
+    Warning -after(60000ms)-> Ended   { reset c }
+  }
+  invariants { Active: c <= 600000ms; Warning: c <= 60000ms }
+}
+
+-- `activity` is a feed supplied by the host: each message means that the person did something.
+-- In Warning an activity message has no transition, so only the button restarts the ten minutes.
+component SessionTimeout {
+  props {
+    personName : NonEmptyStr,
+    activity   : Url,
+    signInPage : Url
+  }
+  machine session : SessionWatch
+  mount =>
+    do Fetch.subscribe (activity, fn(msg: Str) => send session.Activity)
+  unmount (tok) => do Fetch.unsubscribe tok
+  style {
+    @who  { ink: fg  text: small }
+    @box  { surface: panel  border: edge  pad: s3  layout: column  gap: s2 }
+    @msg  { ink: fg  text: body }
+    @stay { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2 }
+    @link { ink: accent  text: body  focus: fg  size: hit hit  pad: s2 }
+  }
+  render when session in Active =>
+    <p @who>"Signed in as " {personName}</p>
+  render when session in Warning =>
+    <div @box role="alert">
+      <p @msg>"Your session is about to end"</p>
+      <button @stay onClick={send session.StaySignedIn}>"Stay signed in"</button>
+    </div>
+  render when session in Ended =>
+    <div @box role="alert">
+      <p @msg>"You have been signed out"</p>
+      <a @link href={signInPage}>"Go to the sign-in page"</a>
+    </div>
+}
