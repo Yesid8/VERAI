@@ -39,7 +39,7 @@ Test and regression identifiers are those of H.3.
 
 ### Stage P --- syntax pilot (D30)
 
-It can run today and must be finished before S-M0 is.
+It is done. The report is D-014 in DECISIONS.md, what it changed is in D-015 and D-016, and the components are in `pilot/`.
 
 *Procedure.* Write at least ten component prompts for the pilot; they are not taken from the UC-1 suite and are never added to it. Give a model the README, Appendix A and Appendix E of this specification as reference and ask for each component. Run every output through `tools/grammar_check.py`. Classify the failures by the construct involved. For each class that recurs, do one of three things and record which: change the grammar (a specification change, I.6); change the reference text or an example; or leave it, with the reason.
 
@@ -122,6 +122,6 @@ STATUS.md is updated whenever an exit criterion changes state, as in VERAI 5.1: 
 
 AURA 3.0 was right about the architecture: a UI layer elaborated into a core that survived its own audit, accessibility decided by evaluation, a scheduler promise kept apart from a theorem, a model whose suggestions are re-checked. AURA 3.1 supplied the four objects 3.0 reasoned about without defining, and put every table in the document. AURA 3.2 changes less than either. It moves to a foundation whose own central guarantee has since been repaired, and drops a rule of its own in exchange for one in the core. It lets layout answer to the viewport without letting anything a rule depends on do so. It replaces a list of things to verify with a record of what was verified and what that changed. And it stops pretending to know how long volunteers take.
 
-One thing in this revision was learned in a way worth repeating. The grammar was run against its own examples by a small program, and the program found two defects that reading had not. The pilot of Stage P applies the same idea to the question that matters for the product: put the syntax in front of a model before building anything on it.
+One thing in this revision was learned in a way worth repeating. The grammar was run against its own examples by a small program, and the program found two defects that reading had not. The pilot of Stage P applied the same idea to the question that matters for the product: put the syntax in front of a model before building anything on it. It found more.
 
 The goal is unchanged and is stated in 1.6: interfaces whose accessibility rules, states and tests are decided by a compiler, from one source, with a report that says exactly what was decided and under which assumptions. Stage S gets there for people who write the source. Stage E asks whether a model can.

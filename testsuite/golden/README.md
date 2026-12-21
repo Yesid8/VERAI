@@ -1,4 +1,5 @@
 One directory per diagnostic code of F.5, plus accepted programs with expected output (VERAI 5.1 H.8).
+Today: E-101 to E-105 and E-107. Programs with expected output come with stage 1.
 
 Each program of a directory `E-xxx/` triggers that code and starts with a header:
 

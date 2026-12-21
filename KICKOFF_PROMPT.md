@@ -1,46 +1,49 @@
-# Prompts de arranque para Claude Code (copiar y pegar)
+# Prompt de arranque para Claude Code (copiar y pegar)
 
-## 1. VERAI, etapa 0 (Read)
+Los prompts de la etapa 0 de VERAI y del piloto de sintaxis de AURA ya se cumplieron; están en el
+historial de git. Este es el de la etapa siguiente, sacado del Anexo I.2 de VERAI 5.1.
 
-Lee CLAUDE.md y después, en docs/spec/verai-5.1/: README.md, 09-implementation-contract.md
-(Annex H completo), 04-grammar-and-prelude.md (Apéndices A y P) y 07-examples.md (Apéndice E).
+## VERAI, etapa 1 (Run)
 
-Tu tarea es la etapa 0 (Annex I.2 de 10-stages-and-governance.md):
-1. Crea el cargo workspace con la estructura exacta de H.1. Implementa verai-syntax; los demás
-   crates quedan como stubs vacíos con un README de responsabilidad.
-2. En verai-syntax: lexer, parser recursivo descendente, AST de superficie con spans y
-   pretty-printer, exactamente según el Apéndice A, con los puntos de extensión de H.3.
-3. Escribe prelude/prelude.verai con las declaraciones de P.1 y una declaración `primitive` por
-   cada fila de P.3 y P.4.
-4. Crea testsuite/examples/ con E.1..E.10 extraídos del Apéndice E y sus variantes REJECTED que
-   sean sintácticamente válidas. Completa un corpus de al menos 100 programas.
-5. Tests: punto fijo parse-print-parse sobre el corpus; test diferencial contra
-   docs/spec/verai-5.1/tools/grammar_check.py (deben aceptar y rechazar lo mismo); tres tests
-   golden por cada código E-101..E-106.
-6. CLI: `veraic parse` y `veraic fmt`; `veraic doc-check` para el Apéndice A y F.5 (RV-06, RV-16).
-7. Marca en STATUS.md cada criterio de salida que quede verde y registra cualquier ambigüedad o
-   conflicto de la especificación en DECISIONS.md.
+Lee CLAUDE.md, CONTRIBUTING.md y STATUS.md. Después, en docs/spec/verai-5.1/ y en el orden de H.0:
+README.md, 09-implementation-contract.md (H.1, H.2, H.4, H.5, H.8 y H.9), 04-grammar-and-prelude.md
+(A.7 y el Apéndice P), 05-semantics.md (Apéndice B completo) y 01-core-calculus.md (2.1).
 
-Reglas duras: las de CLAUDE.md. No implementes elaboración, tipos ni intérprete: son las etapas
-1 y 2. Si la especificación y un ejemplo no coinciden, no edites el ejemplo: es un defecto de la
-especificación y se registra. Al terminar, detente y reporta los criterios de salida de la etapa 0.
+Tu tarea es la etapa 1: un intérprete. Nada se comprueba todavía de forma estática.
 
-## 2. AURA, etapa P (piloto de sintaxis) -- puede hacerse en paralelo, sin código
+Se construye (I.2):
+1. verai-core: el AST del núcleo de 2.1 y H.2 (forma A-normal), con sustitución e impresión.
+2. verai-elab sin sus pasos dirigidos por tipos: resolución de nombres, eliminación de azúcar,
+   A-normalización y compilación de patrones. El azúcar de registros y la inferencia de
+   instanciaciones esperan a la etapa 2; las instanciaciones, que se borran, se descartan.
+3. verai-eval: la máquina completa del Apéndice B, siempre con la semántica instrumentada de B.4, las
+   primitivas del Apéndice P y la interfaz de host de H.5.
+4. `veraic run --unchecked` (P.5), con el punto de entrada solo para pruebas que ejecuta un término
+   del núcleo hecho a mano (H.5).
 
-Lee docs/spec/aura-3.2/README.md, 05-grammar-and-elaboration.md (Apéndice A) y 07-examples.md.
+Criterios de salida (I.2), que son pruebas:
+- `runCounter` de E.2 da 2;
+- `allSums` de E.4 da la lista que dice el ejemplo;
+- E.10 imprime su línea;
+- con dos manejadores anidados del mismo efecto, el de dentro atiende la operación (la mitad de F-06
+  que es de evaluación);
+- un término hecho a mano que cierra un archivo dos veces se detiene con E-902, y la división por
+  cero con E-904;
+- F-09: el término que se evalúa es el mismo que se entregó, comprobado por hash.
 
-1. Escribe diez descripciones de componentes de interfaz (por ejemplo: un acordeón, un campo de
-   búsqueda con resultados, un interruptor con etiqueta, un diálogo de confirmación). No uses
-   ningún ejemplo del Apéndice E como descripción.
-2. Para cada una, escribe el componente en AURA usando solo el README, el Apéndice A y el
-   Apéndice E como referencia. Guarda cada uno en pilot/NN.aura.
-3. Pasa cada archivo por el reconocedor:
-   python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2 pilot/NN.aura
-4. Clasifica los fallos por construcción sintáctica. Para cada clase que se repita, propone una de
-   tres cosas: cambiar la gramática, cambiar el texto de referencia o un ejemplo, o dejarla como
-   está con la razón.
-5. Escribe el informe como una entrada de DECISIONS.md (regresión R-19). No cambies la
-   especificación en este paso: las propuestas las deciden los dueños del proyecto.
+Ten en cuenta:
+- prelude/prelude.verai solo tiene las declaraciones de P.1. P.1 pide además una `primitive` por cada
+  fila de P.3 y P.4: faltan, y esta etapa las necesita.
+- Los demás ejemplos pueden ejecutarse sin que nadie haya comprobado sus tipos: un veredicto
+  "ACCEPTED" o "REJECTED" no se comprueba hasta la etapa 2.
 
-El piloto no es una medición y no tiene umbral. Sirve para aprender lo más barato sobre la sintaxis
-antes de construir el parser.
+Cómo trabajar:
+- Antes de programar, propón los issues de la etapa (cada uno una capacidad completa con su prueba,
+  según CONTRIBUTING.md) y espera el visto bueno.
+- Las reglas duras son las de CLAUDE.md. No implementes tipos, efectos ni refinamientos: son las
+  etapas 2 y 3.
+- Si la especificación y un ejemplo no coinciden, no edites el ejemplo: es un defecto de la
+  especificación y se registra.
+- El PR que cierra la etapa marca sus criterios en STATUS.md y actualiza el README.
+
+Al terminar, detente e informa de los criterios de salida, uno por uno.

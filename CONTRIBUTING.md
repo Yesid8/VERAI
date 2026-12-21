@@ -72,10 +72,12 @@ Read what it wrote in DECISIONS.md; that is where it records what the specificat
 
 ## Before you mark a pull request ready
 - `cargo test --workspace` is green.
-- `veraic doc-check` (and `aurac doc-check` once it exists) is green.
+- `cargo run -p veraic -- doc-check` (and `aurac doc-check` once it exists) is green.
 - If you touched the grammar or an example: the recogniser in docs/spec/<spec>/tools/ still accepts
   every example.
 - STATUS.md is updated if an exit criterion changed state.
+- If the pull request closes a stage, README.md is updated too: what works, what does not exist yet, and
+  the commands it shows, each one run and its output copied.
 
 ## Decisions the owners still have to take
 See the list in STATUS.md (licence, merge rights, experiment baselines).
