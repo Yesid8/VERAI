@@ -14,7 +14,7 @@ AURA is a language for user interfaces in which a named set of accessibility rul
 
 ## Status of this text
 
-- **Almost nothing here has been executed.** No implementation exists. One thing was checked by machine: a recogniser written from Appendix A (`tools/grammar_check.py`, which uses `tools/verai_parse.py` for the inherited grammar) parses the eleven example programs and the prelude extension of Appendix B. That check found two grammar defects, now fixed (finding R-24). No verdict of Appendix E was produced by a tool.
+- **Almost nothing here has been executed.** No implementation of AURA exists. Its syntax was checked by machine in two ways. First, a recogniser written from Appendix A (`tools/grammar_check.py`, which uses `tools/verai_parse.py` for the inherited grammar) parses the eleven example programs and the prelude extension of Appendix B. That check found two grammar defects, now fixed (finding R-24). Second, a model wrote ten components from this text in the pilot of Stage P (`pilot/` in the repository), which led to more corrections of the grammar and the reference text (D-014 to D-016 in DECISIONS.md). No verdict of Appendix E was produced by a tool.
 - **The accessibility tables say what they were checked against** (Appendix C, Annex H.6): W3C text for two points, the web-platform-tests for contextual roles, and the role data of the aria-query package, version 5.3.2, for the rest. Three rows are AURA's own rules and are labelled so.
 - **Theorems are [PROVED] by construction, [SKETCH] or [TESTED]**, each with a named executable form. None is mechanised.
 - **Development is staged and has no dates** (Annex I). The order of milestones is normative.
@@ -33,7 +33,7 @@ AURA is a language for user interfaces in which a named set of accessibility rul
 | `07-examples.md` | Shared themes and eleven complete programs with accepted and rejected verdicts | Appendix E (E.0..E.11) | Writing golden tests; learning the language |
 | `08-implementation-contract.md` | Kickoff protocol, what is needed from VERAI, crate map, S-profile, algorithm pointers, tests, regressions A-01..A-10 and R-01..R-24, Definition of Done, CLAUDE.md addendum, verification record | Annex H (H.x) | Before writing any code; when a test fails |
 | `09-plan-and-gates.md` | Stage P pilot, Stages S and E with exit criteria, the S-gate, the UC-1 experiment, what may be claimed, governance; final note | Annex I (I.x) | Planning; deciding what is in scope now |
-| `tools/` | `grammar_check.py`, the recogniser for Appendix A; `verai_parse.py`, the recogniser for VERAI's Appendix A that it builds on | | Checking a new example; the oracle for aura-syntax; the Stage P pilot |
+| `tools/` | `grammar_check.py`, the recogniser for Appendix A; `verai_parse.py`, the recogniser for VERAI's Appendix A that it builds on | | Checking a new example; the oracle for aura-syntax |
 
 ## How to read cross-references
 
@@ -47,7 +47,7 @@ Appendix A and Appendix B > the reference runtime of 2.7 > Appendix C > Appendix
 
 1. The foundation is VERAI 5.1. Tokens are affine types of the core; AURA's own token rule is gone; Appendix B is rewritten in 5.1 syntax (D28).
 2. Layout, padding and gaps may vary with the viewport through declared breakpoints; nothing a rule reads may (D29).
-3. The grammar was parsed against its examples, which exposed two defects: field lists now take commas, and keywords cannot be names. A pilot puts the syntax in front of a model before the grammar freezes (D30).
+3. The grammar was parsed against its examples, which exposed two defects: field lists now take commas, and keywords cannot be names. A pilot put the syntax in front of a model before the grammar freezes (D30).
 4. Synchronous rendering of signal-driven updates is a recorded limitation (D31).
 5. The accessibility tables were checked; the backlog became a record, with four corrections (D32).
 6. The plan has milestones in order and no dates; gates are tests; what the experiment allows the project to claim is fixed in advance (D33).

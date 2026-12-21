@@ -13,3 +13,4 @@ Closes #
 - [ ] If I had to choose something the specification does not say: there is a DECISIONS.md entry
 - [ ] If I changed syntax, a rule, a table or a verdict: the change to `docs/spec/` is in this PR
 - [ ] STATUS.md is updated if an exit criterion changed state
+- [ ] If this PR closes a stage: README.md is updated

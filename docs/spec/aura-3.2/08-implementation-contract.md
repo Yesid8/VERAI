@@ -26,8 +26,8 @@ Same discipline as VERAI 5.1 H.0, with the AURA specifics below.
 
 | AURA work | Needs from VERAI 5.1 | May start when |
 |---|---|---|
-| Stage P (syntax pilot) | the two specifications only | now |
-| Stage S | verai-syntax, the parser | VERAI stage 0 exits |
+| Stage P (syntax pilot) | the two specifications only | done |
+| Stage S | verai-syntax, the parser | now: VERAI stage 0 has exited |
 | Stage E, E-M0 and E-M1 | verai-elab, verai-types, verai-smt, verai-eval | VERAI stage 3 exits and the S-gate is green |
 | Stage E, E-M2 | verai-tclp | VERAI stage 4 exits |
 
@@ -62,7 +62,7 @@ verai/                          (existing workspace)
                                      test interface, soak harness.
   testsuite/aura/
     golden/                          accepted and rejected programs, at least three per diagnostic code
-    examples/                        E.0..E.10 extracted from Appendix E, with their REJECTED variants
+    examples/                        E.0..E.11 extracted from Appendix E, with their REJECTED variants
     audit/                           A-01..A-10
     review/                          R-01..R-24
     contrast/                        golden contrast set (C.1)

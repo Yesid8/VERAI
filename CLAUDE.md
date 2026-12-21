@@ -11,7 +11,7 @@ rows with one-shot and multishot effects, quantifier-free SMT refinements with l
 TCLP v2, a typed-holes JSON-RPC protocol between the checker and a code-generating model.
 AURA: a UI language elaborated into VERAI -- accessibility rules, state machines and once-only
 resources decided at compile time; emits React, CSS, Storybook stories and Playwright tests.
-Rust workspace; one npm package for the AURA runtime.
+Rust workspace; one npm package for the AURA runtime (from AURA Stage S).
 
 ## Normativity when texts conflict (VERAI)
 Appendix C > Appendix B > Appendices A and P > Appendix F > prose of Parts II-V > Appendix E.
@@ -29,6 +29,8 @@ A conflict is a deliverable: DECISIONS.md entry, flag in STATUS.md.
 - No panics in library crates; all errors are Diag with a code from Appendix F.5.
 - Do not start work of a later stage before the current stage's exit criteria are green.
 - A change to syntax, a rule, a table or a verdict is a change to docs/spec first (VERAI Annex I.4).
+- The pull request that closes a stage updates README.md: what works, what does not exist yet, and the
+  commands it shows, each one run and its output copied.
 
 ## Merging your own pull requests (while the owner is the only collaborator)
 - When a PR you opened has CI green, do the following without asking:
@@ -43,15 +45,15 @@ A conflict is a deliverable: DECISIONS.md entry, flag in STATUS.md.
 ## Commands
 cargo build --workspace
 cargo test --workspace
-cargo run -p veraic -- parse FILE | fmt FILE | check FILE | run FILE | vc FILE
-cargo run -p veraic -- run --unchecked FILE
-cargo run -p veraic -- tclp-serve
-cargo run -p veraic -- doc-check
-python3 docs/spec/verai-5.1/tools/grammar_check.py docs/spec/verai-5.1     # grammar oracle (stage 0)
+cargo run -p veraic -- parse FILE | fmt FILE | doc-check
+python3 docs/spec/verai-5.1/tools/grammar_check.py docs/spec/verai-5.1     # grammar oracle
+Still to come: run --unchecked FILE (stage 1), check FILE (stage 2), vc FILE and run FILE (stage 3),
+tclp-serve (stage 4).
 
 ## Crate map (VERAI)
 verai-syntax (A)  verai-core (2.1)  verai-elab (A.7)  verai-types (C, B.5, 4.4)
 verai-smt (4.7)   verai-eval (B, P, H.5)  verai-tclp (Part V, F)  veraic (CLI)
+Only verai-syntax and veraic hold code; the others are stubs until their stage.
 
 ## First things to test when something is weird
 - Mult laws (exhaustive) and Usage add / max / scale.
@@ -61,7 +63,7 @@ verai-smt (4.7)   verai-eval (B, P, H.5)  verai-tclp (Part V, F)  veraic (CLI)
 - A-normal form: every operand, scrutinee and condition is an atom after elaboration.
 
 ## AURA 3.2 (docs/spec/aura-3.2/, start with README.md)
-Stage P (the syntax pilot) may run now. Stage S may start when VERAI stage 0 is green; Stage E when
+Stage P (the syntax pilot) is done. Stage S may start: VERAI stage 0 is closed. Stage E may start when
 VERAI stage 3 and the S-gate are green. Stage S depends on verai-syntax and on no other VERAI crate.
 Normativity: Appendix A/B > reference runtime 2.7 > Appendix C > Appendix D > Parts II-VIII > Appendix E.
 
