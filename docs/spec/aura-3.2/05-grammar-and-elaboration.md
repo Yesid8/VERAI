@@ -145,12 +145,14 @@ eventDef   ::= tyid ('(' ty ')')?
 ctxField   ::= ident ':' ty '=' expr
 transition ::= tyid '-' trigger '->' tyid ('when' expr)? ('{' action (';' action)* '}')?
 trigger    ::= tyid ('(' ident ')')? | 'after' '(' durLit ')'
-action     ::= 'reset' ident | 'set' ident '=' expr
+action     ::= 'reset' ident | 'set' ident '=' rhs               -- rhs: A.6; it ends at a ';'
 invariant  ::= tyid ':' ident '<=' durLit
 
 telemetryDecl ::= 'telemetry' tyid '{' ('event' strLit '{' fieldDecl,* '}')* '}'
 fieldDecl     ::= ident '?'? ':' 'pii'? ty
 ```
+
+The value of a `set` is read like the right-hand side of a signal write (`rhs`, A.6), so it ends at a `;`: `{ set x = 1; set y = 2 }` and `{ set x = 1; reset c }` are two actions each. A value that is a `let`, an `if`, an `fn` or a `handle` extends to the right and takes the `;` with it; what follows is then read as part of the value, and an action is not an expression, so the program does not parse. Parentheses end the value: `{ set x = (if b then 1 else 2); set y = 3 }`. When another action follows such a value without parentheses, the diagnostic (E-103) says so and suggests them.
 
 ## A.6 Expressions and rows
 

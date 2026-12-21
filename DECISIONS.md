@@ -455,6 +455,8 @@ therefore also asks for the converse, the label wherever the control is. It is n
 5.3 already says that R8 holds of every tree that a program can render, and R-02 that rules are
 evaluated on every alternative.
 
+(Corrected by D-016: only the converse remains.)
+
 **The recogniser** (tools/grammar_check.py) follows 1 and 2, and checks two lists of its own: the ten
 labels, and eight expressions with the writes that each must be read as. It accepts Appendix E and the
 ten components of pilot/, unedited, including 01, which failed before. CI now runs it on them.
@@ -472,3 +474,31 @@ right-hand side at a `;`, `if` included (`x := if c then a else b; y` would then
 `if c then a else b; y`, which VERAI fixes).
 Spec sections affected (AURA 3.2): Appendix A (introduction, A.1, A.4, A.6), B.3, 2.6, 2.7, 6.2, C.6,
 E.3, E.4, E.10.
+
+## D-016 (2026-12-21) — AURA: `set` actions, references to nodes that are not rendered, and R8 corrected
+Issue #35, whose four points the owners approved, and a correction of D-015.
+1. **`set`** (A.5). `action ::= 'reset' ident | 'set' ident '=' rhs`: the value ends at a `;`, by the rule
+   of `:=` (A.6), so `{ set x = 1; set y = 2 }` and `{ set x = 1; reset c }` are two actions; neither
+   parsed before. A `let`, `if`, `fn` or `handle` without parentheses still takes the `;`, and if another
+   action follows, the program does not parse; the diagnostic (E-103) suggests the parentheses.
+2. **References** (2.7). `aria-labelledby` and `for` are omitted from a render without their node, as
+   `aria-controls` and `aria-describedby` were.
+3. **R10 and `aria-controls` on a combobox.** R10 reads the attributes as they are written in the source,
+   so an omitted attribute is not a missing one, and Theorem 5.3 now says the same of the trees it speaks
+   of. H.6 records what the sources say today: WAI-ARIA 1.2, the current Recommendation, requires
+   aria-controls on a combobox; the working draft of WAI-ARIA 1.3 of 4 June 2026 does not. AURA keeps the
+   requirement as a rule of its own.
+4. **`Dom.trapFocus`** on a node that is not rendered also emits `aura.missing_node`.
+
+**R8 corrected.** D-015 asked for both directions between a control and its `<label>`. The first, the
+control rendered wherever the label is, was the wrong way round and is removed: a label without its
+control harms no one. R8 keeps the one that matters: the label is rendered wherever the control is. E.3
+has an accepted variant with the checkbox inside an `if` and its label outside. R7 does not change.
+
+**The recogniser** checks ten lists of actions, four of which must be answered with the advice, and
+still accepts Appendix E and the ten components of pilot/, unedited.
+**Left open:** an expanded combobox whose list is not rendered passes R10 and fails axe (#38).
+Alternatives considered: recording in H.6 that ARIA no longer requires aria-controls (true of the 1.3
+draft only, and H.6 is a record of what was read); making `if` as the value of a `set` end at the `;`
+(it would read differently from the same `if` after `:=`).
+Spec sections affected (AURA 3.2): A.5, 2.7, C.4, C.6 (R8, R10), Theorem 5.3, H.6, E.3.
