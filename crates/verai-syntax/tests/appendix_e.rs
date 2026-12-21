@@ -31,7 +31,7 @@ fn program(name: &str, src: &str) -> Program {
 }
 
 /// The declarations of E.1 to E.10, in order.
-const APPENDIX_E_DECLS: [&str; 29] = [
+const APPENDIX_E_DECLS: [&str; 28] = [
     "safeDiv",
     "use",
     "max", // E.1
@@ -41,7 +41,6 @@ const APPENDIX_E_DECLS: [&str; 29] = [
     "good",
     "copyFile", // E.3
     "Choice",
-    "leaky",
     "fine",
     "resumeAll",
     "allSums", // E.4
@@ -135,7 +134,7 @@ fn the_variants_of_the_recogniser_parse() {
     let variants = recogniser_variants();
     assert_eq!(
         variants.len(),
-        22,
+        23,
         "the variant list of tools/grammar_check.py changed"
     );
     for (n, (kind, src)) in variants.iter().enumerate() {

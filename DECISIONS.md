@@ -321,3 +321,23 @@ Alternatives considered:
 - Changing the specification to mark retired identifiers. That is a larger edit, for what one
   sentence already says.
 Spec sections affected: 6.2 (editorial: OP-10).
+
+## D-013 (2026-12-21) — `leaky` is a REJECTED variant of E.4, not part of the example
+Issue #28, approved in advance by the owners. The code block of E.4 held `leaky`, which the comments
+below it reject with E-305, next to `fine` and `allSums`, which they accept. H.8 makes each example
+one test with its stated verdict and each REJECTED variant another, so E.4 as a program had no
+verdict: checked from stage 2, the unedited example would be rejected.
+`leaky` now stands in the comments as a `-- REJECTED:` variant written out in full, as the variants
+of E.5 are, with the same code (E-305 at `do Choice.pick`) and the same explanation. Nothing else in
+E.4 changes, and no verdict changes. The block of E.4 is now an accepted program, and all of
+Appendix E can still be concatenated into one.
+What cites it stays true: F-01, RV-01 and CLAUDE.md say that `leaky` of E.4 is E-305, and E.4 still
+defines `leaky` and says so.
+What follows: testsuite/examples/e04.verai is the new text of E.4; e04-rejected-1.verai is E.4 with
+`leaky` added after it, as for every variant that adds a definition; the recogniser
+(tools/grammar_check.py and its copy in aura-3.2) parses `leaky` from its list of variants, since it
+no longer finds it in the block.
+Alternatives considered: leaving the example as it was, with a rule in H.8 for examples that mix
+verdicts (an exception for one example, which every later harness would have to know); dropping
+`leaky` (it is the program of RV-01, and F-01 needs it).
+Spec sections affected: E.4.

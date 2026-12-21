@@ -506,6 +506,8 @@ if __name__ == "__main__":
         ("decl", "def bad(cap: Cap[FS]) : Int ! <IO, ST> = let h = openFile(\"a.txt\", cap) in let c = new(0) in "
                  "handle prog() with handler Counter { | return(x) => x | tick(u, k) => closeFile(h); resume k(()) "
                  "| read(u, k) => resume k(get(c)) }"),
+        ("decl", "def leaky(cap: Cap[FS]) : Unit ! <IO, Choice> = let h = openFile(\"a.txt\", cap) in "
+                 "let c = do Choice.pick Cons(1, Cons(2, Nil)) in closeFile(h)"),
     ]
     for kind, src in variants:
         try: (parse_program if kind == "decl" else parse_expr)(src)
