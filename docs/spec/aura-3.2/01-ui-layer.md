@@ -103,9 +103,9 @@ The prelude primitives and the runtime-handled effects have no meaning inside th
 
 **References to nodes that are not rendered.** A node is rendered when it is in the VNode tree of the last render.
 
-- An `aria-controls` or `aria-describedby` attribute whose node is not in the tree being rendered is omitted from its element in that render.
+- An `aria-labelledby`, `aria-describedby`, `aria-controls` or `for` attribute whose node is not in the tree being rendered is omitted from its element in that render. The rules read attributes as written (R10, C.6), and R7 and R8 say when a reference counts as a name or a label.
 - `Dom.focus` and `Dom.blur` on a node that is not rendered do nothing, and the runtime emits the telemetry event `aura.missing_node` (6.2).
-- `Dom.trapFocus` on a node that is not rendered returns the token of a trap without effect: it confines nothing, it is not the active trap of its layer, and releasing it does nothing. The token is consumed like any other (2.3).
+- `Dom.trapFocus` on a node that is not rendered returns the token of a trap without effect: it confines nothing, it is not the active trap of its layer, and releasing it does nothing. The token is consumed like any other (2.3), and the runtime emits `aura.missing_node`.
 
 An entry reaction runs after the render of the state it reacts to (steps 5 and 6 of a tick), so it can move the focus to a node which that state shows. An event handler cannot focus a node that its own write or event makes appear, because the handler runs before that render. E.10 shows the first.
 

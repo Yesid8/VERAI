@@ -69,7 +69,7 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
 ## Counts
 - Tests: 26 golden (E-101..E-105, E-107) / 0 property (PT) / 0 differential (DT) / 0 audit regressions /
   2 review regressions (RV-06, RV-16)
-- DECISIONS delta since last update: D-004 to D-015
-- Open specification defects: #33 (AURA: no style variants for selected or checked nodes), #35 (AURA: `set`
-  actions and `;`; references to nodes that are not rendered)
+- DECISIONS delta since last update: D-004 to D-016
+- Open specification defects: #33 (AURA: no style variants for selected or checked nodes), #38 (AURA: an
+  expanded combobox whose list is not rendered)
 - Benchmarks: none yet (tracked, never gated)

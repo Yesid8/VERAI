@@ -272,7 +272,20 @@ class A(V.P):
         if self.opt("reset"): self.eatk("ident")
         else:
             if self.peek()[1] != "set": raise SyntaxError("expected set or reset")
-            self.i += 1; self.eatk("ident"); self.eat("="); self.expr()
+            self.i += 1; self.eatk("ident"); self.eat("=")
+            word = self.peek()[1] if self.extends() else None
+            try: self.rhs()
+            except SyntaxError:
+                if word and self.at_action(): raise SyntaxError(self.advice(word)) from None
+                raise
+            if word and self.at_action(): raise SyntaxError(self.advice(word))
+    def at_action(self):
+        # stopped at `reset`, or just after a `set` that was read as a variable, both after a ';'
+        if self.at("reset"): return self.t[self.i - 1][1] == ";"
+        return self.kind("ident") and self.at("=", 1) and self.t[self.i - 1] == ("ident", "set") and self.t[self.i - 2][1] == ";"
+    def advice(self, word):
+        return (f"E-103 this action is read as part of the `{word}` before it, which extends to the right; "
+                f"put the `{word}` in parentheses: set x = ({word} ...); ...")
     def invariant(self): self.eatk("tyid"); self.eat(":"); self.eatk("ident"); self.eat("<="); self.eatk("dur")
     def telemetry(self):
         self.eat("telemetry"); self.eatk("tyid"); self.eat("{")
@@ -312,10 +325,13 @@ class A(V.P):
         # write ::= ident ':=' rhs. The right-hand side ends at a ';', except that a let, an if, an fn or
         # a handle extends to the right as in VERAI and takes the ';' with it.
         target = self.peek()[1]; self.i += 2; start = self.i
-        if self.kind("ident") and self.at(":=", 1): self.write()
-        elif any(self.at(k) for k in ("let", "if", "fn", "handle", "match")): super().expr()
-        else: self.or_()
+        self.rhs()
         self.writes.append((target, " ".join(v for _, v in self.t[start:self.i])))
+    def rhs(self):
+        if self.kind("ident") and self.at(":=", 1): self.write()
+        elif self.at("match") or self.extends(): super().expr()
+        else: self.or_()
+    def extends(self): return any(self.at(k) for k in ("let", "if", "fn", "handle"))
     def cmp(self):
         if self.kind("ident") and self.at("is", 1): self.i += 2; return self.spat()
         return super().cmp()
@@ -337,6 +353,17 @@ class A(V.P):
 
 def parse_program(src):
     p = A(lex(src)); p.program(); return True
+
+# The actions of a transition (A.5): what parses, and what does not and is answered with the advice to use parentheses.
+ACTIONS = [
+    ("set x = 1; set y = 2", True), ("set x = 1; reset c", True), ("reset c; set x = 1", True),
+    ("set x = match v with | 0 => 1 | _ => 2 end; set y = 3; reset c", True),
+    ("set x = (if v = 0 then 1 else 2); set y = 3", True), ("set x = 1; set y = if v = 0 then 1 else 2", True),
+    ("set x = if v = 0 then 1 else 2; set y = 3", False), ("set x = if v = 0 then 1 else 2; reset c", False),
+    ("set x = let n = v in n; set y = 3", False), ("set x = let n = v in n; reset c", False),
+]
+MACHINE = ("fsm F { states { A } events { E(Int) } context { x : Int = 0, y : Int = 0 } clock c "
+           "transitions { A -E(v)-> A { %s } } }")
 
 # Texts that Appendix E does not hold as programs: the ten effect labels of 2.1 (A.1), and how far a write
 # reaches (A.6), given as the writes that each expression must be read as.
@@ -375,7 +402,12 @@ if __name__ == "__main__":
             p = A(lex(src)); p.expr(); p.eatk("eof")
             if p.writes != want: ok = False; print("write misread:", src, "::", p.writes)
         except SyntaxError as e: ok = False; print("write fails:", src, "::", e)
-    if ok: print(f"{len(LABELS)} effect labels parse, and {len(WRITES)} texts have their writes read as A.6 says")
+    for src, good in ACTIONS:
+        try: parse_program(MACHINE % src); err = None
+        except SyntaxError as e: err = str(e)
+        if (err is None) != good or (err and "in parentheses" not in err): ok = False; print("actions misread:", src, "::", err)
+    if ok: print(f"{len(LABELS)} effect labels parse, {len(WRITES)} texts have their writes read as A.6 says, "
+                 f"and {len(ACTIONS)} lists of actions are read as A.5 says")
     for name in sys.argv[2:]:
         txt = open(name, encoding="utf-8").read()
         try: parse_program(txt); print("parses:", os.path.basename(name))

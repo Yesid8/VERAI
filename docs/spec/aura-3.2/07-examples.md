@@ -206,6 +206,8 @@ component Checkout {
 -- REJECTED: the checkbox without onToggle                        -> UI-103 (a checkbox is controlled by checked and onToggle)
 -- REJECTED: removing the <label> of the email field              -> UI-719
 -- REJECTED: putting that <label> inside `if form is Editing { }`  -> UI-719 (in Failed the field is rendered without it)
+-- ACCEPTED: the opposite, the checkbox inside `if form is Editing { }` with its <label> outside. The label is rendered
+--   wherever the checkbox is (R8); in the other states it is rendered without its `for` (2.7).
 ```
 
 ## E.4 Listbox: ARIA context through a component boundary
