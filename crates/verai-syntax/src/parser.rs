@@ -62,7 +62,10 @@ fn too_deep(span: Span, limit: usize) -> Diag {
 
 /// Runs `f` on a thread with a stack of [`PARSE_STACK_SIZE`] bytes, or on this thread if no thread
 /// can be started.
-pub(crate) fn on_parse_stack<T: Send>(f: impl Fn() -> T + Sync) -> T {
+///
+/// Every pass that recurses on a tree of the accepted depth (A.6) needs such a stack: the parser, the
+/// printer, and the later crates.
+pub fn on_deep_stack<T: Send>(f: impl Fn() -> T + Sync) -> T {
     std::thread::scope(|scope| {
         let spawned = std::thread::Builder::new()
             .name("verai-parse".into())
@@ -151,7 +154,7 @@ where
     S: SyntaxExt + Sync,
     Program<S::Ext>: Send,
 {
-    on_parse_stack(|| {
+    on_deep_stack(|| {
         let lexed = lex_with_keywords(file, src, ext.keywords());
         if !lexed.diags.is_empty() {
             return Err(lexed.diags);
@@ -168,7 +171,7 @@ pub fn parse_fragment<T: Nesting + Send>(
     src: &str,
     f: impl Fn(&mut Parser<'_, Plain>) -> Result<T, Diag> + Sync,
 ) -> Result<T, Vec<Diag>> {
-    on_parse_stack(|| {
+    on_deep_stack(|| {
         let lexed = lex_with_keywords(file, src, &[]);
         if !lexed.diags.is_empty() {
             return Err(lexed.diags);

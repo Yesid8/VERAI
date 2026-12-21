@@ -111,6 +111,7 @@ fn the_prelude_declarations_of_p1_parse() {
             DeclKind::Type(_) => "type",
             DeclKind::Alias(_) => "alias",
             DeclKind::Permission(_) => "permission",
+            DeclKind::Primitive(_) => "primitive",
             _ => "other",
         })
         .collect();
@@ -124,7 +125,17 @@ fn the_prelude_declarations_of_p1_parse() {
             "affine type",
             "permission",
             "permission",
-            "permission"
+            "permission",
+            "primitive",
+            "primitive",
+            "primitive",
+            "primitive",
+            "primitive",
+            "primitive",
+            "primitive",
+            "primitive",
+            "primitive",
+            "primitive"
         ]
     );
 }

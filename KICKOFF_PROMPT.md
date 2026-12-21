@@ -32,8 +32,7 @@ Criterios de salida (I.2), que son pruebas:
 - F-09: el término que se evalúa es el mismo que se entregó, comprobado por hash.
 
 Ten en cuenta:
-- prelude/prelude.verai solo tiene las declaraciones de P.1. P.1 pide además una `primitive` por cada
-  fila de P.3 y P.4: faltan, y esta etapa las necesita.
+- Los puntos 1 y 2 están hechos (S1-A, #41); quedan los demás (S1-B, #42).
 - Los demás ejemplos pueden ejecutarse sin que nadie haya comprobado sus tipos: un veredicto
   "ACCEPTED" o "REJECTED" no se comprueba hasta la etapa 2.
 

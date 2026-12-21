@@ -1,0 +1,5 @@
+-- Golden test of E-202 (Unbound type, constructor, effect, operation or permission, F.5): a constructor that no datatype declares.
+-- EXPECTED: E-202
+-- AT: 5:30
+
+def f(x: Int) : Option Int = Just(x)

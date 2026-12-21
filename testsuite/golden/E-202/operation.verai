@@ -1,0 +1,7 @@
+-- Golden test of E-202 (Unbound type, constructor, effect, operation or permission, F.5): an operation that the effect does not have.
+-- EXPECTED: E-202
+-- AT: 7:33
+
+effect Log { info : Str -> Unit }
+
+def f() : Unit ! <Log> = do Log.warn "no"

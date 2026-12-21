@@ -1,0 +1,34 @@
+total def len(xs:w List Int) : {n: Int | n >= 0} ! <> =
+  match xs with {
+    Nil => 0
+    Cons(h, t) =>
+      let $1 = len(t) in
+      1 + $1
+  }
+
+total def append(xs:w List Int, ys:w List Int) : List Int ! <> =
+  match xs with {
+    Nil => ys
+    Cons(h, t) =>
+      let $1 = append(t, ys) in
+      Cons(h, $1)
+  }
+
+total def lenAppend(xs:w List Int, ys:w List Int) : {u: Unit | len(append(xs, ys)) = len(xs) + len(ys)} ! <> =
+  match xs with {
+    Nil =>
+      let _ = unfold append(xs, ys) in
+      let _ = unfold len(xs) in
+      ()
+    Cons(h, t) =>
+      let _ = lenAppend(t, ys) in
+      let _ = unfold append(xs, ys) in
+      let _ = unfold len(xs) in
+      let _ = unfold len(append(xs, ys)) in
+      ()
+  }
+
+def concatLen(xs:w List Int, ys:w List Int) : {n: Int | n = len(xs) + len(ys)} ! <> =
+  let _:0 = lenAppend(xs, ys) in
+  let $1 = append(xs, ys) in
+  len($1)

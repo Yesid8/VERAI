@@ -1,0 +1,17 @@
+type Option a = None | Some(a)
+type List a = Nil | Cons(a, List a)
+type Either a b = Left(a) | Right(b)
+affine type FileH
+permission Console
+permission FS
+permission Clock
+primitive strLen(s:w Str) : {n: Int | n >= 0} ! <>
+primitive intToStr(n:w Int) : Str ! <>
+primitive absurd[a](u:w {u: Unit | false}) : a ! <>
+primitive print(s:w Str, c:w Cap[Console]) : Unit ! <IO>
+primitive readLine(c:w Cap[Console]) : Str ! <IO>
+primitive now(c:w Cap[Clock]) : Int ! <IO>
+primitive openFile(path:w Str, c:w Cap[FS]) : FileH ! <IO>
+primitive readFile(h:1 FileH) : (Str, FileH) ! <IO>
+primitive writeFile(h:1 FileH, s:w Str) : FileH ! <IO>
+primitive closeFile(h:1 FileH) : Unit ! <IO>

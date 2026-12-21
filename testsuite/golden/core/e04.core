@@ -1,0 +1,55 @@
+def fine(cap:w Cap[FS]) : Unit ! <IO, Choice> =
+  let c =
+    let $3 =
+      let $2 =
+        let $1 = Nil in
+        Cons(2, $1)
+      in
+      Cons(1, $2)
+    in
+    do Choice.pick $3
+  in
+  let h = openFile("a.txt", cap) in
+  closeFile(h)
+
+def resumeAll(xs:w List Int, k:w Cont[w](Int, List Int, <>)) : List Int ! <> =
+  match xs with {
+    Nil => Nil
+    Cons(h, t) =>
+      let $1 = resume k h in
+      let $2 = resumeAll(t, k) in
+      append($1, $2)
+  }
+
+def allSums(_:w Unit) : List Int ! <> =
+  let $1 =
+    handler Choice {
+      return(x) => x
+      pick(xs, k) => resumeAll(xs, k)
+    }
+  in
+  handle
+    let a =
+      let $4 =
+        let $3 =
+          let $2 = Nil in
+          Cons(2, $2)
+        in
+        Cons(1, $3)
+      in
+      do Choice.pick $4
+    in
+    let b =
+      let $7 =
+        let $6 =
+          let $5 = Nil in
+          Cons(20, $5)
+        in
+        Cons(10, $6)
+      in
+      do Choice.pick $7
+    in
+    let $8 = a + b in
+    let $9 = Nil in
+    Cons($8, $9)
+  with $1

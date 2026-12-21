@@ -8,3 +8,15 @@ affine type FileH                      -- abstract: an open file
 permission Console
 permission FS
 permission Clock
+
+primitive strLen(s: Str) : Nat
+primitive intToStr(n: Int) : Str
+primitive absurd[a](u: {u: Unit | false}) : a
+
+primitive print(s: Str, c: Cap[Console]) : Unit ! <IO>
+primitive readLine(c: Cap[Console]) : Str ! <IO>
+primitive now(c: Cap[Clock]) : Int ! <IO>
+primitive openFile(path: Str, c: Cap[FS]) : FileH ! <IO>
+primitive readFile(h: FileH) : (Str, FileH) ! <IO>
+primitive writeFile(h: FileH, s: Str) : FileH ! <IO>
+primitive closeFile(h: FileH) : Unit ! <IO>

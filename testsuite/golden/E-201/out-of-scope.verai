@@ -1,0 +1,7 @@
+-- Golden test of E-201 (Unbound variable, F.5): a variable used outside the `let` that binds it.
+-- EXPECTED: E-201
+-- AT: 7:7
+
+def f(x: Int) : Int =
+  let y = (let z = x in z) in
+  y + z

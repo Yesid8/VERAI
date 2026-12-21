@@ -6,3 +6,8 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+verai-syntax = { path = "../verai-syntax" }
+# Integer literals and values have arbitrary precision (A.1, P.3).
+num-bigint = "0.5"

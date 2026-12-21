@@ -1,0 +1,20 @@
+def twice[a, row r](f:w (u:w Unit) -> a ! r) : (a, a) ! r =
+  let $1 = f(()) in
+  let $2 = f(()) in
+  ($1, $2)
+
+def twiceM[a, multishot row r](f:w (u:w Unit) -> a ! r) : (a, a) ! r =
+  let $1 = f(()) in
+  let $2 = f(()) in
+  ($1, $2)
+
+def readTwice(_:w Unit) : (Int, Int) ! <Counter> =
+  let $1 = fn(u:w Unit) => do Counter.read () in
+  twice($1)
+
+def logged[a, row r](f:w (u:w Unit) -> a ! r, cap:w Cap[FS]) : a ! <IO | r> =
+  let h = openFile("log.txt", cap) in
+  let x = f(()) in
+  let h2 = writeFile(h, "called") in
+  let _ = closeFile(h2) in
+  x

@@ -1,0 +1,5 @@
+-- Golden test of E-201 (Unbound variable, F.5): a call of a definition that does not exist.
+-- EXPECTED: E-201
+-- AT: 5:23
+
+def f(x: Int) : Int = double(x)

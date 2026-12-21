@@ -1,0 +1,7 @@
+def main(con:w Cap[Console]) : Unit ! <IO, ST> =
+  let n = runCounter(()) in
+  let $2 =
+    let $1 = intToStr(n) in
+    "ticks: " ++ $1
+  in
+  print($2, con)

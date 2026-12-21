@@ -24,7 +24,7 @@
 use crate::ast::*;
 use crate::diag::Diag;
 use crate::lexer::lex_with_keywords;
-use crate::parser::{Parser, Plain, SyntaxExt, on_parse_stack};
+use crate::parser::{Parser, Plain, SyntaxExt, on_deep_stack};
 use crate::span::FileId;
 use crate::token::TokenKind;
 
@@ -88,7 +88,7 @@ pub fn format_source_with<S: PrintExt + Sync>(
     src: &str,
     ext: &S,
 ) -> Result<String, Vec<Diag>> {
-    on_parse_stack(|| {
+    on_deep_stack(|| {
         let lexed = lex_with_keywords(file, src, ext.keywords());
         if !lexed.diags.is_empty() {
             return Err(lexed.diags);
@@ -1015,7 +1015,7 @@ fn is_block<X: Ext>(e: &Expr<X>) -> bool {
 
 /// A string literal that denotes `s`: `"` and `\` escaped, a line break or a tab as `\n` or `\t`,
 /// any other control character as `\u{...}`, everything else as itself (A.1, D-006).
-fn quote(s: &str) -> String {
+pub fn quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {

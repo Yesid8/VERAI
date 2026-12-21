@@ -206,9 +206,21 @@ affine type FileH                      -- abstract: an open file
 permission Console
 permission FS
 permission Clock
+
+primitive strLen(s: Str) : Nat
+primitive intToStr(n: Int) : Str
+primitive absurd[a](u: {u: Unit | false}) : a
+
+primitive print(s: Str, c: Cap[Console]) : Unit ! <IO>
+primitive readLine(c: Cap[Console]) : Str ! <IO>
+primitive now(c: Cap[Clock]) : Int ! <IO>
+primitive openFile(path: Str, c: Cap[FS]) : FileH ! <IO>
+primitive readFile(h: FileH) : (Str, FileH) ! <IO>
+primitive writeFile(h: FileH, s: Str) : FileH ! <IO>
+primitive closeFile(h: FileH) : Unit ! <IO>
 ```
 
-The prelude also contains one `primitive` declaration for each row of P.3 and P.4, with the type given there; for instance `primitive closeFile(h: FileH) : Unit ! <IO>`. The operators of A.4 are bound to the primitives of P.3 by the elaborator.
+There is one `primitive` declaration for each primitive of P.3 and P.4 that has a name. The operators of A.4 are part of the language and have no declaration: the elaborator binds them to the rows of P.3.
 
 A host that embeds the interpreter may add declarations to the prelude: abstract types, affine or not, permissions, and primitives with their types (H.5). The AURA runtime does so for its tokens. Added primitives are in the trusted base.
 

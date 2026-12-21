@@ -53,7 +53,7 @@ tclp-serve (stage 4).
 ## Crate map (VERAI)
 verai-syntax (A)  verai-core (2.1)  verai-elab (A.7)  verai-types (C, B.5, 4.4)
 verai-smt (4.7)   verai-eval (B, P, H.5)  verai-tclp (Part V, F)  veraic (CLI)
-Only verai-syntax and veraic hold code; the others are stubs until their stage.
+verai-types, verai-smt, verai-eval and verai-tclp are stubs until their stage.
 
 ## First things to test when something is weird
 - Mult laws (exhaustive) and Usage add / max / scale.
