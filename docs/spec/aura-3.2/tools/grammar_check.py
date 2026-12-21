@@ -44,6 +44,9 @@ def lex(src):
     toks.append(("eof", "")); return toks
 
 class A(V.P):
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.writes = []            # (signal, tokens of the right-hand side) of each write, as they end
     # words usable as plain names in attribute, style-property and field positions
     def name(self):
         if self.peek()[0] in ("ident", "kw"): self.i += 1
@@ -293,14 +296,26 @@ class A(V.P):
         if self.opt("|"): self.eatk("ident")
         self.eat(">")
     def label(self):
+        # label ::= tyid | name ('.' name)?   -- fsm.send, clock: reserved words are plain names here
         if self.kind("tyid"): self.i += 1; return
-        self.eatk("ident")
+        self.name()
         if self.opt("."): self.name()
 
     # ---- expressions (A.6)
     def expr(self):
-        if self.kind("ident") and self.at(":=", 1): self.i += 2; return self.expr()
+        if self.kind("ident") and self.at(":=", 1):         # write (';' expr)?
+            self.write()
+            if self.opt(";"): self.expr()
+            return
         return super().expr()
+    def write(self):
+        # write ::= ident ':=' rhs. The right-hand side ends at a ';', except that a let, an if, an fn or
+        # a handle extends to the right as in VERAI and takes the ';' with it.
+        target = self.peek()[1]; self.i += 2; start = self.i
+        if self.kind("ident") and self.at(":=", 1): self.write()
+        elif any(self.at(k) for k in ("let", "if", "fn", "handle", "match")): super().expr()
+        else: self.or_()
+        self.writes.append((target, " ".join(v for _, v in self.t[start:self.i])))
     def cmp(self):
         if self.kind("ident") and self.at("is", 1): self.i += 2; return self.spat()
         return super().cmp()
@@ -323,6 +338,20 @@ class A(V.P):
 def parse_program(src):
     p = A(lex(src)); p.program(); return True
 
+# Texts that Appendix E does not hold as programs: the ten effect labels of 2.1 (A.1), and how far a write
+# reaches (A.6), given as the writes that each expression must be read as.
+LABELS = ["sig.read", "sig.write", "fsm.read", "fsm.send", "dom", "clock", "fetch", "storage", "navigate", "telemetry"]
+WRITES = [
+    ("a := 1; b := 2", [("a", "1"), ("b", "2")]),
+    ("(a := 1; 0)", [("a", "1")]),
+    ("a := match x with | 0 => 1 | _ => 2 end; b := 2", [("a", "match x with | 0 => 1 | _ => 2 end"), ("b", "2")]),
+    ("a := if c then 1 else 2; b := 3", [("b", "3"), ("a", "if c then 1 else 2 ; b := 3")]),
+    ("a := (if c then 1 else 2); b := 3", [("a", "( if c then 1 else 2 )"), ("b", "3")]),
+    ("a := let y = 1 in y; b := 3", [("b", "3"), ("a", "let y = 1 in y ; b := 3")]),
+    ("if c then a := 1 else b := read a + 1; send m.Go", [("a", "1"), ("b", "read a + 1")]),
+    ("a := m is Done || read b = 2; do Dom.focus (@n)", [("a", "m is Done || read b = 2")]),
+]
+
 if __name__ == "__main__":
     # usage: grammar_check.py SPEC_DIR [FILE...]   exit status: 0 all parse, 1 a failure, 2 bad usage
     if len(sys.argv) < 2:
@@ -338,6 +367,15 @@ if __name__ == "__main__":
     if ok:
         try: parse_program("\n".join(blocks)); print(f"examples: {len(blocks)} blocks parse, and they parse as one program")
         except SyntaxError as e: ok = False; print("concatenated:", e)
+    for l in LABELS:
+        try: parse_program(f"def f(g: Unit -w-> Unit ! <{l}>) : Int = 1")
+        except SyntaxError as e: ok = False; print("label fails:", l, "::", e)
+    for src, want in WRITES:
+        try:
+            p = A(lex(src)); p.expr(); p.eatk("eof")
+            if p.writes != want: ok = False; print("write misread:", src, "::", p.writes)
+        except SyntaxError as e: ok = False; print("write fails:", src, "::", e)
+    if ok: print(f"{len(LABELS)} effect labels parse, and {len(WRITES)} texts have their writes read as A.6 says")
     for name in sys.argv[2:]:
         txt = open(name, encoding="utf-8").read()
         try: parse_program(txt); print("parses:", os.path.basename(name))

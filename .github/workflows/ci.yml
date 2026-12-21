@@ -37,8 +37,9 @@ jobs:
       # Each recogniser exits 0 when everything parses and 1 on a failure (#16).
       - name: VERAI 5.1 grammar recogniser
         run: python3 docs/spec/verai-5.1/tools/grammar_check.py docs/spec/verai-5.1
+      # The components of the syntax pilot are first attempts and are never edited (D-014, D-015).
       - name: AURA 3.2 grammar recogniser
-        run: python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
+        run: python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2 pilot/*.aura
       # A recogniser that cannot fail checks nothing: give each a file that is not a program.
       - name: The recognisers reject a malformed file
         shell: bash

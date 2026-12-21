@@ -57,8 +57,8 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
   accepted example with the rejected `leaky`; resolved by D-013, PR #31).
 
 ## AURA Stage P exit criterion (AURA 3.2 Annex I.2)
-- [x] Pilot report recorded in DECISIONS.md (regression R-19) (#17; D-014, pilot/). Its proposals wait for
-  the owners.
+- [x] Pilot report recorded in DECISIONS.md (regression R-19) (#17; D-014, pilot/). Its proposals 1 to 5
+  are applied (#34, D-015).
 
 ## Decisions reserved to the owners, still open
 - [ ] Licence
@@ -69,6 +69,7 @@ does not tick an exit criterion: the criterion is ticked when its test is green 
 ## Counts
 - Tests: 26 golden (E-101..E-105, E-107) / 0 property (PT) / 0 differential (DT) / 0 audit regressions /
   2 review regressions (RV-06, RV-16)
-- DECISIONS delta since last update: D-004 to D-014
-- Open specification defects: none reported
+- DECISIONS delta since last update: D-004 to D-015
+- Open specification defects: #33 (AURA: no style variants for selected or checked nodes), #35 (AURA: `set`
+  actions and `;`; references to nodes that are not rendered)
 - Benchmarks: none yet (tracked, never gated)

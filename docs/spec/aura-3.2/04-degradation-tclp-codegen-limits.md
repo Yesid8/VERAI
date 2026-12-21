@@ -21,7 +21,7 @@ Static accessibility rules take no clause: they are decided at compile time and 
 
 A telemetry block declares events as record schemas. `emit T."event" { f = e, ... }` is an expression of type Unit with effect telemetry; emitting an undeclared event (UI-801), omitting a required field (UI-802) or mismatching a type (UI-803) is a compile error --- the schema is a datatype and needs no machinery beyond the core. A field declared `pii` requires exactly one binding of type Cap[Consent] in scope at the emit site, which the elaborator passes to the generated emit function (UI-804 if none or several); capabilities flow from main or, for exported components, from the host through `grantConsent()` (2.5). Schema migrations are deferred to 3.3 (D11): v1 schemas are append-only --- adding optional fields is allowed, renames and removals are UI-805. The 2.1 migration design (forward/backward functions) is parked, not rejected.
 
-The runtime's own events are declared in the prelude schema `Aura` and are ordinary telemetry: `aura.degradation`, `aura.double_write` (UI-501), `aura.timer_expiry` (UI-502), `aura.reaction_chain` (UI-503), `aura.duplicate_key`.
+The runtime's own events are declared in the prelude schema `Aura` and are ordinary telemetry: `aura.degradation`, `aura.double_write` (UI-501), `aura.timer_expiry` (UI-502), `aura.reaction_chain` (UI-503), `aura.duplicate_key`, `aura.missing_node` (a Dom operation on a node that is not rendered, 2.7).
 
 # PART VII: TCLP-UI
 
