@@ -6,22 +6,33 @@ AURA 3.2 surface syntax extends the VERAI 5.1 surface grammar (its Appendix A): 
 
 This grammar is the source of truth; aura-syntax mirrors it by extending verai-syntax through its extension points (VERAI 5.1 H.3). Every program of Appendix E was parsed by a recogniser written from this appendix (`tools/grammar_check.py`), and regression R-05 keeps it so.
 
+**Inherited syntax a writer needs at once.** A reminder, not a definition: the grammar is VERAI 5.1's Appendix A, and `List` is declared in its prelude (P.1).
+
+| To write | Syntax |
+|---|---|
+| the two truth values | `true`, `false` |
+| not; not equal | `!e`; `a != b` |
+| and; or | `a && b`; `a \|\| b` |
+| join two strings | `s ++ t` |
+| an empty list; a list with a first element | `Nil`; `Cons(x, rest)`, as an expression and as a pattern: `Cons(1, Cons(2, Nil))` |
+| do one thing, then another | `e1; e2`, whose value is that of `e2` |
+
 ## A.1 Lexical additions
 
 ```
 attrName ::= name ('-' name)*                   -- aria-label, aria-valuenow; tag context only
-name     ::= ident | keyword                    -- in attribute, style-property and a11y-field position a keyword is a plain name
+name     ::= ident | keyword                    -- in attribute, style-property, a11y-field and effect-label position a keyword is a plain name
 colorLit ::= '#' hexdigit hexdigit hexdigit hexdigit hexdigit hexdigit     -- opaque sRGB; 8 digits is UI-701
 lenLit   ::= digit+ 'px'
 durLit   ::= digit+ 'ms'
 tag      ::= ident          -- lower case: an HTML element of the set C.4
            | tyid           -- upper case: a component
-label    ::= tyid | ident ('.' ident)?          -- effect labels in rows: sig.read, sig.write, fsm.read, fsm.send, dom, ...
+label    ::= tyid | name ('.' name)?            -- effect labels in rows: sig.read, sig.write, fsm.read, fsm.send, dom, ...
 ```
 
 Reserved words added to those of VERAI 5.1: component, props, signal, derive, machine, mount, unmount, a11y, requires, provides, slot, style, extern, degradation, fallback, render, when, for, key, fsm, states, events, context, clock, transitions, invariants, after, reset, sync, telemetry, event, pii, theme, breakpoints, read, send, emit, is, it, tagged, export. Property names inside style and a11y blocks (surface, ink, text, ...) and `set`, `on`, `enter`, `from`, `value`, `write`, `fail_open`, `fail_closed`, `refinement_failure` are contextual keywords.
 
-A node label, a prop, a signal, a machine and a field are identifiers and so cannot be keywords of either language: `total`, `row`, `type`, `w` and `key` are not available as names. HTML attribute names are exempt (`type="email"`, `for={@n}`), because they are read as `name`.
+A node label, a prop, a signal, a machine and a field are identifiers and so cannot be keywords of either language: `total`, `row`, `type`, `w` and `key` are not available as names. HTML attribute names (`type="email"`, `for={@n}`) and effect labels (`<fsm.send>`, `<clock>`) are exempt, because they are read as `name`.
 
 ## A.2 Declarations
 
@@ -116,6 +127,8 @@ child   ::= vnode
 
 In child position `{` always opens an interpolation; a record literal cannot be a child.
 
+A render clause without `when` covers every state that the clauses before it leave uncovered. So a component with a machine may have a single clause `render => ...`, which covers every state of the machine, and may test the state inside it with `is`.
+
 ## A.5 Machines and telemetry
 
 ```
@@ -143,8 +156,17 @@ fieldDecl     ::= ident '?'? ':' 'pii'? ty
 
 ```
 expr ::= ...                                                   -- VERAI 5.1
-       | ident ':=' expr                                       -- signal write (lowest precedence, like let)
+       | write (';' expr)?                                     -- a write, then the rest: e1 ; e2 as in VERAI
        | ident 'is' spat                                       -- machine state test : Bool (at comparison level)
+
+write ::= ident ':=' rhs                                       -- signal write
+rhs  ::= or                                                    -- VERAI 5.1: every operator, and no ';'
+       | 'match' expr 'with' ('|' pat '=>' expr)+ 'end'
+       | write
+       | 'let' letlhs '=' expr 'in' expr                       -- these four extend as far to the right
+       | 'if' expr 'then' expr 'else' expr                     -- as possible, as in VERAI 5.1, and so
+       | 'fn' '(' params ')' (':' ty ('!' row)?)? '=>' expr    -- take any ';' that follows
+       | 'handle' expr 'with' expr
 
 primary ::= ...                                                -- VERAI 5.1
        | 'read' ident                                          -- signal read
@@ -155,6 +177,8 @@ primary ::= ...                                                -- VERAI 5.1
 
 row  ::= ...                                                   -- VERAI 5.1, with label in place of tyid
 ```
+
+The right-hand side of a write ends at a `;`: `a := 1; b := 2` is two writes, and so is `a := match x with | 0 => 1 | _ => 2 end; b := 2`, because `end` closes the `match`. A right-hand side that is a `let`, an `if`, an `fn` or a `handle` extends as far to the right as possible, as everywhere in VERAI, and takes the `;` with it: `a := if c then 1 else 2; b := 3` is one write, whose else branch is `2; b := 3` (a type error when `a` holds an Int: E.4). Parentheses end it sooner: `a := (if c then 1 else 2); b := 3` is two writes.
 
 A machine context field is read with ordinary record projection: `m.ctx.f`. Two type-directed forms use VERAI's instantiation syntax: `decode[t](e)` and `encode[t](e)` (B.2).
 
@@ -301,7 +325,7 @@ One entry per production of Appendix A. The target is VERAI 5.1 surface syntax, 
 | telemetry T { event "e" { fs } } | `alias T$e` for the record of fields; `def emit$T$e(r : T$e) : Unit ! <Telemetry>`, or `emit$T$e(cap : Cap[Consent], r : T$e)` when some field is pii; the body builds the TelemetryRecord and performs `do Telemetry.log`. |
 | guard insertion for prop x : T of C | In def C: `match guard_T(q.x) with \| Left(v) =>` continue with x = v `\| Right(raw) =>` emit `aura.degradation`, then for `fallback value e`: continue with x = [e], with `it` bound to raw; for `fallback render V`: return [V]. `end`. The match is exhaustive, which is Theorem 6.1. |
 | read x | `sigRead(x)`; for a module-scope signal `sigRead(x$sig())`. |
-| x := e | `sigWrite(x, [e])` |
+| x := e | `sigWrite(x, [e])` ; a `;` after it is VERAI's sequencing. |
 | send m.E, send m.E(e) | `fsmSend(m, E)` ; `fsmSend(m, E([e]))` |
 | m is P | `match fsmState(m) with \| P => true \| _ => false end` |
 | m.ctx.f | `fsmCtx(m).f` |

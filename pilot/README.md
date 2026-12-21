@@ -26,6 +26,8 @@ not parse is a result: never correct it.
 9 of 10 parse. 01 fails at `<fsm.send>`, an effect label that A.1 lists and its own production cannot
 generate. See D-014 for the classification, the doubts that recur and the proposals.
 
+That was the grammar of the day. With the changes of D-015, the ten files parse as they were written.
+
 Claude Code also loaded this repository's CLAUDE.md into each agent's context; it shows no AURA syntax.
 
 ## Prompt

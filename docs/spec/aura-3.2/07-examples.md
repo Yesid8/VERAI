@@ -121,7 +121,7 @@ component Toast {
 ## E.3 Checkout: guards, double-submit by FSM, telemetry with PII gating
 
 ```
-alias Order = { email : Str, amount : Money }
+alias Order = { email : Str, gift : Bool, amount : Money }
 
 telemetry CheckoutFlow {
   event "checkout_submitted" { cartSize : Int, amount : Money }
@@ -130,20 +130,22 @@ telemetry CheckoutFlow {
 
 total def validEmail(s: Str) : Bool = strContains(s, "@")
 
-def orderRequest(email: Str, amount: Money) : Request =
+def orderRequest(email: Str, gift: Bool, amount: Money) : Request =
   { method = "POST", url = "https://shop.example/api/orders", headers = Nil,
-    body = encode[Order]({ email = email, amount = amount }) }
+    body = encode[Order]({ email = email, gift = gift, amount = amount }) }
 
 fsm CheckoutForm {
   states { Editing, Submitting, Done, Failed }
-  events { EditEmail(Str), Submit, Resolve, Reject }
-  context { email : Str = "", attempts : Int = 0 }
+  events { EditEmail(Str), SetGift(Bool), Submit, Resolve, Reject }
+  context { email : Str = "", gift : Bool = false, attempts : Int = 0 }
   transitions {
     Editing    -EditEmail(v)-> Editing    { set email = v }
+    Editing    -SetGift(v)->   Editing    { set gift = v }
     Editing    -Submit->       Submitting when validEmail(email) { set attempts = attempts + 1 }
     Submitting -Resolve->      Done
     Submitting -Reject->       Failed
     Failed     -EditEmail(v)-> Editing    { set email = v }
+    Failed     -SetGift(v)->   Editing    { set gift = v }
     Failed     -Submit->       Submitting when attempts < 3 { set attempts = attempts + 1 }
   }
 }
@@ -158,12 +160,13 @@ component Checkout {
   on form enter Submitting =>
     emit CheckoutFlow."checkout_submitted" { cartSize = cartSize, amount = amount };
     emit CheckoutFlow."checkout_contact" { email = form.ctx.email };
-    let r = do Fetch.request (orderRequest(form.ctx.email, amount)) in
+    let r = do Fetch.request (orderRequest(form.ctx.email, form.ctx.gift, amount)) in
     if r.status = 200 then send form.Resolve else send form.Reject
   style {
     @form  { surface: panel  pad: s3  layout: column  gap: s2 }
     @lbl   { ink: fg  text: body }
     @email { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: barw hit  pad: s2 }
+    @gift  { surface: bg  border: edge  focus: accent  size: hit hit }
     @err   { ink: danger  text: body }
     @pay   { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2
              on disabled { surface: track  ink: fg } }
@@ -180,6 +183,9 @@ component Checkout {
       <label @lbl for={@email}>"Email address"</label>
       <input @email type="email" value={form.ctx.email}
              onInput={fn(v: Str) => send form.EditEmail(v)}/>
+      <label @lbl for={@gift}>"This is a gift"</label>
+      <input @gift type="checkbox" checked={form.ctx.gift}
+             onToggle={fn(v: Bool) => send form.SetGift(v)}/>
       if form is Failed {
         <p @err role="alert">"Payment failed. Check your details and try again."</p>
       }
@@ -196,8 +202,10 @@ component Checkout {
 -- REJECTED: emitting "checkout_submitted" without `amount`       -> UI-802
 -- REJECTED: guard `when do Clock.now () > 0`                     -> UI-604 (guard not pure)
 -- REJECTED: `fallback ... fail_open` for amount                  -> UI-902 (Money is security-tagged)
--- REJECTED: <input> without onInput                              -> UI-103
--- REJECTED: removing the <label>                                 -> UI-719
+-- REJECTED: the email <input> without onInput                    -> UI-103
+-- REJECTED: the checkbox without onToggle                        -> UI-103 (a checkbox is controlled by checked and onToggle)
+-- REJECTED: removing the <label> of the email field              -> UI-719
+-- REJECTED: putting that <label> inside `if form is Editing { }`  -> UI-719 (in Failed the field is rendered without it)
 ```
 
 ## E.4 Listbox: ARIA context through a component boundary
@@ -253,6 +261,14 @@ component FruitPicker {
 -- REJECTED: removing tabindex from @opt                                    -> UI-716
 -- REJECTED: wrapping a Choice in <button>                                  -> UI-713
 -- REJECTED: removing aria-labelledby                                       -> UI-706
+-- REJECTED: putting <span @cap> inside `if read picked = "apple" { }`      -> UI-706 (the listbox is also rendered without
+--   it, so the reference does not count as a name; C.6)
+-- ACCEPTED: Choice with `onPick : (Unit -w-> Unit ! <fsm.send>)`, in a FruitPicker that keeps the choice in a machine
+--   and passes closures such as `fn(u: Unit) => send pick.ChooseApple`. An effect label may be made of reserved words (A.1).
+-- REJECTED: with `signal a : Int = 1`, `signal b : Int = 1` and the handler
+--   fn(u: Unit) => a := if read picked = "apple" then 1 else 2; b := 3
+--   -> E-401: the `if` extends to the right (A.6), so its else branch is `2; b := 3`, of type Unit where Int is expected.
+--   `a := (if read picked = "apple" then 1 else 2); b := 3` is two writes, and is accepted.
 ```
 
 ## E.5 Theme pair: every pair in both themes
@@ -458,7 +474,10 @@ fsm DetailsDialog = Dialog || Loader sync { Open, Close }
 component Details {
   props { summary : NonEmptyStr }
   machine d : DetailsDialog
-  on d enter (Opened, Busy) => send d.Finish          -- stands in for a fetch (see E.8)
+  on d enter (Opened, Busy) =>
+    do Dom.focus (@close);
+    send d.Finish                                     -- stands in for a fetch (see E.8)
+  on d enter (Closed, _) => do Dom.focus (@open)
   style {
     @open  { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2 }
     @sheet { surface: panel  border: edge  pad: s3  layout: column  gap: s2  layer: overlay }
@@ -483,6 +502,9 @@ component Details {
 -- ACCEPTED. Reached pairs: (Closed, Idle), (Opened, Busy), (Opened, Loaded).
 --   Dead pairs (note UI-610): (Closed, Busy), (Closed, Loaded), (Opened, Idle).
 --   The pattern (Closed, _) is fine: it matches the reached pair (Closed, Idle).
+-- Focus: opening the dialog moves the focus to its Close button, and closing it moves the focus back to the button that
+--   opened it. Both reactions run after the render of the state they react to (2.7), so the node is there. The machine
+--   does not enter its initial state, so nothing takes the focus when the page loads.
 -- REJECTED: adding `render when d in (Closed, Loaded) => ...`           -> UI-601, listing (Closed, Loaded)
 -- REJECTED: `sync { Open }` only (Close is declared in both machines)   -> UI-609
 -- REJECTED: `sync { Open, Close, Finish }`                              -> UI-608 (Finish is not declared in Dialog)

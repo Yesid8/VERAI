@@ -421,3 +421,54 @@ UI-403, holds either way.
   be checked.
 
 Spec sections affected: none yet. Proposals 1 to 5 would change A.1, A.4, A.6, 2.6 and Appendix E.
+Answered by D-015 (2026-12-21): the owners approved proposals 1 to 5, and 6 stays as it is.
+
+## D-015 (2026-12-21) — AURA: what the syntax pilot changed in the specification
+Issue #34: proposals 1 to 5 of D-014, approved by the owners with the precisions below.
+1. **Effect labels** (A.1). `label ::= tyid | name ('.' name)?`. The production generates the ten labels
+   of 2.1; before, five were made of reserved words that it could not generate. E.4 has a variant with
+   `<fsm.send>`.
+2. **Writes** (A.6). The right-hand side of `:=` ends at a `;`. `a := 1; b := 2` is two writes, and so is
+   `a := match ... end; b := 2`, which did not parse before. A right-hand side that is a `let`, `if`,
+   `fn` or `handle` extends to the right as in VERAI, and takes the `;` with it. E.4 has a REJECTED
+   variant with `a := if c then 1 else 2; b := 3`: E-401, because the else branch becomes `2; b := 3`.
+   The text of E.7 does not change, and `(base := 2; 0)` now is what its comment says, a write and then 0.
+3. **Inherited syntax** (Appendix A, before A.1). A table with the inherited forms that the pilot's
+   writers looked for: truth values, negation, `!=`, `&&` and `||`, `++`, lists and `;`.
+4. **Examples.** E.10 moves the focus to `@close` on entering (Opened, Busy) and to `@open` on entering
+   (Closed, _). E.3 has a checkbox with `checked` and `onToggle`, "This is a gift", kept in the machine
+   and sent with the order. E.3 was chosen over a new example, which would change the list of examples
+   that the S-gate and E-M1 require.
+5. **Render clauses and references.** A.4 says that `render =>` without `when` covers every state left
+   uncovered. For a reference to a node that is not rendered:
+   - `aria-labelledby` and `for` count for R7 and R8 only when the node referred to is rendered in every
+     alternative in which the referring node is (C.6), with a REJECTED variant in E.4 (UI-706) and one
+     in E.3 (UI-719);
+   - `aria-controls` and `aria-describedby` are omitted in that render (2.7);
+   - `Dom.focus` and `Dom.blur` do nothing and are reported; `Dom.trapFocus` returns the token of a trap
+     without effect (2.7). The telemetry event is new and is called `aura.missing_node` (6.2).
+
+**One clarification of R8 beyond the precision given.** With `for`, the referring node is the label and
+the node referred to is the control. The approved condition alone (the control is rendered wherever the
+label is) would accept a control rendered in two alternatives with its label in only one of them. R8
+therefore also asks for the converse, the label wherever the control is. It is not a new rule: Theorem
+5.3 already says that R8 holds of every tree that a program can render, and R-02 that rules are
+evaluated on every alternative.
+
+**The recogniser** (tools/grammar_check.py) follows 1 and 2, and checks two lists of its own: the ten
+labels, and eight expressions with the writes that each must be read as. It accepts Appendix E and the
+ten components of pilot/, unedited, including 01, which failed before. CI now runs it on them.
+
+**Appendix C and H.6.** No row of a table changes. The algorithms of R7 and R8 become stricter by a
+condition of AURA's own, labelled [AURA rule], so there is no source to check it against.
+
+**Left open,** in #35: `set` in a machine's actions has the defect that `:=` had; and three details of
+references to nodes that are not rendered. Proposal 6 of D-014 (style variants for selected or checked
+nodes) stays as it is, in #33.
+
+Alternatives considered: leaving `:=` as it was and asking for parentheses in the reference text (three
+of ten writers used them, but E.7 shows that the authors of the specification did not); ending every
+right-hand side at a `;`, `if` included (`x := if c then a else b; y` would then read differently from
+`if c then a else b; y`, which VERAI fixes).
+Spec sections affected (AURA 3.2): Appendix A (introduction, A.1, A.4, A.6), B.3, 2.6, 2.7, 6.2, C.6,
+E.3, E.4, E.10.
