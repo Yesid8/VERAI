@@ -80,6 +80,8 @@ cargo build --workspace
 cargo test --workspace
 ```
 
+The tests take a few minutes.
+
 The two independent grammar checkers run with Python alone (`python` instead of `python3` on Windows):
 
 ```
@@ -91,8 +93,8 @@ python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
 
 - What the tests cover is syntax: the parser, the formatter, the error codes and the consistency of
   the VERAI specification.
-- No theorem is proved. VERAI's are sketches, each with a named test that is not written yet. The few that
-  AURA marks as proved hold by the construction of a compiler that does not exist yet.
+- No theorem is proved. They are sketches, each with a named test that is not written yet. The only
+  statement that AURA marks as proved holds by the construction of a compiler that does not exist yet.
 - Every verdict about types, effects, contracts and accessibility in the specifications was derived by
   hand. No tool has confirmed one.
 - Whether any of this helps a model write better code is not known. Both plans end in a measurement
