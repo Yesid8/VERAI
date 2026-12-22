@@ -241,11 +241,19 @@ fn ty_mentions(t: &Type, x: &Id) -> bool {
     }
 }
 
-/// A name that nothing else has: the character in it is in no name of a program.
+/// The character in the names that this checker makes. No variable of a program has it: see [`own`].
+const MADE: char = '\u{1f}';
+
+/// The name of a parameter, unless it is `_`, which is not one.
+fn named(p: &Param) -> Option<&Id> {
+    p.name.as_ref().filter(|x| !x.is_wildcard())
+}
+
+/// A name that nothing else has.
 fn fresh(x: &str) -> Id {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     Id::new(&format!(
-        "{x}\u{1f}{}",
+        "{x}{MADE}{}",
         NEXT.fetch_add(1, Ordering::Relaxed)
     ))
 }
@@ -452,7 +460,7 @@ fn zip_params(
             return None;
         }
         let x = fresh("x");
-        for (s, n) in [(&mut sa, &p.name), (&mut sb, &q.name)] {
+        for (s, n) in [(&mut sa, named(p)), (&mut sb, named(q))] {
             if let Some(n) = n {
                 s.vars.retain(|(y, _)| y != n);
                 s.vars.push((n.clone(), PTerm::Var(x.clone())));
@@ -802,7 +810,7 @@ impl<'p> Slow<'p> {
                 for p in params {
                     self.wf(g, inner, &p.ty)?;
                     self.fits(p.m, &p.ty)?;
-                    if let Some(x) = p.name.as_ref().filter(|x| !x.is_wildcard()) {
+                    if let Some(x) = named(p) {
                         // The parameters of one function type have distinct names.
                         if inner[n..].iter().any(|(y, _)| x == y) {
                             return no("E-203", format!("two parameters {x}"));
@@ -1190,21 +1198,6 @@ impl<'p> Slow<'p> {
         subtype(&self.atom(g, a)?, t)
     }
 
-    /// The types that an atom synthesises, by (R-Elim) and (Exact), for (New), whose result has this
-    /// type in an invariant position.
-    fn atom_types(&self, g: &Gamma, a: &Atom, exact: bool) -> R<Vec<Type>> {
-        let mut all = vec![self.atom(g, a)?];
-        while let Some(Type::Refined { base, .. }) = all.last() {
-            all.push((**base).clone());
-        }
-        if exact {
-            let q = at_pt(a);
-            let more: Vec<Type> = all.iter().filter_map(|t| self.exactly(t, &q)).collect();
-            all.extend(more);
-        }
-        Ok(all)
-    }
-
     /// (Exact): `{v: t | v = q}`.
     fn exactly(&self, t: &Type, q: &PTerm) -> Option<Type> {
         let x = fresh("v");
@@ -1293,7 +1286,7 @@ impl<'p> Slow<'p> {
                 let (t, eff) = self.resume(g, k, arg)?;
                 (vec![t], eff)
             }
-            TermKind::New(a) => (self.new_ref(g, a, self.exact)?, Eff::one("ST")),
+            TermKind::New(a) => (vec![self.new_ref(g, a)?], Eff::one("ST")),
             // (Get)
             TermKind::Get(a) => match bare(&self.atom(g, a)?) {
                 Type::RefCell(t) => (vec![(**t).clone()], Eff::one("ST")),
@@ -1360,8 +1353,7 @@ impl<'p> Slow<'p> {
             self.written(&g, &p.ty)?;
             self.fits(p.m, &p.ty)?;
             // One without a name is a variable of its own all the same.
-            let named = p.name.clone().filter(|x| !x.is_wildcard());
-            let x = named.unwrap_or_else(|| fresh("_"));
+            let x = named(p).cloned().unwrap_or_else(|| fresh("_"));
             self.bind(&mut g, &x, p.m, p.ty.clone())?;
             ps.push(Param {
                 name: Some(x),
@@ -1381,7 +1373,7 @@ impl<'p> Slow<'p> {
             return Ok(made.collect());
         };
         let same_name =
-            |(p, q): (&Param, &Param)| Some((q.name.clone()?, PTerm::Var(p.name.clone()?)));
+            |(p, q): (&Param, &Param)| Some((named(q)?.clone(), PTerm::Var(named(p)?.clone())));
         let vars = ps.iter().zip(qs).filter_map(same_name).collect();
         let s = Subst {
             vars,
@@ -1419,6 +1411,8 @@ impl<'p> Slow<'p> {
             );
         }
         targs.iter().try_for_each(|t| self.copyable(t))?;
+        let made = Type::Data(d.id.clone(), targs.clone());
+        self.written(g, &made)?;
         let tys = d
             .params
             .iter()
@@ -1433,7 +1427,7 @@ impl<'p> Slow<'p> {
         self.split(g, &uses, 0, &mut |me, i, g| {
             me.atom_is(g, &args[i], &s.ty(&decl.fields[i]))
         })?;
-        Ok(Type::Data(d.id.clone(), targs))
+        Ok(made)
     }
 
     /// (Pair)
@@ -1613,10 +1607,10 @@ impl<'p> Slow<'p> {
     }
 
     /// (New)
-    fn new_ref(&mut self, g: &Gamma, a: &Atom, exact: bool) -> R<Vec<Type>> {
-        let ts = self.atom_types(g, a, exact)?;
-        ts.iter().try_for_each(|t| self.copyable(t))?;
-        Ok(ts.into_iter().map(|t| Type::RefCell(Arc::new(t))).collect())
+    fn new_ref(&mut self, g: &Gamma, a: &Atom) -> R<Type> {
+        let t = bare(&self.atom(g, a)?).clone();
+        self.copyable(&t)?;
+        Ok(Type::RefCell(Arc::new(t)))
     }
 
     /// (Put)
@@ -2127,7 +2121,9 @@ impl<'p> Slow<'p> {
                 todo.extend(children(t).into_iter().map(|c| &**c));
             }
         }
-        // A map has one entry for each name (E-203).
+        own(p)?;
+        // Names are unique per kind (A.2, E-203). A top-level name is that of a definition or of a
+        // primitive (A.7, step 1), and `g(..)` in a predicate may be either.
         unique("type", p.datas.iter().map(|d| &d.id))?;
         let ctors = p.datas.iter().flat_map(|d| d.ctors.iter().flatten());
         unique("constructor", ctors.map(|c| &c.id))?;
@@ -2140,8 +2136,11 @@ impl<'p> Slow<'p> {
             unique("operation", e.ops.iter().map(|o| &o.id))?;
         }
         unique("permission", p.permissions.iter())?;
-        unique("primitive", p.prims.iter().map(|d| &d.id))?;
-        unique("definition", p.defs.iter().map(|d| &d.id))?;
+        let prims = p.prims.iter().map(|d| &d.id);
+        unique(
+            "primitive or definition",
+            prims.chain(p.defs.iter().map(|d| &d.id)),
+        )?;
         for d in &p.datas {
             self.data_decl(d).map_err(|e| within(&d.id, e))?;
         }
@@ -2230,9 +2229,10 @@ impl<'p> Slow<'p> {
         if !matches!(
             &d.params[..],
             [Param {
+                name,
                 ty: Type::Base(BaseTy::Unit),
                 ..
-            }]
+            }] if name.as_ref().is_none_or(Id::is_wildcard)
         ) {
             if d.params.is_empty() {
                 return no("E-209", "(Main) an empty parameter list");
@@ -2331,9 +2331,78 @@ fn fun(ps: &[&Type], ret: Type) -> Type {
     }
 }
 
+/// No variable of the program, those that a type binds included, has a name that this checker makes.
+fn own(p: &Program) -> R<()> {
+    fn name(x: &Id) -> R<()> {
+        if x.as_str().contains(MADE) {
+            return no("E-203", "a variable has a name that the checker makes");
+        }
+        Ok(())
+    }
+    fn params(ps: &[Param]) -> R<()> {
+        ps.iter().try_for_each(|p| {
+            p.name.iter().try_for_each(name)?;
+            ty(&p.ty)
+        })
+    }
+    fn ty(t: &Type) -> R<()> {
+        match t {
+            Type::Base(_) | Type::Var(_) | Type::Cap(_) => Ok(()),
+            Type::Fun {
+                params: ps, ret, ..
+            } => params(ps).and_then(|()| ty(ret)),
+            Type::Pair(a, b) => ty(a).and_then(|()| ty(b)),
+            Type::Data(_, ts) => ts.iter().try_for_each(ty),
+            Type::Refined { x, base, .. } => name(x).and_then(|()| ty(base)),
+            Type::RefCell(t) => ty(t),
+            Type::Hnd { arg, ret, .. } | Type::Cont { arg, ret, .. } => {
+                ty(arg).and_then(|()| ty(ret))
+            }
+        }
+    }
+    fn term(t: &Term) -> R<()> {
+        match &t.kind {
+            TermKind::Fn { params: ps, .. } => params(ps)?,
+            TermKind::Let { x, ty: t, .. } => {
+                name(x)?;
+                t.iter().try_for_each(ty)?;
+            }
+            TermKind::Inst { tys, .. } | TermKind::Prim { tys, .. } => {
+                tys.iter().try_for_each(ty)?
+            }
+            TermKind::Match { arms, .. } => arms.iter().try_for_each(|a| match &a.pat {
+                CorePat::Con(_, xs) => xs.iter().try_for_each(name),
+                CorePat::Pair(x, y) => name(x).and_then(|()| name(y)),
+                CorePat::Lit(_) | CorePat::Wild => Ok(()),
+            })?,
+            TermKind::Handler { ret, ops, .. } => {
+                name(&ret.0)?;
+                ops.iter()
+                    .try_for_each(|c| name(&c.x).and_then(|()| name(&c.k)))?;
+            }
+            _ => {}
+        }
+        children(t).into_iter().try_for_each(|c| term(c))
+    }
+    for c in p.datas.iter().flat_map(|d| d.ctors.iter().flatten()) {
+        c.fields.iter().try_for_each(ty)?;
+    }
+    for o in p.effects.iter().flat_map(|e| &e.ops) {
+        ty(&o.arg).and_then(|()| ty(&o.ret))?;
+    }
+    for d in &p.prims {
+        params(&d.params).and_then(|()| ty(&d.ret))?;
+    }
+    for d in &p.defs {
+        params(&d.params).and_then(|()| ty(&d.ret))?;
+        term(&d.body).map_err(|e| within(&d.id, e))?;
+    }
+    Ok(())
+}
+
 /// `[at_1..at_i / x_1..x_i]`
 fn earlier(params: &[Param], args: &[Atom], i: usize) -> Subst {
-    let one = |(p, a): (&Param, &Atom)| Some((p.name.clone()?, at_pt(a)));
+    let one = |(p, a): (&Param, &Atom)| Some((named(p)?.clone(), at_pt(a)));
     let vars = params.iter().zip(args).take(i).filter_map(one).collect();
     Subst {
         vars,

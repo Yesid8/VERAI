@@ -28,6 +28,7 @@ CHECK = "crates/verai-types/src/check.rs"
 USAGE = "crates/verai-types/src/usage.rs"
 WF = "crates/verai-types/src/wf.rs"
 ENV = "crates/verai-types/src/env.rs"
+SUBST = "crates/verai-core/src/subst.rs"
 
 # What is switched off, and how: (file, piece, replacement) with each piece once in its file.
 RULES = {
@@ -109,6 +110,21 @@ RULES = {
          "if let (Some(x), Some(y)) = (&p.name, &q.name) {\n                        let x = x.clone();\n"
          "                        let _ = Self::unnamed;"),
     ],
+    "substitution-renames": [  # C.1: a binder that would capture what is put in is renamed
+        (SUBST, "if self.avoid.contains(x) {", "if false && self.avoid.contains(x) {"),
+    ],
+    "type-arguments-are-not-captured": [  # C.1, (Inst): the same for what a type argument mentions
+        (SUBST, "        self.avoid.extend(t.free_vars());\n", ""),
+    ],
+    "a-binder-hides": [  # C.1: a substitution stops at a binder of the same name
+        (SUBST, "} else if self.terms.contains_key(x) {", "} else if false && self.terms.contains_key(x) {"),
+    ],
+    "equality-up-to-names": [  # C.1: in the comparison of types, a name means its innermost binder
+        (SUBST, "names.iter().rev().find(|(a, b)| a == x || b == y)", "names.iter().find(|(a, b)| a == x || b == y)"),
+    ],
+    "compared-parameters-are-new": [  # C.6, (S-Fun): one new name for both parameters (S-23)
+        (CHECK, "                *fresh += 1;\n", "                *fresh = 1;\n"),
+    ],
     "kinds-of-row-variables": [  # (Inst): E-407
         (CHECK, "if *kind == RowKind::OneShot && self.ms(eps) {", "if false {"),
     ],
@@ -120,6 +136,7 @@ TESTS = {
     "dt2_every_small_term": "DT-2",
     "dt2_rv18_random_changes": "DT-2",
     "dt2_changed_names": "DT-2",
+    "dt2_names_in_types": "DT-2",
 }
 
 

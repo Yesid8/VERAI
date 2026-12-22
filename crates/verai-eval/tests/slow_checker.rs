@@ -1651,6 +1651,24 @@ fn refinable_types() {
             (r, only(inst("lem", &["Cell Int"], &[])), OK),
         ],
     );
+    // (Con): the type that it makes is well-formed.
+    let r = "(r: Ref Int, n: Int, b: Blob) : Int";
+    let made = |t: &str, e: Term| let_t("c", W, Some(raw(t)), e, a("1"));
+    let some = |x: &str| con("Some", &[x]);
+    cases(
+        "(Con), the type that results",
+        vec![
+            (r, made("Cell Int", con("Cell", &["n"])), OK),
+            (r, made("Cell (Ref Int)", con("Cell", &["r"])), "E-206"),
+            (r, made("Cell Blob", con("Cell", &["b"])), "E-206"),
+            (r, made("Loop (Ref Int)", con("End", &[])), OK),
+            (r, made("Turn (Ref Int) Int", con("Stop", &["r"])), "E-206"),
+            // An argument that no value of this constructor has.
+            (r, made("Turn Int (Ref Int)", con("Stop", &["n"])), "E-206"),
+            (r, made("Option (Cell Blob)", con("None", &[])), "E-206"),
+            (r, made("Option Blob", some("b")), OK),
+        ],
+    );
     // A type written in a term, and one that a predicate mentions.
     let blob = |p: verai_core::Pred| Type::Refined {
         x: id("v"),
@@ -2371,6 +2389,335 @@ fn names() {
     assert_eq!(slow::check(&p).map_err(|r| r.code), Err("E-501"));
 }
 
+/// C.1: the names that the checker makes, `_` everywhere, and types up to the names that they bind.
+#[test]
+fn names_of_the_checker() {
+    let int = "(x: Int) : Int";
+    let made = "x\u{1f}0";
+    let var = |x: &str| PTerm::Var(id(x));
+    let gt = |x: &str, y: &str| Type::Refined {
+        x: id(x),
+        base: Arc::new(ty("Int")),
+        pred: verai_core::Pred::Cmp(BinOp::Gt, var("v"), var(y)),
+    };
+    let param = |x: &str, t: Type| Param {
+        name: Some(id(x)),
+        m: W,
+        ty: t,
+    };
+    let arrow = |ps: Vec<Param>, ret: Type| Type::Fun {
+        params: ps,
+        ret: Arc::new(ret),
+        row: Row::default(),
+    };
+    let arg = || ty("Int");
+    let pair = |b: Type| Type::Pair(Arc::new(arg()), Arc::new(b));
+    let with = |t: Type| let_t("f", O, Some(t), a("x"), a("1"));
+    let handled = |r: &str, u: &str, k: &str| {
+        let h = handler("Tick", (r, a("1")), vec![("tick", u, k, a("1"))]);
+        let t = Some(ty("Hnd(Tick, Int, Int, <>)"));
+        let_t("h", W, t, h, handle(a("1"), "h"))
+    };
+    let p = "(x: Int, p: (Int, Int)) : Int";
+    let o = "(x: Int, o: Option Int) : Int";
+    let some = |x: &str, e| match_("o", vec![(pc("Some", &[x]), e), (CorePat::Wild, a("2"))]);
+    let lem = |t: Type| {
+        term(TermKind::Inst {
+            def: id("lem"),
+            tys: vec![t],
+            rows: vec![],
+        })
+    };
+    let none = |t: Type| arrow(vec![param(made, arg())], t);
+    cases(
+        "a name that the checker makes",
+        vec![
+            (int, let_(made, W, a("1"), a("x")), "E-203"),
+            (int, let_(made, W, a("1"), a(made)), "E-203"),
+            (
+                int,
+                let_("f", W, fun(&[(made, W, "Int")], a("1")), a("1")),
+                "E-203",
+            ),
+            (o, some(made, a("1")), "E-203"),
+            (p, match_("p", vec![(pp(made, "_"), a("1"))]), "E-203"),
+            (p, match_("p", vec![(pp("_", made), a("1"))]), "E-203"),
+            (int, handled("r", "u", "k"), OK),
+            (int, handled(made, "u", "k"), "E-203"),
+            (int, handled("r", made, "k"), "E-203"),
+            (int, handled("r", "u", made), "E-203"),
+            // The variables that types bind, too.
+            (int, with(none(arg())), "E-203"),
+            (int, with(gt(made, "x")), "E-203"),
+            (
+                int,
+                with(pair(Type::RefCell(Arc::new(gt(made, "x"))))),
+                "E-203",
+            ),
+            (int, let_("f", W, lem(none(arg())), a("1")), "E-203"),
+            // One that nothing binds is not in scope, as any other.
+            (int, a(made), "E-201"),
+            (int, with(gt("v", made)), "E-501"),
+        ],
+    );
+    let code = |p: &Program| slow::check(p).map_err(|r| r.code);
+    let with_param = |x: &str, t: Type| {
+        let mut p = program(int, a("1"));
+        let d = p.defs.iter_mut().find(|d| d.id.as_str() == "t").expect("t");
+        d.params.push(param(x, t));
+        p
+    };
+    let prim_with = |ps: Vec<Param>| {
+        let mut p = program(int, a("1"));
+        let d = p.prims.iter_mut().find(|d| d.id.as_str() == "blob");
+        d.expect("blob").params = ps;
+        p
+    };
+    let field = |t: Type| {
+        let mut p = program(int, a("1"));
+        let d = p
+            .datas
+            .iter_mut()
+            .find(|d| d.id.as_str() == "Pt")
+            .expect("Pt");
+        d.ctors.as_mut().expect("Pt")[0].fields[0] = t;
+        p
+    };
+    let operation = |t: Type| {
+        let mut p = program(int, a("1"));
+        p.effects[0].ops[0].arg = t;
+        p
+    };
+    assert_eq!(code(&with_param("y", arg())), Ok(()));
+    assert_eq!(code(&with_param(made, arg())), Err("E-203"));
+    assert_eq!(code(&prim_with(vec![param(made, arg())])), Err("E-203"));
+    assert_eq!(code(&field(none(arg()))), Err("E-203"));
+    assert_eq!(code(&operation(none(arg()))), Err("E-203"));
+
+    // `(_: Int, w: {v: Int | v > _}) -> Int`, and the same in every place that has a type.
+    let two = |x: &str| {
+        let ps = vec![param(x, arg()), param("w", gt("v", x))];
+        arrow(ps, arg())
+    };
+    let nested = |t: Type| arrow(vec![param("_", arg())], arrow(vec![param("w", t)], arg()));
+    let unfold = |x: &str| {
+        term(TermKind::Unfold {
+            def: id("tot"),
+            args: vec![var(x)],
+        })
+    };
+    let typed = |t: Type| let_t("y", W, Some(t), a("x"), a("1"));
+    let lambda = |ps: Vec<Param>| {
+        term(TermKind::Fn {
+            params: ps,
+            body: Arc::new(a("1")),
+        })
+    };
+    let (yes, no) = (|| gt("v", "x"), || gt("v", "_"));
+    cases(
+        "`_` in a type",
+        vec![
+            // Well-formed, but a number is not of this type.
+            (int, with(two("y")), "E-401"),
+            (int, with(two("_")), "E-501"),
+            (int, with(nested(yes())), "E-401"),
+            (int, with(nested(no())), "E-501"),
+            (int, with(pair(two("_"))), "E-501"),
+            (int, with(Type::Data(id("List"), vec![no()])), "E-501"),
+            (int, let_("f", W, lem(two("y")), a("1")), OK),
+            (int, let_("f", W, lem(two("_")), a("1")), "E-501"),
+            (int, let_("_", W, a("1"), typed(no())), "E-501"),
+            (int, let_("_", W, a("1"), typed(yes())), OK),
+            (p, match_("p", vec![(pp("_", "_"), typed(no()))]), "E-501"),
+            (o, some("_", typed(no())), "E-501"),
+            (
+                int,
+                let_(
+                    "f",
+                    W,
+                    lambda(vec![param("_", arg()), param("w", no())]),
+                    a("1"),
+                ),
+                "E-501",
+            ),
+            (
+                int,
+                let_(
+                    "f",
+                    W,
+                    lambda(vec![param("_", arg()), param("w", yes())]),
+                    a("1"),
+                ),
+                OK,
+            ),
+            (
+                "(x: Int) : Unit",
+                let_("_", W, a("1"), unfold("_")),
+                "E-501",
+            ),
+            ("(x: Int) : Unit", let_("_", W, a("1"), unfold("x")), OK),
+        ],
+    );
+    let refers = |x: &str| vec![param(x, arg()), param("w", gt("v", x))];
+    assert_eq!(code(&with_param("y", two("y"))), Ok(()));
+    assert_eq!(code(&with_param("y", two("_"))), Err("E-501"));
+    assert_eq!(code(&with_param("_", no())), Err("E-501"));
+    assert_eq!(code(&prim_with(refers("y"))), Ok(()));
+    assert_eq!(code(&prim_with(refers("_"))), Err("E-501"));
+    assert_eq!(code(&field(two("y"))), Ok(()));
+    assert_eq!(code(&field(two("_"))), Err("E-501"));
+    assert_eq!(code(&operation(two("y"))), Ok(()));
+    assert_eq!(code(&operation(two("_"))), Err("E-501"));
+
+    // `_` bound twice in a `let` or a pattern: two variables, of two types.
+    cases(
+        "`_` twice",
+        vec![
+            (int, let_("_", W, a("()"), let_("_", I, a("1"), a("x"))), OK),
+            (
+                "(h: FileH, k: FileH, p: (FileH, Int)) : Unit ! <IO>",
+                let_(
+                    "_",
+                    I,
+                    a("h"),
+                    match_("p", vec![(pp("_", "_"), close("k"))]),
+                ),
+                OK,
+            ),
+        ],
+    );
+}
+
+/// C.1 and C.6: a type may bind a name of the context, and its name does not matter.
+#[test]
+fn types_up_to_bound_names() {
+    let to = |t: &str| let_t("g", W, Some(ty_in(t)), a("z"), a("1"));
+    let case = |from: &str, goal: &str, code| {
+        // x is a variable of the context, and z is one of type `from`.
+        let mut p = program("(x: Int) : Int", to(goal));
+        let d = p.defs.iter_mut().find(|d| d.id.as_str() == "t").expect("t");
+        d.params.push(Param {
+            name: Some(id("z")),
+            m: W,
+            ty: ty_in(from),
+        });
+        let got = slow::check(&p);
+        assert_eq!(
+            got.as_ref().map_or_else(|r| r.code, |()| OK),
+            code,
+            "{from} <: {goal}: {got:?}"
+        );
+    };
+    for (from, goal, code) in [
+        // The x of the types is their own, except where the parameter has another name.
+        (
+            "(y: Int) -> Ref {v: Int | v = y}",
+            "(x: Int) -> Ref {v: Int | v = x}",
+            OK,
+        ),
+        (
+            "(x: Int) -> Ref {v: Int | v = x}",
+            "(y: Int) -> Ref {v: Int | v = y}",
+            OK,
+        ),
+        (
+            "(y: Int) -> Ref {v: Int | v = x}",
+            "(c: Int) -> Ref {v: Int | v = x}",
+            OK,
+        ),
+        (
+            "(y: Int) -> Ref {v: Int | v = x}",
+            "(x: Int) -> Ref {v: Int | v = x}",
+            "E-401",
+        ),
+        (
+            "(x: Int) -> Ref {v: Int | v = x}",
+            "(y: Int) -> Ref {v: Int | v = x}",
+            "E-401",
+        ),
+        (
+            "Int -w-> Ref {v: Int | v = x}",
+            "(y: Int) -> Ref {v: Int | v = x}",
+            OK,
+        ),
+        (
+            "Int -w-> Ref {v: Int | v = x}",
+            "(x: Int) -> Ref {v: Int | v = x}",
+            "E-401",
+        ),
+        // Two parameters, with the names exchanged.
+        (
+            "(a: Int, b: Int) -> Ref {v: Int | v = a}",
+            "(b: Int, a: Int) -> Ref {v: Int | v = b}",
+            OK,
+        ),
+        (
+            "(a: Int, b: Int) -> Ref {v: Int | v = a}",
+            "(b: Int, a: Int) -> Ref {v: Int | v = a}",
+            "E-401",
+        ),
+        ("(a: Int, b: Int) -> Int", "Int -w-> Int", "E-401"),
+        // A later parameter that is about an earlier one, or about the variable outside.
+        (
+            "(y: Int, r: Ref {v: Int | v = y}) -> Int",
+            "(x: Int, r: Ref {v: Int | v = x}) -> Int",
+            OK,
+        ),
+        (
+            "(y: Int, r: Ref {v: Int | v = x}) -> Int",
+            "(x: Int, r: Ref {v: Int | v = x}) -> Int",
+            "E-401",
+        ),
+        // In an invariant position.
+        (
+            "Ref ((y: Int) -> {v: Int | v = y})",
+            "Ref ((x: Int) -> {u: Int | u = x})",
+            OK,
+        ),
+        (
+            "Ref ((y: Int) -> {v: Int | v = x})",
+            "Ref ((x: Int) -> {v: Int | v = x})",
+            "E-401",
+        ),
+        ("Ref {x: Int | x > 0}", "Ref {v: Int | v > 0}", OK),
+        ("Ref {x: Int | x > 0}", "Ref {v: Int | x > 0}", "E-401"),
+        // A function type inside another that binds the same name.
+        (
+            "(y: Int) -> ((x: Int) -> Ref {v: Int | v = x})",
+            "(x: Int) -> ((x: Int) -> Ref {v: Int | v = x})",
+            OK,
+        ),
+        (
+            "(y: Int) -> ((c: Int) -> Ref {v: Int | v = y})",
+            "(x: Int) -> ((x: Int) -> Ref {v: Int | v = x})",
+            "E-401",
+        ),
+    ] {
+        case(from, goal, code);
+    }
+    // f(x) with f : (a: Int) -> ((x: Int) -> Ref {v: Int | v = a}): the binder x does not capture x.
+    let sig = "(x: Int, f: (a: Int) -> ((x: Int) -> Ref {v: Int | v = a})) : Int";
+    let calls = |t: &str| let_t("g", W, Some(ty_in(t)), app("f", &["x"]), a("1"));
+    cases(
+        "a substitution under a binder",
+        vec![
+            (sig, calls("(y: Int) -> Ref {v: Int | v = x}"), OK),
+            (sig, calls("(y: Int) -> Ref {v: Int | v = y}"), "E-401"),
+            (sig, calls("(x: Int) -> Ref {v: Int | v = x}"), "E-401"),
+        ],
+    );
+}
+
+/// The type written `s`, in which the variable `x : Int` of the context may occur. The source cannot
+/// use that name again for the variable of a refinement (E-210).
+fn ty_in(s: &str) -> Type {
+    if s.contains("{x:") {
+        return ty(s);
+    }
+    let p = elab(&format!("def ty(x: Int, y0: {s}) : Unit = ()\n{MAIN}"));
+    p.def("ty").expect("ty").params[1].ty.clone()
+}
+
 /// Native effects (C.1): those in the row of a primitive itself. There is no type of a handler for
 /// one, wherever it is written.
 #[test]
@@ -2551,12 +2898,64 @@ fn references_and_holes() {
                 let_("r", W, new("h"), a("()")),
                 "E-308",
             ),
-            // A refinement is forgotten (R-Elim) or kept, as the place needs.
+            // Where a type is expected, a refinement is forgotten or kept, as it says.
             ("(x: Nat) : Ref Int ! <ST>", new("x"), OK),
             ("(x: Nat) : Ref Nat ! <ST>", new("x"), OK),
+            // Where none is, the content has no refinement around it, whatever is known of the atom.
             (
                 "(x: Nat) : Ref Nat ! <ST>",
                 let_("r", W, new("x"), a("r")),
+                "E-401",
+            ),
+            (
+                "(x: Nat) : Ref Nat ! <ST>",
+                let_t("r", W, Some(ty("Ref Nat")), new("x"), a("r")),
+                OK,
+            ),
+            (
+                "(x: {v: {u: Int | u > 0} | v > 1}) : Ref Int ! <ST>",
+                let_("r", W, new("x"), a("r")),
+                OK,
+            ),
+            (
+                "(x: {v: {u: Int | u > 0} | v > 1}) : Ref {u: Int | u > 0} ! <ST>",
+                let_("r", W, new("x"), a("r")),
+                "E-401",
+            ),
+            (
+                "(x: Nat) : Unit ! <ST>",
+                let_("r", W, new("x"), put("r", "-5")),
+                OK,
+            ),
+            // Those inside stay.
+            (
+                "(p: {q: (Nat, Int) | q = q}) : Ref (Nat, Int) ! <ST>",
+                let_("r", W, new("p"), a("r")),
+                OK,
+            ),
+            (
+                "(l: List Nat) : Ref (List Nat) ! <ST>",
+                let_("r", W, new("l"), a("r")),
+                OK,
+            ),
+            (
+                "(l: List Nat) : Ref (List Int) ! <ST>",
+                let_("r", W, new("l"), a("r")),
+                "E-401",
+            ),
+            (
+                "(x: Nat) : Unit -w-> Ref Int ! <ST>",
+                let_("f", W, fun(&[("u", W, "Unit")], new("x")), a("f")),
+                OK,
+            ),
+            (
+                "(x: Nat) : Unit -w-> Ref Nat ! <ST>",
+                let_("f", W, fun(&[("u", W, "Unit")], new("x")), a("f")),
+                "E-401",
+            ),
+            (
+                "(x: Nat) : Unit -w-> Ref Nat ! <ST>",
+                fun(&[("u", W, "Unit")], new("x")),
                 OK,
             ),
             (
@@ -2609,11 +3008,16 @@ fn references_and_holes() {
                 let_("r", W, new("p"), a("r")),
                 "E-401",
             ),
-            // (Exact), which can be told from the others when the content type is synthesised.
+            // (Exact) matters only where a type is expected.
             ("(x: Int) : Ref {v: Int | v = x} ! <ST>", new("x"), OK),
             (
                 "(x: Int) : Ref {v: Int | v = x + 1} ! <ST>",
                 let_("y", W, add("x", "1"), let_("r", W, new("y"), a("r"))),
+                "E-401",
+            ),
+            (
+                "(x: Int) : Ref {v: Int | v = x + 1} ! <ST>",
+                let_("y", W, add("x", "1"), new("y")),
                 OK,
             ),
             (
@@ -2882,6 +3286,64 @@ fn declarations_and_main() {
     case("two definitions t", "E-203", &|p| {
         p.defs.push(p.def("t").unwrap().clone())
     });
+    // Names are unique per kind: definitions and primitives are one, and each other declaration one.
+    case("a definition and a primitive", "E-203", &|p| {
+        p.prims
+            .iter_mut()
+            .find(|d| d.id.as_str() == "blob")
+            .unwrap()
+            .id = id("part");
+    });
+    case("two primitives", "E-203", &|p| {
+        p.prims.push(p.prims[0].clone())
+    });
+    case("a primitive main", "E-203", &|p| {
+        p.prims
+            .iter_mut()
+            .find(|d| d.id.as_str() == "blob")
+            .unwrap()
+            .id = id("main");
+    });
+    case("two types", "E-203", &|p| {
+        p.datas.push(verai_core::DataDecl {
+            id: id("Pt"),
+            ..p.datas
+                .iter()
+                .find(|d| d.id.as_str() == "Blob")
+                .unwrap()
+                .clone()
+        })
+    });
+    case("two constructors", "E-203", &|p| {
+        let d = p.datas.iter_mut().find(|d| d.id.as_str() == "Pt").unwrap();
+        d.ctors.as_mut().unwrap()[0].id = id("Some");
+    });
+    case("two effects", "E-203", &|p| {
+        p.effects.push(p.effects[0].clone())
+    });
+    case("two operations of an effect", "E-203", &|p| {
+        let o = p.effects[0].ops[0].clone();
+        p.effects[0].ops.push(o);
+    });
+    case("two permissions", "E-203", &|p| {
+        p.permissions.push(id("FS"))
+    });
+    case("operations of two effects", OK, &|p| {
+        let o = p.effects[0].ops[0].id.clone();
+        p.effects[1].ops[0].id = o;
+    });
+    case(
+        "a type, a constructor, an effect and a permission",
+        OK,
+        &|p| {
+            p.permissions.push(id("Pt"));
+            let e = verai_core::EffectDecl {
+                label: id("Pt"),
+                ..p.effects[0].clone()
+            };
+            p.effects.push(e);
+        },
+    );
     case("no main", "E-209", &|p| {
         p.defs.retain(|d| d.id.as_str() != "main")
     });
@@ -2917,6 +3379,12 @@ fn declarations_and_main() {
             );
         }
     }
+    case("a unit with a name", "E-209", &|p| {
+        t(p, &|d| d.params[0].name = Some(id("u")), "main")
+    });
+    case("a unit without a name", OK, &|p| {
+        t(p, &|d| d.params[0].name = None, "main")
+    });
     case("a number", "E-209", &|p| {
         t(p, &|d| d.params[0].ty = ty("Int"), "main")
     });

@@ -7,6 +7,7 @@
 
 mod generate;
 mod mutate;
+mod names;
 mod random;
 mod slow;
 mod small;
@@ -375,6 +376,36 @@ fn dt2_changed_names() {
     at_least(
         &t,
         &[("accepted by both", 2000), ("rejected by both", 2000)],
+    );
+}
+
+/// DT-2 on names in types: the two checkers agree, and neither verdict changes when each binder gets a name
+/// of its own. A program that repeats a name where C.1 does not allow it (E-203), or that mentions `_`
+/// (E-501), is rejected for it, whatever the other one gives.
+#[test]
+fn dt2_names_in_types() {
+    let base = names::Base::new();
+    let t = each(10_000, |i, t| {
+        let Some((p, q)) = base.program(i) else {
+            count(t, "too large");
+            return;
+        };
+        let name = format!("names in types {i}");
+        let found = check_program(&p);
+        let names = |ds: &Vec<Diag>| ["E-203", "E-501"].contains(&ds[0].code().as_str());
+        let repeats = found.as_ref().is_err_and(names);
+        same_verdict(&p, &name, t);
+        let unique = same_verdict(&q, &format!("{name}, renamed"), t);
+        assert!(
+            repeats || found.is_ok() == unique.is_some(),
+            "{name}: the verdict depends on a name\n{}\n{}",
+            print::program(&p),
+            print::program(&q)
+        );
+    });
+    at_least(
+        &t,
+        &[("accepted by both", 10_000), ("rejected by both", 2000)],
     );
 }
 
