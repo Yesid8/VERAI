@@ -1,0 +1,7 @@
+-- F-04, first part: a variable of multiplicity 0 is used at runtime.
+-- EXPECTED: E-302
+-- UNCHECKED: 2
+
+def f(n:0 Int) : Int = n + 1
+
+def run() : Int = f(1)

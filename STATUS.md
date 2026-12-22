@@ -59,8 +59,8 @@ R-19). What it changed: D-015 and D-016. Components: [pilot/](pilot/README.md).
 - Tests: 102 golden by code (E-101..E-107, E-201..E-207, W-208, E-209, E-210, E-401..E-409), 11 printed
   cores and 10 programs with their output / 0 property (PT) / 0 differential (DT) / 5 audit regressions
   (F-02, F-03, F-06, F-08, F-09) / 4 review regressions (RV-06, RV-12, RV-16, RV-17)
-- DECISIONS delta since last update: D-022
-- Soundness defects ([SOUNDNESS.md](SOUNDNESS.md)): 8, none open. The regressions of S-04, S-06 and S-08 are
+- DECISIONS delta since last update: D-022, D-023
+- Soundness defects ([SOUNDNESS.md](SOUNDNESS.md)): 9, none open. The regressions of S-04, S-06 and S-08 are
   green; the others wait for the rest of the checker or for TCLP
 - Open specification changes: #49 (resources never consumed, adversarial audit; stage 2), #50 (cache of obligations, empty contracts, diagnostics and assumptions; stage 3), #51 (probe for
   weak contracts; stage 4)

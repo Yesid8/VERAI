@@ -9,5 +9,8 @@ Green today, with their tests in `crates/verai-types/tests/`:
 - F-06, the half about types: `f06_a_handler_removes_one_of_two_equal_labels` in `regressions.rs` and
   `f06_repeated_labels_count` in `rows.rs`
 
+Written, and waiting for the count of uses (issue #54): F-04, `f04-*.verai`, run by
+`crates/verai-eval/tests/soundness.rs`.
+
 The rest are not written yet. Annex I.2 says which stage each one belongs to, and they may be written
 before the code they test.
