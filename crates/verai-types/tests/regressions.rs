@@ -334,3 +334,29 @@ fn a_record_type_is_neither_another_record_type_nor_a_pair_type() {
         check(&[(&format!("{decls}{src}"), want)]);
     }
 }
+
+/// The verdict on a program is always the same one (found by the audit AT-1, round 1). The elaborator knew
+/// the lets whose type was found later by the address of a term. The body of an arm that nothing reaches is
+/// dropped, and another term could take its address, and with it a multiplicity that was not its own.
+#[test]
+fn the_verdict_does_not_depend_on_where_terms_are_in_memory() {
+    let dead: String = (0..3)
+        .map(|i| format!("let a{i} = Nil in let b{i} = Cons(1, a{i}) in "))
+        .collect();
+    let program = |last: &str| {
+        format!(
+            "affine type T = N | A(Int)
+             def main(c: Cap[Console]) : Unit ! <IO> =
+               (match 0 with | _ => () | 1 => {dead} () end);
+               {last}"
+        )
+    };
+    let twice = program("let x:1 = 5 in print(intToStr(x), c); print(intToStr(x), c)");
+    let once = program("let t = N in let u = N in let v = N in print(\"x\", c)");
+    for _ in 0..300 {
+        check(&[
+            (&twice, &["E-301"]),
+            (&once, &["W-208", "W-310", "W-310", "W-310"]),
+        ]);
+    }
+}

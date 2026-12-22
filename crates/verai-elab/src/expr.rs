@@ -191,7 +191,7 @@ impl<'a> Elab<'a> {
         let rhs = Arc::new(out.term);
         if m.is_none() && infer::has_unknown(&self.solver.apply(&ty)) {
             let at = crate::finish::address(&rhs);
-            self.unsettled.insert(at, ty.clone());
+            self.unsettled.insert(at, (rhs.clone(), ty.clone()));
         }
         binds.0.push(Bind {
             x,

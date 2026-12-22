@@ -263,8 +263,8 @@ struct Elab<'a> {
     /// The types of the results of `e1` in `e1; e2`, and where (W-310).
     dropped: Vec<(Type, Span)>,
     /// The types that were not known at a `let` without a multiplicity, by the address of what it
-    /// binds.
-    unsettled: HashMap<usize, Type>,
+    /// binds. The term is kept here: if it was dropped, another one could take its address.
+    unsettled: HashMap<usize, (Arc<Term>, Type)>,
     /// The variable whose type is being read, while a refinement may repeat its name.
     refining: Option<String>,
     /// The aliases being expanded, and where each is used.

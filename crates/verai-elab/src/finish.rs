@@ -81,7 +81,7 @@ impl Finish<'_, '_> {
         {
             // The ceiling of a type that was not known.
             let m = match self.elab.unsettled.get(&address(rhs)) {
-                Some(t) => self.elab.ceiling(t),
+                Some((_, t)) => self.elab.ceiling(t),
                 None => *m,
             };
             let ty = ty.as_ref().map(|t| self.ty(t, rhs.span));

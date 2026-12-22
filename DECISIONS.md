@@ -781,3 +781,52 @@ Alternatives considered: for point 4, counting in the elaborator too (two counts
 them has no authority); for point 6, following function values to see what they are (the totality check of 4.4
 looks at definitions only).
 Spec sections affected: 3.2, 6.1, 6.2, C.1, C.9, F.5 (W-310), H.4; AURA 2.3 and its table of codes.
+
+## D-025 (2026-12-22) — Evidence for the core checker: what DT-2 found, multiplicity 0, the audit
+Issue #55 (S2-C). Points 1 to 4 were decided by the owner, after DT-2 stopped the work.
+
+Changes of the specification:
+1. **(New) against an expected type** (C.3). The rule only synthesised `Ref t` from the type of the argument,
+   and `Ref` is invariant, so by its letter `let r: Ref Nat = new(5)` was E-401, against A.7, step 6. It has now
+   a second form, for an expected `Ref t`: the argument is checked against t. The reference is new, so nobody
+   can hold it at another type.
+2. **What may be bound at multiplicity 0** (C.3, 2.4). An instantiation counts as a value, and a call through a
+   variable that a `let` binds to an instantiation of a total definition counts as a call of it (point 6 of
+   D-024, which had not reached C.3). The reason is that the evaluation of such a term ends and has no effect,
+   **not** that it does not happen: the machine evaluates erased positions (S-09). Theorem 3.5 and D.7 now say
+   it that way, and that the theorem is about mode Full.
+3. **E-205** (C.2). A `let`, an `if`, a `match` or a constructor of a datatype with parameters has no
+   synthesised type, so as the body of a function value without an expected type it is E-205. (Abs) has now a
+   form that synthesises and one that checks. Only core terms made by hand are concerned.
+4. **Multiplicity 0 fits only a type of ceiling w** (2.2, C.1, C.2, C.3, E-306). With
+   `total def ghost(x:0 Token)`, `fn(u: Unit) => ghost(t)` was a function value, of ceiling w, that held a token:
+   the count of uses does not see an erased position. Nothing consumed it there, so no program went wrong, and
+   this is not an entry of SOUNDNESS.md; but it made part (a) of the invariant of D.6 false, on which D-023
+   relies. The new condition, written `m fits t`, holds for every binder: `let`, function values, definitions,
+   primitives and function types. 2.4 and D.6 are then true as they stand. The condition of S-09 stays: it is
+   about what the bound computation mentions, and this one about what the binder receives.
+   No example and no program of testsuite/ used multiplicity 0 at a once-only type.
+   Regressions: testsuite/golden/E-306/erased-*.verai.
+
+Defects of verai-types that DT-2 found, both repaired without a change of the rules, and neither unsound:
+5. **The row of `main`** was compared label by label, so `<IO, IO>` passed. Rows are multisets: E-209.
+6. **Operators** counted one use of each operand. Their parameters are at w (P.3 and A.7, step 4), as those of
+   any other primitive, so `x + 1` with `x:1 Int` is E-301. P.3 now says it in words.
+
+How the evidence is made (crates/verai-eval/tests/evidence/):
+7. **The slow checker** (`slow.rs`) was written by a subagent from the specification and the types of verai-core
+   only, without reading verai-types, and changed by the same one after points 1 to 4. It searches for a
+   derivation where the rules give a choice.
+8. **DT-2.** Every term of a small language up to 4 nodes, whatever its types, and up to 5 nodes when its types
+   fit: 32,251 terms. And 400 generated programs with 8 random changes each. The two checkers must give the
+   same verdict; when both reject, the codes may differ, because the rules give no order to the errors.
+9. **PT-1, PT-2 and PT-4** on 600 generated programs. Each run is bounded by a number of steps
+   (`Machine::steps`). The generator counts how many programs are accepted and how many use each construct, and
+   the tests fail below a minimum. PT-4 also makes nine kinds of double use, each rejected with its code.
+   `VERAI_EVIDENCE=n` makes n times more programs.
+10. **The test of the tests** (tools/rules_off.py, and a job of CI). It switches off RULES safety rules, one at a
+    time, in a copy of the workspace, and DT-2 or PT-4 fails for each of them.
+11. **`on_stack`** (verai-syntax) uses the stack that it is on if it was made by `on_stack` and has room, instead
+    of making a new thread each time. The tests above are a hundred times faster with it.
+
+AUDIT
