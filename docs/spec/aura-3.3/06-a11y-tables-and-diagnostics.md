@@ -236,7 +236,7 @@ Severity is error unless stated. Core errors (E-xxx) pass through with UI-flavou
 | UI-405 | Render expression performs an effect other than sig.read or fsm.read |
 | UI-406 | Signal prop mode violation: write through a read-mode prop, or a derived or read-mode signal bound to a write-mode prop |
 | UI-407 | In a derive body, or in a def that one reaches: a signal read, or a prop mentioned, whose type contains a function type with a non-empty effect row |
-| UI-408 | Raw reference operation (new, get, put), direct `do` on a reactive label or on Telemetry, or a name that B.2 marks "elaborator only", in AURA source |
+| UI-408 | Raw reference operation (new, get, put), direct `do` on a reactive label or on Telemetry, a handler or a type `Hnd` for one of them, or a name that B.2 marks "elaborator only", in AURA source |
 | UI-501 | Runtime: second write to one signal in one tick. Trap in dev and test; last write wins plus telemetry in production |
 | UI-502 | Runtime report: invariant bound expired with no exit taken, or a timed transition outside the declared tolerance (tests) |
 | UI-503 | Runtime: entry-reaction chain budget exceeded. Trap in dev and test; chain cut plus telemetry in production |

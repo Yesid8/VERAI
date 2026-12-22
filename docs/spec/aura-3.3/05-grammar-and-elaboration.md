@@ -295,7 +295,7 @@ primitive urlToStr(u: Url) : Str
 | Kind | Names |
 |---|---|
 | source | the types Politeness, Step, Request, Response, NodeRef, NonEmptyStr, Url, Money, SubToken, TrapToken, NavToken and `Cap[Consent]`; the constructors of Politeness and Step; the primitives showBool, showMoney, strContains, nesToStr, urlToStr; `decode` and `encode`; direct `do` on Dom, Clock, Fetch, Storage and Navigate |
-| elaborator only | everything else: Signal, Machine, FsmDef, Held, Payload, AttrVal, Handler, VNode, TVal, TelemetryRecord and their constructors; the primitives whose names begin with sig, fsm and comp, and nodeRef and degraded; direct `do` on SigRead, SigWrite, FsmRead, FsmSend and Telemetry |
+| elaborator only | everything else: Signal, Machine, FsmDef, Held, Payload, AttrVal, Handler, VNode, TVal, TelemetryRecord and their constructors; the primitives whose names begin with sig, fsm and comp, and nodeRef and degraded; direct `do` on SigRead, SigWrite, FsmRead, FsmSend and Telemetry, and a handler, or a type `Hnd`, for one of these five |
 
 A name of the second kind in a source program is UI-408, unless the program declares it: the elaborated program carries every name of the second kind with a `$` in it, which this appendix leaves out so that it can be read, so an author's `type Block = Text(Str)` clashes with nothing. A declaration of the author that repeats a name of the first kind, a constructor `Next` for example, is E-203, reported by aura-elab. Without this rule a program could hold a signal as a value, against D15, or write `do Telemetry.log` and send a field declared `pii` with no consent, against 6.2.
 

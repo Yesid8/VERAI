@@ -26,7 +26,7 @@ A signal name may occur in exactly four positions: after `read`; on the left of 
 
 ## 3.2 Effects and ticks
 
-`read` performs sig.read; `:=` performs sig.write; a derive body is checked at the derive row `<sig.read>` and anything else in it is UI-403 (in particular a write, a send, or any host effect). Raw reference operations of the core (new, get, put), direct `do` on the four reactive labels and on Telemetry, and the primitives and types that B.2 marks "elaborator only" are not available in AURA source (UI-408): signals are the only mutable state a component has, and the reactive labels enter rows only through the prelude signatures of B.2.
+`read` performs sig.read; `:=` performs sig.write; a derive body is checked at the derive row `<sig.read>` and anything else in it is UI-403 (in particular a write, a send, or any host effect). Raw reference operations of the core (new, get, put), direct `do` on the four reactive labels and on Telemetry, a handler (or a type `Hnd`) for one of these five, and the primitives and types that B.2 marks "elaborator only" are not available in AURA source (UI-408): signals are the only mutable state a component has, and the reactive labels enter rows only through the prelude signatures of B.2.
 
 The runtime processes one stimulus per tick (2.7): writes are buffered and applied together, machine events are processed, derived signals re-evaluate in topological order, entry reactions are queued, affected instances re-render. Within a stimulus computation, reads see the values current at the start of the tick.
 
