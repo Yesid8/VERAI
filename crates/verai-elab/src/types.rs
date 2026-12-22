@@ -165,10 +165,10 @@ impl<'a> Elab<'a> {
     // ---- types -----------------------------------------------------------------------------------
 
     /// A binder inside a type, for values of the type `ty`: the name of the source, unless a variable in
-    /// scope has it.
+    /// scope has it, or one of the place that uses an alias: an argument of the alias may mention it.
     fn ty_binder(&mut self, name: &str, ty: &Type) -> Id {
         let mut id = Id::new(name);
-        if self.scope.has_id(&id) {
+        if self.scope.has_id(&id) || self.hidden.iter().any(|s| s.has_id(&id)) {
             id = self.unique(name);
         }
         self.scope.push(name, id.clone());
@@ -410,10 +410,11 @@ impl<'a> Elab<'a> {
         let vars = std::mem::replace(&mut self.ty_vars, vars);
         let rows = std::mem::take(&mut self.row_vars);
         let scope = std::mem::take(&mut self.scope);
+        self.hidden.push(scope);
         self.expanding.push((name.text.clone(), name.span));
         let t = self.ty_inner(&a.ty);
         self.expanding.pop();
-        self.scope = scope;
+        self.scope = self.hidden.pop().unwrap_or_default();
         self.row_vars = rows;
         self.ty_vars = vars;
         t

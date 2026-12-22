@@ -284,6 +284,8 @@ struct Elab<'a> {
     refining: Option<String>,
     /// The aliases being expanded, and where each is used.
     expanding: Vec<(String, Span)>,
+    /// The variables of the places that use them, which their bodies do not see.
+    hidden: Vec<scope::Scope>,
     /// The alias being expanded is the one that is declared.
     declaring_alias: bool,
     ty_nodes: usize,
@@ -337,6 +339,7 @@ impl<'a> Elab<'a> {
             unsettled: HashMap::new(),
             refining: None,
             expanding: Vec::new(),
+            hidden: Vec::new(),
             declaring_alias: false,
             ty_nodes: 0,
             too_large: false,
