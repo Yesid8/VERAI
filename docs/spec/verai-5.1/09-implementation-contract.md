@@ -216,7 +216,7 @@ DT-1 of 5.0 compared two evaluators and is retired with the big-step evaluator (
 | F-01 | Multi-shot continuations cannot duplicate a once-only value: `leaky` of E.4 is E-305 and `bad` of E.5 is E-307. |
 | F-02 | Quantification has rules: the polymorphic definitions of E.8 are accepted; an instantiation with the wrong number of arguments is E-204 and an undetermined one is E-406. |
 | F-03 | Function subtyping is covariant in the usage order: a function whose parameter has multiplicity 1 is accepted where multiplicity w is expected, and the converse is E-401. |
-| F-04 | Variable and let discipline: a multiplicity-0 variable at runtime is E-302; over-use is E-301; a let of multiplicity w whose bound computation uses a 1-bound variable is E-301. |
+| F-04 | Variable and let discipline: a multiplicity-0 variable at runtime is E-302; over-use is E-301; a once-only variable spent in the bound computation of a let and again in its body is E-301, whatever the multiplicity of the let. |
 | F-05 | A bounded quantifier with non-literal bounds is E-506. |
 | F-06 | One row semantics: with two nested handlers for the same effect the inner one handles the operation; the unifier agrees with B.5 on duplicated labels. |
 | F-07 | Logical positions are pure: an effectful condition or argument is let-bound by elaboration; a predicate that applies a non-total function is E-503. |

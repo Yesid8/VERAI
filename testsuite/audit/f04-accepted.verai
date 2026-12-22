@@ -1,0 +1,28 @@
+-- F-04, the other side of its third part (D-023): the result of a computation that spends a resource is used
+-- as often as its own type allows.
+-- EXPECTED: none
+-- UNCHECKED: (14, (6, 5))
+
+effect Ask { ask : Unit -> Int }
+
+affine type Token = Token(Int)
+
+total def eat(t: Token) : Int =
+  match t with | Token(n) => n end
+
+def once(t: Token) : Int =
+  let n:w = eat(t) in
+  n + n
+
+def resumed() : Int =
+  handle do Ask.ask () with handler Ask {
+    | return(x) => x
+    | ask(u, k) => let n = resume k(3) in n + n
+  }
+
+def erased(m:0 Int, t: Token) : Int =
+  let f:0 = fn(s: Token) => eat(s) in
+  let k:0 = m in
+  eat(t)
+
+def run() : (Int, Int, Int) = (once(Token(7)), resumed(), erased(1, Token(5)))

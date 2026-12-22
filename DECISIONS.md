@@ -712,3 +712,34 @@ fourth of E.3 lacked the `ST` that `new` performs. Their rows are now `<IO, ST, 
 Their stated codes, E-209 and E-308, do not change.
 Spec sections affected: 4.1, A.3, A.4, A.7 (steps 6 and 7), B.5, C.2, C.6, E.3 and E.10 (one
 rejected variant each), F.5 (E-210), H.2.
+
+## D-023 (2026-12-22) — Rule (Let) counts the bound computation once; erased bindings and resources
+Found when issue #54 was started. Rule (Let) of Appendix C was wrong. Approved in advance by the owner.
+1. **The factor of (Let)** (C.3, 2.4, C.9). It concluded `m * Gamma1 + c * Gamma2`, so a computation whose
+   result is bound at w counted everything it used as used many times. It rejected `copyFile` of E.3, which
+   Appendix E accepts: `closeFile(h2); closeFile(out2)` binds a Unit at w. Now `Gamma1` counts once, and zero
+   times if m = 0, because the computation is evaluated once. A result can be bound at w only if its type has
+   ceiling w, and then it holds no resource. The multishot gate, the factor c, does not change.
+   A consequence: with a written `:1` on an ordinary type, `let x:1 = 5 in let y = x in y + y` is accepted,
+   because `x` is used once. Claim V5 is about once-only types, and not about that annotation (2.2).
+2. **Multiplicity 0** (C.3, 2.4, 3.1, D.6, D.7, E-309). The old rule and the new one had the same hole, S-09 of
+   SOUNDNESS.md: `let _:0 = eat(t) in eat(t)` consumed `t` twice. If m = 0, no free variable of the bound
+   computation may have a type of ceiling 1, whatever its multiplicity: E-309. A variable of multiplicity 0
+   whose type has ceiling w is still allowed, because lemmas need it. Theorem 3.5 was false without this.
+3. **F-04** (H.8). Its third part asked for E-301 at a `let` of multiplicity w whose bound computation uses a
+   once-only variable. That contradicts E.3. **The owner authorised the change of that part, and only of that
+   one**, although the audit regressions may otherwise only be strengthened (CLAUDE.md). It now says: a
+   once-only variable spent in the bound computation of a let and again in its body is E-301, whatever the
+   multiplicity of the let. With multiplicity 0 the computation spends nothing, and point 2 applies: E-309.
+4. **Theorem 3.4** (3.1, D.7) had the old factor. It is now stated for closed values, the only ones that the
+   machine substitutes, and says why a value of ceiling w adds no use: it holds no tag.
+5. **Test of the tests** (issue #55). Without the condition of point 2, PT-4 or DT-2 must fail. The generator
+   therefore makes bindings of multiplicity 0, and total functions that match on affine types.
+Checked by: crates/verai-eval/tests/soundness.rs, on the programs of testsuite/soundness/ and of
+testsuite/audit/f04-*. Until issue #54 brings the count of uses, it checks what the machine does with them;
+the verdicts that they must have are in their headers.
+Alternatives considered: for point 1, keeping the factor and binding `_` and the names that the elaborator
+adds at 1 (`let n = resume k(()) in n + n` would still be rejected, for nothing); for point 2, a machine that
+does not evaluate the bindings of multiplicity 0 (erasure is an option, H.5, and DT-3 compares both), or
+counting what they use (an erased lemma would then spend its arguments).
+Spec sections affected: 2.4, 3.1 (Theorems 3.4 and 3.5), C.3, C.9, D.6, D.7, F.5 (E-309), H.8 (F-04).

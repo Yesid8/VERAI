@@ -1,0 +1,14 @@
+-- F-04, third part (D-023): spent in the computation of a let of multiplicity w, and again in its body.
+-- EXPECTED: E-301
+-- UNCHECKED: E-902
+
+affine type Token = Token(Int)
+
+total def eat(t: Token) : Int =
+  match t with | Token(n) => n end
+
+def f(t: Token) : Int =
+  let n:w = eat(t) in
+  n + eat(t)
+
+def run() : Int = f(Token(7))

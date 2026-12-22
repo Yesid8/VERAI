@@ -162,7 +162,7 @@ This is the complete table. 5.0 gave its table as a delta against a superseded d
 | E-306 | Multiplicity annotation above the ceiling of the binder's type |
 | E-307 | A function value or handler captures a binder of multiplicity 1 |
 | E-308 | Once-only type where an unrestricted type is required: type argument, content of `Ref`, or field of a datatype not declared `affine` |
-| E-309 | Multiplicity-0 `let` whose bound computation is neither a value nor a call of a total definition with row `<>` |
+| E-309 | Multiplicity-0 `let` whose bound computation is neither a value nor a call of a total definition with row `<>`, or has a free variable of a once-only type |
 
 **Types and effects.**
 

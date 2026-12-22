@@ -1,0 +1,14 @@
+-- S-09 (SOUNDNESS.md): a binding of multiplicity 0 spends a resource and the count of uses does not see it.
+-- EXPECTED: E-309
+-- UNCHECKED: E-902
+
+affine type Token = Token(Int)
+
+total def eat(t: Token) : Int =
+  match t with | Token(n) => n end
+
+def twice(t: Token) : Int =
+  let _:0 = eat(t) in
+  eat(t)
+
+def run() : Int = twice(Token(7))

@@ -73,3 +73,13 @@ regressions, F-01 to F-10 of H.8.
   machine of stage 1; it was in the elaborator from #44 to #45.
 - State: fixed in the specification and in the code (D-018, point 9; A.7, step 5)
 - Regression: crates/verai-eval/tests/patterns.rs::compiled_patterns_choose_the_arm_and_the_parts_that_the_source_says
+
+## S-09 (2026-12-22) — A binding of multiplicity 0 spent a resource that nobody counted
+- Claim: V5, Theorem 3.5
+- Defect: rule (Let) counts as zero what the bound computation of a `let` of multiplicity 0 uses, and the
+  machine evaluates it. With `eat`, a total function that matches on its once-only argument,
+  `let _:0 = eat(t) in eat(t)` used `t` once by the rule, and consumed it twice: E-902. The erased program
+  did not trap, so erasure changed the behaviour. Found by the owner while rule (Let) was reviewed for
+  issue #54, before the count of uses was written.
+- State: fixed in the specification by D-023; the count of uses, which applies it, is issue #54
+- Regression: crates/verai-eval/tests/soundness.rs::s09_an_erased_let_spends_no_resource
