@@ -618,3 +618,30 @@ fn an_inferred_type_that_is_too_large_is_reported() {
     );
     check(&[(&some, &[])]);
 }
+
+/// A handler whose row waits for the type parameters of the function that takes it, when one of its clauses
+/// has settled that row by giving `k` to a function. The core checker rejected what the elaborator made of
+/// these programs (E-903). Found by the audit AT-1, round 2.
+#[test]
+fn a_clause_that_settles_the_row_of_its_handler_is_not_overruled() {
+    let wth = "effect E { op : Unit -> Int }\n\
+        def wth[row r](h: Hnd(E, Int, Int, r)) : Int ! r = handle do E.op(()) with h\n";
+    let main = |clause: &str| {
+        format!(
+            "def main(c: Cap[Console]) : Unit ! <IO> =\n  \
+             let n = wth(handler E {{ | return(x) => x | op(x, k) => {clause} }}) in print(intToStr(n), c)"
+        )
+    };
+    let once = "def once(k: Cont[1](Int, Int, <IO>)) : Unit = ()\n";
+    let any = "def any[row r](k: Cont[1](Int, Int, r)) : Int ! r = resume k(2)\n";
+    let pure = "def pure(k: Cont[1](Int, Int, <>)) : Int = resume k(2)\n";
+    let program = |f: &str, clause: &str| format!("{wth}{f}{}", main(clause));
+    check(&[
+        (&program(once, "once(k); 3"), &NONE),
+        (&program(once, "once(k); print(\"p\", c); 3"), &NONE),
+        (&program(any, "print(\"p\", c); any(k)"), &NONE),
+        (&program(pure, "pure(k)"), &NONE),
+        // The clause prints, and `k` goes to a function that asks for a handler that does not.
+        (&program(pure, "print(\"p\", c); pure(k)"), &["E-403"]),
+    ]);
+}

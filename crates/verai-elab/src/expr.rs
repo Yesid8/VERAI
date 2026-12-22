@@ -13,7 +13,7 @@ use verai_core::{
     Atom, Id, Kappa, Lit, Mult, OpClause, Param, PrimOp, Row, Subst, Term, TermKind, Type,
 };
 use verai_syntax::ast::{self, BinOp, Binder, Expr, ExprKind, LetLhs, Name, UnOp};
-use verai_syntax::{Code, Span};
+use verai_syntax::{Code, Diag, Span};
 use verai_types::{Scheme, no_equality, rows};
 
 /// A `let` that is waiting for its body.
@@ -1257,15 +1257,8 @@ impl<'a> Elab<'a> {
         // handled expression performs besides the effect (D-022).
         let mut all = h.performed;
         all.push(rest);
-        let own = self.solver.rows.open(&h.row);
-        let row = self.total(all, own.as_ref(), any);
         let opened = self.solver.rows.split.len();
-        self.solver.rows.at = span;
-        let fits = match own {
-            Some(v) if h.row.labels.is_empty() => self.solver.rows.bind(&v, row),
-            _ => rows::row_leq(&row, &h.row, &mut self.solver.rows),
-        };
-        if let Err(d) = fits {
+        if let Err(d) = self.handler_row(&h.row, all, any, span) {
             self.error(d.code(), span, d.msg());
         }
         self.solver.rows.close(opened);
@@ -1283,6 +1276,26 @@ impl<'a> Elab<'a> {
         self.perform(&row, span);
         let handler = Atom::Var(x);
         Out::new(TermKind::Handle { body, handler }, result, span).fitted(want.is_some())
+    }
+
+    /// Makes `row`, that of a handler, the least one that contains what was `performed`. A clause may have
+    /// settled the unknown at its end already, by giving `k` to a function: then what was performed has
+    /// to fit in what `row` is now.
+    fn handler_row(
+        &mut self,
+        row: &Row,
+        performed: Vec<Row>,
+        report: Option<Span>,
+        at: Span,
+    ) -> Result<(), Diag> {
+        let row = self.solver.rows.apply(row);
+        let own = self.solver.rows.open(&row);
+        let least = self.total(performed, own.as_ref(), report);
+        self.solver.rows.at = at;
+        match own {
+            Some(v) if row.labels.is_empty() => self.solver.rows.bind(&v, least),
+            _ => rows::row_leq(&least, &row, &mut self.solver.rows),
+        }
     }
 
     /// The handler `e` for computations of the type `arg`. If its result type is not given it is that
@@ -1351,9 +1364,7 @@ impl<'a> Elab<'a> {
         });
         // A handler in a place that expects one with a row that is not known yet.
         if let (None, Some(given)) = (&known, &given) {
-            let row = self.total(performed.clone(), Some(&own), Some(e.span));
-            self.solver.rows.at = e.span;
-            let bound = self.solver.rows.bind(&own, row);
+            let bound = self.handler_row(&eps, performed.clone(), Some(e.span), e.span);
             let same = bound.and_then(|()| rows::row_unify(given, &eps, &mut self.solver.rows));
             if let Err(d) = same {
                 self.error(d.code(), e.span, d.msg());
