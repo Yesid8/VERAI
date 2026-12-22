@@ -1,0 +1,62 @@
+-- F-06, the evaluation half: with two handlers for one effect, the innermost one answers (B.3, D3).
+-- The comment of each definition is the value that it must have.
+
+effect Ask { ask : Unit -> Str }
+effect Other { other : Unit -> Str }
+
+
+-- "inner"
+def innermost() : Str =
+  handle (handle do Ask.ask () with handler Ask {
+            | return(x) => x
+            | ask(u, k) => resume k("inner")
+          })
+  with handler Ask {
+    | return(x) => x
+    | ask(u, k) => resume k("outer")
+  }
+
+-- "outer": the operation comes after the inner handler has returned.
+def outside() : Str =
+  handle (let x = handle "unused" with handler Ask {
+                    | return(x) => x
+                    | ask(u, k) => resume k("inner")
+                  } in
+          do Ask.ask ())
+  with handler Ask {
+    | return(x) => x
+    | ask(u, k) => resume k("outer")
+  }
+
+-- "outer, through inner": a clause runs outside its own handler.
+def clause() : Str =
+  handle (handle do Ask.ask () with handler Ask {
+            | return(x) => x
+            | ask(u, k) => let s = do Ask.ask () in resume k(s ++ ", through inner")
+          })
+  with handler Ask {
+    | return(x) => x
+    | ask(u, k) => resume k("outer")
+  }
+
+-- ("inner", "inner"): the handler is deep, so it is there again after the first operation.
+def resumed() : (Str, Str) =
+  handle (handle (do Ask.ask (), do Ask.ask ()) with handler Ask {
+            | return(x) => x
+            | ask(u, k) => resume k("inner")
+          })
+  with handler Ask {
+    | return(x) => x
+    | ask(u, k) => resume k("outer")
+  }
+
+-- "inner, past Other": a handler for another effect does not answer.
+def between() : Str =
+  handle (handle do Ask.ask () with handler Other {
+            | return(x) => x ++ ", past Other"
+            | other(u, k) => resume k("other")
+          })
+  with handler Ask {
+    | return(x) => x
+    | ask(u, k) => resume k("inner")
+  }

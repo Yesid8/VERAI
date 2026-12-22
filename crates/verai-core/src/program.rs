@@ -3,6 +3,7 @@
 use crate::{Id, PTerm, Param, Row, RowKind, Term, Type, print};
 use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
+use verai_syntax::Span;
 
 /// A constructor of a datatype.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +71,8 @@ pub struct PrimDecl {
 pub struct Def {
     /// Its name.
     pub id: Id,
+    /// Where the source writes its name.
+    pub span: Span,
     /// Marked `total`.
     pub total: bool,
     /// Its type parameters.

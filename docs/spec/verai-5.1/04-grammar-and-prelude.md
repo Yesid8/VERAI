@@ -186,7 +186,7 @@ Elaboration is type-directed: it runs together with bidirectional type inference
 
 3. **A-normalisation.** Every operand that is not an atom is bound by a fresh `let`, in left-to-right order of the source. Operands are: arguments of applications, constructors, pairs, primitives, `do`, `resume`, `new`, `get`, `put`; the handler in `handle`; the scrutinee of `match`; the condition of `if`.
 4. **Multiplicities.** A binder without a written multiplicity gets the ceiling of its type (Definition 2.2). This applies to source binders and to the fresh binders of step 3.
-5. **Patterns.** Nested patterns are compiled to nested core matches, one constructor level at a time, left to right. A match is rejected if some value of the scrutinee type matches no arm (E-207); an arm that no value can reach is the warning W-208. Literal patterns on Int and Str need a wildcard or variable arm to be exhaustive.
+5. **Patterns.** Nested patterns are compiled to nested core matches, one constructor level at a time, left to right. A match is rejected if some value of the scrutinee type matches no arm (E-207); an arm that no value can reach is the warning W-208. Literal patterns on Int and Str need a wildcard or variable arm to be exhaustive. When the variable of an arm stands for a value of an affine datatype that the comparison with earlier arms has already consumed (B.4), the elaborator builds that value again from its constructor and its fields, and binds the variable to the result.
 6. **Instantiation.** A use of a polymorphic name without explicit arguments is given them by unification against its argument types and the expected type; if they are not determined the program is rejected (E-406).
 
 The elaborator is total and, when it does not report an error, its output is accepted by the core checker; property test PT-1 holds it to that.
@@ -264,10 +264,16 @@ Integer division and modulus are those of SMT-LIB: for y != 0, `x = y * (x / y) 
 | `writeFile` | `(h: FileH, s: Str) -> FileH ! <IO>` | h; returns a fresh handle | E-901 |
 | `closeFile` | `(h: FileH) -> Unit ! <IO>` | h | |
 
+What each one does outside the program:
+
+- `print` writes `s` and a line break. `readLine` returns the next line without its line break.
+- `now` returns the milliseconds since the start of 1970 (UTC).
+- `openFile` opens a file for reading and writing, and creates it, empty, if there is none; a file that cannot be written is opened for reading only. `readFile` returns the whole content, which must be UTF-8 text. `writeFile` replaces the whole content by `s`.
+
 `new`, `get` and `put` are syntax, typed by rules (New), (Get), (Put), with row `<ST>`.
 
 An I/O failure is a trap (E-901), not a value: an optional file handle would be a once-only type argument, which D13 excludes. This is a stated limitation of the phase, not a design position.
 
 ## P.5 Unchecked mode
 
-`veraic run --unchecked` runs a program that has passed the checker without refinement obligations (stages 1 and 2 of Annex I, or by choice later). In this mode a primitive whose parameter type is refined checks that refinement at runtime and traps with E-904 when it fails: division and modulus by zero, and any call of `absurd`. Refinements on user-defined functions are not checked at runtime. With refinement checking on, E-904 is unreachable (Claim V1).
+`veraic run --unchecked` runs a program without refinement obligations. At stage 1 of Annex I there is no checker, and it runs every program that passes elaboration (A.7); from stage 2 on, the program must also have passed the checker in mode NoRefinements. In this mode a primitive whose parameter type is refined checks that refinement at runtime and traps with E-904 when it fails: division and modulus by zero, and any call of `absurd`. Refinements on user-defined functions are not checked at runtime. With refinement checking on, E-904 is unreachable (Claim V1).

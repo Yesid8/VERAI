@@ -1,21 +1,30 @@
 # STATUS.md -- updated whenever an exit criterion changes state (VERAI 5.1 Annex I.4, AURA 3.2 Annex I.7)
 
 ## Current stage
-- VERAI: **stage 1 (Run)** -- in progress. Stage 0 is closed.
+- VERAI: **stage 2 (Check)** -- not started. Stages 0 and 1 are closed.
 - AURA: **Stage S (standalone)** -- not started; it may start, because VERAI stage 0 is closed. Stage P is
   done.
 
-## VERAI stage 1 exit criteria (VERAI 5.1 Annex I.2)
-- [ ] `runCounter` of E.2 evaluates to 2
-- [ ] `allSums` of E.4 evaluates to the stated list
-- [ ] E.10 prints its line
-- [ ] Nested handlers for one effect bind innermost (the evaluation half of F-06)
-- [ ] A hand-built core term that closes a handle twice traps with E-902, and division by zero traps
-  with E-904
-- [ ] Audit regression F-09 green
+## VERAI stage 2 exit criteria (VERAI 5.1 Annex I.2)
+- [ ] E.2, E.3, E.4, E.5, E.8 and E.10 give every stated verdict
+- [ ] Every other example is accepted in mode NoRefinements
+- [ ] Each code of the name, usage and type groups of F.5, and E-106, has three golden tests
+- [ ] Audit regressions F-01, F-02, F-03, F-04, F-06 and F-08 green
+- [ ] Review regressions RV-01, RV-02, RV-03, RV-04, RV-05, RV-07, RV-10, RV-12, RV-17 and RV-18 green
+- [ ] PT-1, PT-2, PT-3, PT-4 and DT-2 green
 
-Tasks: S1-A Core and elaboration (#41, PR #44); S1-B Machine, primitives, host and `veraic run` (#42,
-depends on S1-A), which closes the stage.
+The issues of the stage are not written yet.
+
+## VERAI stage 1 (Run): closed on 2026-12-21
+Tasks: #41 (pull request #44) and #42 (pull request #45); decisions D-017 and D-018. Tests, unless
+another file is named: [exit_criteria.rs](crates/verai-eval/tests/exit_criteria.rs)
+- [x] `runCounter` of E.2 evaluates to 2
+- [x] `allSums` of E.4 evaluates to the stated list
+- [x] E.10 prints its line; also from the command line, [run.rs](crates/veraic/tests/run.rs)
+- [x] Nested handlers for one effect bind innermost (the evaluation half of F-06)
+- [x] A hand-built core term that closes a handle twice traps with E-902, and division by zero traps
+  with E-904
+- [x] Audit regression F-09 green
 
 ## VERAI stage 0 (Read): closed on 2026-12-17
 Every exit criterion is green in CI. Tasks: #1, #2, #3, #6, #7 and #9; pull requests #18, #19, #22, #26,
@@ -40,10 +49,13 @@ R-19). What it changed: D-015 and D-016. Components: [pilot/](pilot/README.md).
 - [ ] UC-1 models and baseline tool versions
 
 ## Counts
-- Tests: 35 golden by code (E-101..E-105, E-107, E-201, E-202) and 11 printed cores / 0 property (PT) / 0 differential (DT) / 0 audit regressions /
+- Tests: 35 golden by code (E-101..E-105, E-107, E-201, E-202), 11 printed cores and 7 programs with their
+  output / 0 property (PT) / 0 differential (DT) / 1 audit regression (F-09) and half of F-06 /
   2 review regressions (RV-06, RV-16)
-- DECISIONS delta since last update: D-004 to D-017
+- DECISIONS delta since last update: D-018
 - Open specification changes: #43 (threat model and contract preservation)
 - Open specification defects: #33 (AURA: no style variants for selected or checked nodes), #38 (AURA: an
   expanded combobox whose list is not rendered)
-- Benchmarks: none yet (tracked, never gated)
+- Benchmarks (tracked, never gated): the interpreter, built with `--release`, takes about 1.5 microseconds
+  for each turn of a loop `def loop(n: Int) : Int = if n = 0 then 0 else loop(n - 1)` (4.6 s of CPU for 3
+  million, on an i7-1165G7)

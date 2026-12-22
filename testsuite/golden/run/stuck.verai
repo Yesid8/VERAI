@@ -1,0 +1,6 @@
+-- A run that no rule can go on with says where and why, and has no code (B.6).
+effect Ask { ask : Unit -> Int }
+
+def main(con: Cap[Console]) : Unit ! <IO> =
+  print("before", con);
+  print(intToStr(do Ask.ask ()), con)

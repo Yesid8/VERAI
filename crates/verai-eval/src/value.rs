@@ -1,0 +1,332 @@
+//! Values (B.1), environments, and the tags of once-only values (B.4).
+
+use crate::int::Int;
+use crate::kont::Captured;
+use crate::memory::{Garbage, claim, node, release};
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+use verai_core::{Id, Lit, Term};
+
+/// The tag of a once-only value: `live` until it is consumed.
+///
+/// The tag table of B.4 maps numbers to `live` or `consumed`. Here each tag holds its own state, so
+/// the table does not grow with every operation that a program performs.
+#[derive(Clone, Debug)]
+pub struct Tag(Rc<Cell<bool>>);
+
+/// Creates and consumes tags.
+#[derive(Debug, Default)]
+pub struct Tags(());
+
+impl Tags {
+    /// A new tag, live.
+    pub fn fresh(&mut self) -> Tag {
+        Tag(Rc::new(Cell::new(true)))
+    }
+
+    /// Consumes a tag. False if it was consumed before, which is the trap E-902.
+    #[must_use]
+    pub fn consume(&mut self, t: &Tag) -> bool {
+        t.0.replace(false)
+    }
+}
+
+/// A string: one that the program writes, or one that it makes.
+#[derive(Clone, Debug)]
+pub struct Text(TextRepr);
+
+#[derive(Clone, Debug)]
+enum TextRepr {
+    Written(Arc<str>),
+    Made(Rc<Made>),
+}
+
+#[derive(Debug)]
+struct Made(String);
+
+impl Made {
+    fn size(&self) -> usize {
+        node::<Made>() + self.0.len()
+    }
+}
+
+impl Drop for Made {
+    fn drop(&mut self) {
+        release(self.size(), []);
+    }
+}
+
+impl Text {
+    /// The characters.
+    pub fn as_str(&self) -> &str {
+        match &self.0 {
+            TextRepr::Written(s) => s,
+            TextRepr::Made(s) => &s.0,
+        }
+    }
+}
+
+impl From<String> for Text {
+    fn from(s: String) -> Text {
+        let s = Made(s);
+        claim(s.size());
+        Text(TextRepr::Made(Rc::new(s)))
+    }
+}
+
+/// A function value with the variables it captures. `term` is a function of the program.
+#[derive(Debug)]
+pub struct Closure {
+    pub(crate) term: Arc<Term>,
+    pub(crate) env: Env,
+}
+
+/// A handler value with the variables it captures. `term` is a handler of the program.
+#[derive(Debug)]
+pub struct HandlerValue {
+    pub(crate) effect: Id,
+    pub(crate) term: Arc<Term>,
+    pub(crate) env: Env,
+}
+
+/// A constructor applied to values.
+#[derive(Debug)]
+pub struct DataValue {
+    /// The constructor.
+    pub ctor: Id,
+    /// Its arguments.
+    pub args: Vec<Value>,
+    /// The tag of a value of an affine datatype.
+    pub tag: Option<Tag>,
+}
+
+impl DataValue {
+    fn size(&self) -> usize {
+        node::<DataValue>() + self.args.len() * size_of::<Value>() + 16
+    }
+}
+
+/// A pair of values.
+#[derive(Debug)]
+pub struct PairValue(pub Value, pub Value);
+
+/// The value of an abstract affine type: a resource outside the program.
+#[derive(Clone, Debug)]
+pub struct Token {
+    /// Its tag.
+    pub tag: Tag,
+    /// The type it is a value of.
+    pub kind: Id,
+    /// The number that the world or the host knows the resource by.
+    pub resource: usize,
+}
+
+/// A continuation captured by an operation.
+#[derive(Debug)]
+pub struct ContValue {
+    pub(crate) captured: Captured,
+    /// The tag of the continuation of a one-shot effect.
+    pub(crate) tag: Option<Tag>,
+}
+
+/// A value of the machine (B.1).
+#[derive(Clone, Debug, Default)]
+pub enum Value {
+    /// `()`
+    #[default]
+    Unit,
+    /// `true` or `false`
+    Bool(bool),
+    /// An integer.
+    Int(Int),
+    /// A string.
+    Str(Text),
+    /// A function value.
+    Fn(Rc<Closure>),
+    /// The name of a top-level definition.
+    Global(Id),
+    /// Data.
+    Data(Rc<DataValue>),
+    /// A pair.
+    Pair(Rc<PairValue>),
+    /// A handler.
+    Handler(Rc<HandlerValue>),
+    /// A store location.
+    Loc(usize),
+    /// The capability for a permission.
+    Cap(Id),
+    /// A resource token.
+    Token(Token),
+    /// A continuation.
+    Cont(Rc<ContValue>),
+}
+
+impl Value {
+    /// The value of a literal.
+    pub fn literal(l: &Lit) -> Value {
+        match l {
+            Lit::Int(n) => Value::Int(Int::from_big(n.clone())),
+            Lit::Bool(b) => Value::Bool(*b),
+            Lit::Str(s) => Value::Str(Text(TextRepr::Written(s.clone()))),
+            Lit::Unit => Value::Unit,
+        }
+    }
+
+    /// A pair.
+    pub fn pair(a: Value, b: Value) -> Value {
+        claim(node::<PairValue>());
+        Value::Pair(Rc::new(PairValue(a, b)))
+    }
+
+    /// The constructor `ctor` applied to `args`.
+    pub fn data(ctor: Id, args: Vec<Value>, tag: Option<Tag>) -> Value {
+        let d = DataValue { ctor, args, tag };
+        claim(d.size());
+        Value::Data(Rc::new(d))
+    }
+
+    pub(crate) fn closure(term: Arc<Term>, env: Env) -> Value {
+        claim(node::<Closure>());
+        Value::Fn(Rc::new(Closure { term, env }))
+    }
+
+    pub(crate) fn continuation(captured: Captured, tag: Option<Tag>) -> Value {
+        Value::Cont(Rc::new(ContValue { captured, tag }))
+    }
+
+    pub(crate) fn handler(effect: Id, term: Arc<Term>, env: Env) -> Value {
+        claim(node::<HandlerValue>());
+        Value::Handler(Rc::new(HandlerValue { effect, term, env }))
+    }
+
+    pub(crate) fn is_node(&self) -> bool {
+        matches!(
+            self,
+            Value::Fn(_) | Value::Data(_) | Value::Pair(_) | Value::Handler(_) | Value::Cont(_)
+        )
+    }
+
+    /// What kind of value this is, for the message of a run that gets stuck.
+    pub fn describe(&self) -> &'static str {
+        match self {
+            Value::Unit => "the unit value",
+            Value::Bool(_) => "a truth value",
+            Value::Int(_) => "an integer",
+            Value::Str(_) => "a string",
+            Value::Fn(_) | Value::Global(_) => "a function",
+            Value::Data(_) => "a value of a datatype",
+            Value::Pair(_) => "a pair",
+            Value::Handler(_) => "a handler",
+            Value::Loc(_) => "a reference",
+            Value::Cap(_) => "a capability",
+            Value::Token(_) => "a resource",
+            Value::Cont(_) => "a continuation",
+        }
+    }
+
+    /// The value in the notation of the language, cut short after `depth` levels.
+    pub fn show(&self, depth: usize) -> String {
+        if depth == 0 {
+            return "...".into();
+        }
+        match self {
+            Value::Unit => "()".into(),
+            Value::Bool(b) => b.to_string(),
+            Value::Int(n) => n.to_string(),
+            Value::Str(s) => verai_syntax::quote(s.as_str()),
+            Value::Global(g) => g.to_string(),
+            Value::Pair(p) => format!("({}, {})", p.0.show(depth - 1), p.1.show(depth - 1)),
+            Value::Data(d) if d.args.is_empty() => d.ctor.to_string(),
+            Value::Data(d) => {
+                let args: Vec<String> = d.args.iter().map(|v| v.show(depth - 1)).collect();
+                format!("{}({})", d.ctor, args.join(", "))
+            }
+            _ => format!("<{}>", self.describe()),
+        }
+    }
+}
+
+impl Drop for Closure {
+    fn drop(&mut self) {
+        release(
+            node::<Closure>(),
+            [Garbage::Env(std::mem::take(&mut self.env))],
+        );
+    }
+}
+
+impl Drop for HandlerValue {
+    fn drop(&mut self) {
+        release(
+            node::<HandlerValue>(),
+            [Garbage::Env(std::mem::take(&mut self.env))],
+        );
+    }
+}
+
+impl Drop for DataValue {
+    fn drop(&mut self) {
+        let n = self.size();
+        release(n, self.args.drain(..).map(Garbage::Value));
+    }
+}
+
+impl Drop for PairValue {
+    fn drop(&mut self) {
+        let two = [&mut self.0, &mut self.1].map(|v| Garbage::Value(std::mem::take(v)));
+        release(node::<PairValue>(), two);
+    }
+}
+
+/// The variables in scope, innermost first. The core gives every binder of a definition a name of
+/// its own (D-017), so this stands for the substitution of B.1: a name is found at most once.
+#[derive(Clone, Debug, Default)]
+pub struct Env(Option<Rc<Binding>>);
+
+#[derive(Debug)]
+struct Binding {
+    name: Id,
+    value: Value,
+    next: Env,
+}
+
+impl Drop for Binding {
+    fn drop(&mut self) {
+        let value = Garbage::Value(std::mem::take(&mut self.value));
+        release(
+            node::<Binding>(),
+            [value, Garbage::Env(std::mem::take(&mut self.next))],
+        );
+    }
+}
+
+impl Env {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// This environment with `name` bound to `value`; `_` binds nothing.
+    pub(crate) fn with(self, name: &Id, value: Value) -> Env {
+        if name.is_wildcard() {
+            return self;
+        }
+        claim(node::<Binding>());
+        Env(Some(Rc::new(Binding {
+            name: name.clone(),
+            value,
+            next: self,
+        })))
+    }
+
+    pub(crate) fn get(&self, name: &Id) -> Option<&Value> {
+        let mut e = self;
+        while let Some(b) = &e.0 {
+            if b.name.same(name) || b.name == *name {
+                return Some(&b.value);
+            }
+            e = &b.next;
+        }
+        None
+    }
+}

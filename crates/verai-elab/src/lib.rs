@@ -384,6 +384,7 @@ impl<'a> Elab<'a> {
                 let (ty_params, row_params) = self.tparams(&f.tparams);
                 out.defs.push(Def {
                     id: Id::new(&f.name.text),
+                    span: f.name.span,
                     total: f.total,
                     ty_params,
                     row_params,

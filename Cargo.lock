@@ -55,6 +55,11 @@ dependencies = [
 [[package]]
 name = "verai-eval"
 version = "0.0.0"
+dependencies = [
+ "verai-core",
+ "verai-elab",
+ "verai-syntax",
+]
 
 [[package]]
 name = "verai-smt"
@@ -76,5 +81,7 @@ version = "0.0.0"
 name = "veraic"
 version = "0.0.0"
 dependencies = [
+ "verai-elab",
+ "verai-eval",
  "verai-syntax",
 ]

@@ -9,12 +9,12 @@ AURA is a language for user interfaces built on VERAI. Accessibility rules, the 
 interface and once-only resources are to be decided at compile time, and one source is to produce
 React components, CSS, stories and tests.
 
-**Status.** The syntax of VERAI is finished: you can parse and format programs. You cannot run or
-check them yet. AURA has a specification and a tested grammar, and no compiler.
+**Status.** You can parse, format and run VERAI programs. Nothing checks them before they run yet: that
+is the next stage, and the reason for the language. AURA has a specification and a tested grammar, and no compiler.
 
 | | Done | Next |
 |---|---|---|
-| VERAI | Stage 0, Read | Stage 1, Run |
+| VERAI | Stage 0, Read; stage 1, Run | Stage 2, Check |
 | AURA | Stage P, the syntax pilot | Stage S, the standalone compiler |
 
 This is an open-source project built by volunteers. Stages have an order and no dates.
@@ -46,23 +46,59 @@ $ cargo run -q -p veraic -- parse broken.verai
 broken.verai:4:7: error E-103: expected an expression, found `*`
 ```
 
+**`veraic run --unchecked`** runs a program. An effect says what a function asks for, and a handler says
+what to do about it: here `work` ticks a counter, and `main` keeps the count in a reference. The
+console is a parameter, because nothing else gives access to it. This is `ticks.verai`:
+
+```
+effect Counter { tick : Unit -> Unit ; read : Unit -> Int }
+
+def work() : Int ! <Counter> =
+  do Counter.tick ();
+  do Counter.tick ();
+  do Counter.read ()
+
+def main(con: Cap[Console]) : Unit ! <IO, ST> =
+  let c = new(0) in
+  let n = handle work() with handler Counter {
+    | return(x) => x
+    | tick(u, k) => put(c, get(c) + 1); resume k(())
+    | read(u, k) => resume k(get(c))
+  } in
+  print("ticks: " ++ intToStr(n), con)
+```
+
+```
+$ cargo run -q -p veraic -- run --unchecked ticks.verai
+ticks: 2
+```
+
+`Counter` is an effect whose operations go on once. If the clause for `tick` ended in
+`resume k(()); resume k(())`, the interpreter would notice when it happened:
+
+```
+$ cargo run -q -p veraic -- run --unchecked twice.verai
+twice.verai:12:55: error E-902: the continuation of a one-shot effect is resumed twice
+```
+
+The checker of the next stage is to refuse that program before it runs.
+
 **`veraic doc-check`** checks the specification against the code, and every cross-reference in it:
 
 ```
 $ cargo run -q -p veraic -- doc-check
-doc-check: the mirrors of Appendix A and F.5 equal docs/spec/verai-5.1, and every reference in it resolves
+doc-check: the mirrors of Appendices A, B and P and of F.5 equal docs/spec/verai-5.1, and every reference in it resolves
 ```
 
-Parsing is not checking: a program that uses a file twice, or returns text where its type says a
-number, parses today.
+Running is not checking: a program that uses a file twice, or adds a number to a text, starts today, and
+stops when it gets there. There are more programs to try in `testsuite/golden/run/`.
 
 ## What does not exist yet
 
 | What | Arrives in |
 |---|---|
-| Running programs, unchecked (`veraic run --unchecked`) | VERAI stage 1 |
 | Checking types, effects and once-only resources (`veraic check`) | VERAI stage 2 |
-| Verifying contracts with a solver (`veraic vc`) | VERAI stage 3 |
+| Verifying contracts with a solver (`veraic vc`), and running only what was verified (`veraic run`) | VERAI stage 3 |
 | The protocol with models (`veraic tclp-serve`) | VERAI stage 4 |
 | Measuring whether that protocol helps | VERAI stage 5 |
 | An AURA compiler, with accessibility rules and React output | AURA Stage S |
@@ -91,12 +127,13 @@ python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
 
 ## What is honest to say today
 
-- What the tests cover is syntax, names and the translation to the core language: the parser, the
-  formatter, the elaborator, their error codes, and the consistency of the VERAI specification.
+- What the tests cover is syntax, names, the translation to the core language and running it: the
+  parser, the formatter, the elaborator, the interpreter, their error codes, and the consistency of the
+  VERAI specification.
 - No theorem is proved. They are sketches, each with a named test that is not written yet. The only
   statement that AURA marks as proved holds by the construction of a compiler that does not exist yet.
-- Every verdict about types, effects, contracts and accessibility in the specifications was derived by
-  hand. No tool has confirmed one.
+- The interpreter gives the values that the examples of the VERAI specification state. Every verdict
+  about types, effects, contracts and accessibility was derived by hand. No tool has confirmed one.
 - Whether any of this helps a model write better code is not known. Both plans end in a measurement
   designed so that it can fail.
 
@@ -108,9 +145,9 @@ python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
 | `docs/spec/*/tools/` | The independent grammar checkers, in Python. |
 | `docs/spec/archive/` | Superseded versions, kept for history. |
 | `docs/reviews/` | Reviews, in Spanish: the one that led to VERAI 5.1, and a comparison with Rattle. |
-| `crates/` | The Rust code. Four of the eight crates are stubs until their stage. |
+| `crates/` | The Rust code. Three of the eight crates are stubs until their stage. |
 | `prelude/` | The declarations every VERAI program starts with. |
-| `testsuite/` | The programs the tests run on: examples, error codes and a corpus. |
+| `testsuite/` | The programs the tests run on: examples, error codes, programs with their output and a corpus. |
 | `pilot/` | Ten AURA components written by a model to test the syntax, unedited. |
 | `experiments/` | Where the measurement of stage 5 will go. |
 | `STATUS.md` | The current stage and its exit criteria. |

@@ -1,0 +1,4 @@
+-- A recursion that does not end is stopped with a message, and does not bring the interpreter down.
+def build(s: Str) : Str = build(s ++ s)
+
+def main(con: Cap[Console]) : Unit ! <IO> = print(build("abc"), con)

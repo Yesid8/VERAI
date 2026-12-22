@@ -76,8 +76,9 @@ fn every_golden_test_of_a_lexical_or_syntactic_code_gives_its_code_at_its_place(
             .expect("a name")
             .to_string_lossy()
             .to_string();
-        // The printed cores of Appendix E, compared by crates/verai-elab/tests/core.rs.
-        if name == "core" {
+        // The printed cores of Appendix E, compared by crates/verai-elab/tests/core.rs, and the programs
+        // with their output, compared by run.rs.
+        if name == "core" || name == "run" {
             continue;
         }
         let code = Code::lookup(&name)

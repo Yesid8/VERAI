@@ -1,0 +1,10 @@
+-- The program that the checker will reject from stage 2 on (E-301). Without it, the tag of the value
+-- catches the second use (B.4).
+affine type Ticket = Ticket(Int)
+
+def redeem(t: Ticket) : Int = match t with | Ticket(n) => n end
+
+def main(con: Cap[Console]) : Unit ! <IO> =
+  let t = Ticket(7) in
+  print(intToStr(redeem(t)), con);
+  print(intToStr(redeem(t)), con)

@@ -1,0 +1,5 @@
+-- In unchecked mode the precondition of `/` is checked when it runs (P.5).
+def main(con: Cap[Console]) : Unit ! <IO> =
+  let zero = 3 - 3 in
+  print("before", con);
+  print(intToStr(1 / zero), con)
