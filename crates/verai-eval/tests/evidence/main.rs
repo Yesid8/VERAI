@@ -17,9 +17,11 @@ use mutate::{DOUBLE, Mutator};
 use random::Random;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use verai_core::{Program, print};
+use verai_core::{Id, Program, print};
 use verai_elab::Problem;
-use verai_eval::{Machine, NoHost, Outcome, Rehearsal};
+use verai_eval::{
+    Host, HostAction, Machine, Outcome, PrimResult, Rehearsal, Store, Suspended, Tags, Value,
+};
 use verai_syntax::Diag;
 use verai_types::{Checked, check_program};
 
@@ -104,9 +106,28 @@ fn show(ds: &[Diag]) -> String {
     ds.iter().map(|d| format!("{d}\n")).collect()
 }
 
+/// A host that declares the primitives that a change to a program added, which nothing calls.
+struct Idle(String);
+
+impl Host for Idle {
+    fn prelude_extension(&self) -> &str {
+        &self.0
+    }
+
+    fn prim(&mut self, id: &Id, _: &[Value], _: &mut Store, _: &mut Tags) -> PrimResult {
+        panic!("`{id}` is called")
+    }
+
+    fn handle(&mut self, e: &Id, _: &Id, _: Value, _: Suspended, _: &mut Tags) -> HostAction {
+        panic!("`{e}` has no handler")
+    }
+}
+
 /// Runs `main` of `p` for a number of steps, and says how it ended.
 fn run(p: &Program, digest: u64) -> String {
-    let (mut host, mut world) = (NoHost, Rehearsal::default());
+    let added = p.prims.iter().filter(|q| q.id.as_str().starts_with("prim"));
+    let added = added.map(|q| format!("primitive {}() : Unit\n", q.id));
+    let (mut host, mut world) = (Idle(added.collect()), Rehearsal::default());
     let mut m = Machine::new(p, digest, &mut host, &mut world).expect("the program was changed");
     m.steps(20_000);
     m.limit(64 << 20);
