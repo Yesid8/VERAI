@@ -13,7 +13,7 @@ def readTwice() : (Int, Int) ! <Counter> =
   twice(fn(u: Unit) : Int ! <Counter> => do Counter.read ())
 
 def logged[a, row r](f: (u: Unit) -> a ! r, cap: Cap[FS]) : a ! <IO | r> =
-  let h = openFile("log.txt", cap) in
+  let h = createFile("log.txt", cap) in
   let x = f() in
   let h2 = writeFile(h, "called") in
   closeFile(h2);

@@ -554,6 +554,35 @@ fn expressions_that_extend_to_the_right() {
     );
 }
 
+/// A.4: an identifier takes the calls, fields and type arguments after it into the argument of `do`;
+/// after any other argument they belong to the result of the operation (D-020).
+#[test]
+fn the_argument_of_do() {
+    for (src, want) in [
+        ("do E.op f(4)", "(do E.op (call f 4))"),
+        ("do E.op x.a", "(do E.op (. x a))"),
+        ("do E.op (r).body", "(. (do E.op [r]) body)"),
+        ("do E.op f", "(do E.op f)"),
+        (
+            "do E.op f[Int](1).a(2)",
+            "(do E.op (call (. (call (inst f Int ; ) 1) a) 2))",
+        ),
+        ("do E.op ()(4)", "(call (do E.op ()) 4)"),
+        ("do E.op Some(1).a", "(. (do E.op (Some 1)) a)"),
+        ("do E.op get(c)(4)", "(call (do E.op (get c)) 4)"),
+        ("(do E.op f)(4)", "(call [(do E.op f)] 4)"),
+        ("do E.op ((r).body)", "(do E.op [(. [r] body)])"),
+        // The inner `do` takes the suffix, and the operators end both.
+        (
+            "do E.a do E.b f(4) + 1",
+            "(+ (do E.a (do E.b (call f 4))) 1)",
+        ),
+        ("- do E.op x.a * 2", "(* (neg (do E.op (. x a))) 2)"),
+    ] {
+        assert_eq!(e(src), want, "{src}");
+    }
+}
+
 #[test]
 fn primaries() {
     assert_eq!(e("Cons(1, Nil)"), "(Cons 1 Nil)");

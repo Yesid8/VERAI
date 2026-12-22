@@ -588,3 +588,42 @@ reject deep recursions that fit in memory); for point 9, a match that does not c
 (it changes B.4).
 Spec sections affected: A.7 (step 5), P.4, P.5, B.6, the introduction of Appendix E, README of the
 specification.
+
+## D-019 (2026-12-21) — `openFile` needs a file that exists; `createFile` makes one
+Issue #46. Approved in advance by the owners.
+Since D-018, `openFile` created a missing file, so a misspelt path was an empty file and not an error:
+with a wrong source, `copyFile` of E.3 wrote an empty string over its destination. Now:
+1. `openFile` traps with E-901 if the file does not exist. A file that cannot be written is still opened
+   for reading only.
+2. A new primitive, `createFile`, with the same type, creates the file, or opens it empty if it exists,
+   and traps with E-901 if it cannot be written.
+3. `copyFile` of E.3 uses it for `out.txt`, and `logged` of E.8 for `log.txt`. The other uses of
+   `openFile` do not change, and neither does any verdict of Appendix E: the two primitives have the same
+   type. This replaces what point 3 of D-018 says of `openFile`.
+Checked by: crates/verai-eval/tests/exit_criteria.rs (E.3 and E.8, with and without their files) and
+primitives.rs (in memory and on the files of the computer).
+Alternatives considered: `createFile` failing on a file that exists (`copyFile` could then run only
+once); keeping the content of a file that exists (a file that is created and never written would then
+hold what an earlier run left in it).
+Spec sections affected: P.1, P.4, E.3, E.8.
+
+## D-020 (2026-12-21) — The argument of `do` takes the suffixes after an identifier
+Issue #47. Approved in advance by the owners.
+The argument of `do` was a `primary`, so `do E.op f(4)` passed the function `f` and applied the result to
+4, while `do E.op Some(4)` passed `Some(4)`. Now an argument that begins with an identifier includes the
+calls, fields and type arguments after it: `do E.op f(4)` passes `f(4)` and `do E.op x.a` passes `x.a`.
+Any other argument ends where it did, so `do E.op (r).body` is still the field of the result. The other
+reading is written with parentheses: `(do E.op f)(4)`.
+No program of the repository changes its meaning: a text can only do so if an identifier that is the
+argument of a `do` is followed by `(`, `[` or `.`, and a search of the examples, the corpus, the golden
+programs, the pilot of AURA and the code of both specifications found none. AURA inherits the rule; its
+own primaries (`@n`, `read s`, `it`) begin with a keyword or a symbol and end where they did.
+The parser and both copies of the recogniser change. The code of the printer does not: it writes the
+tokens of the tree in order, which is right for the new trees; tests now hold it to that.
+Checked by: `the_argument_of_do` in crates/verai-syntax/tests/parser.rs,
+`the_argument_of_do_prints_as_it_was_read` in printer.rs, the texts added to oracle_agreement.rs and
+nesting.rs, testsuite/corpus/101-do-suffixes.verai and testsuite/golden/run/argument.verai.
+Alternatives considered: keeping the grammar and suggesting parentheses in a diagnostic (the text would
+still not mean what it looks like); suffixes after every argument (`do E.op ().body` and `do E.op (r).body`
+would change, and AURA programs put the argument in parentheses to end it there).
+Spec sections affected: A.4, A.6 (nesting limit).

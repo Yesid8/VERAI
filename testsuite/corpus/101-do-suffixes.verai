@@ -1,0 +1,7 @@
+-- The argument of `do` (A.4): an identifier takes the suffixes after it, any other argument does not.
+effect Send { send : Int -> {body: Int} }
+def arguments(f: (n: Int) -> Int, r: {code: Int}) : Int ! <Send> =
+  do Send.send f(4);
+  do Send.send r.code;
+  do Send.send same[Int](f(1));
+  do Send.send (r.code).body + do Send.send 1.body

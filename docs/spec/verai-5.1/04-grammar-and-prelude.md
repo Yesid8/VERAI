@@ -103,7 +103,8 @@ cmp     ::= add (('=' | '!=' | '<' | '<=' | '>' | '>=') add)?
 add     ::= mul (('+' | '-' | '++') mul)*                  left associative
 mul     ::= unary (('*' | '/' | '%') unary)*               left associative
 unary   ::= '!' unary | '-' unary | postfix
-postfix ::= primary ( '(' args? ')' | '[' tyargs ']' | '.' ident )*
+postfix ::= primary suffix*
+suffix  ::= '(' args? ')' | '[' tyargs ']' | '.' ident
 args    ::= expr (',' expr)*
 tyargs  ::= ty (',' ty)* (';' row (',' row)*)? | ';' row (',' row)*
 
@@ -113,16 +114,19 @@ primary ::= ident | intlit | strlit | 'true' | 'false'
           | '(' expr ')'
           | '(' expr ',' expr (',' expr)* ')'              pair; nests to the right
           | '{' ident '=' expr (',' ident '=' expr)* '}'   record
-          | 'do' tyid '.' ident primary
+          | 'do' tyid '.' ident doarg
           | 'resume' ident '(' expr ')'
           | 'new' '(' expr ')' | 'get' '(' expr ')' | 'put' '(' expr ',' expr ')'
           | 'unfold' ident '(' pterm (',' pterm)* ')'
           | 'handler' tyid '{' '|' 'return' '(' ident ')' '=>' expr
                                ('|' ident '(' ident ',' ident ')' '=>' expr)* '}'
           | hole
+doarg   ::= ident suffix* | primary                      an ident takes every suffix that follows it
 ```
 
-Function parameters in `fn` always carry their types. The argument of `do` is a primary: `do Counter.tick ()`, `do Choice.pick xs`, `do Fetch.request (r)`.
+Function parameters in `fn` always carry their types.
+
+The argument of `do` is a `doarg`. If it begins with an identifier, it includes every call, field and type argument that follows: `do Choice.pick xs` passes `xs`, `do Choice.pick upTo(4)` passes `upTo(4)`, and `do Log.write r.body` passes `r.body`. Any other argument is a primary and ends where the primary ends, so a suffix after it applies to the result of the operation: `do Counter.tick ()` passes `()`, `do Choice.pick Cons(1, Nil)` passes the list, and `do Fetch.request (r).body` is the field `body` of the result, `(do Fetch.request (r)).body`. Parentheses give the other reading in each case: `(do E.op f)(4)`, `do Fetch.request ((r).body)`.
 
 ## A.5 Patterns
 
@@ -162,7 +166,7 @@ A parenthesised `patom` is read as a term when it can be and as a parenthesised 
 
 Syntax errors. Where no production of A.2 to A.6 can continue, the error is E-104 if the input ends while a `(`, `[` or `{` is open, or if the token is a `)`, `]` or `}` that does not close the innermost one open (the `[` and `)` of a `forall` interval are not brackets for this purpose), and also if the token after the last arm of a `match` is not `end`. It is E-105 if the token is a keyword or a reserved type name where the grammar expects a name: of a declaration, definition, parameter, type parameter, constructor, field, effect, operation, permission, binder or row variable. Otherwise it is E-103, and the message says what was expected. A program with a lexical error (A.1) is not parsed, so only the lexical errors are reported.
 
-Nesting limit. A phrase is a part of a program derived from `expr`, `ty`, `pat`, `pred` or `pterm`, or from a nonterminal through which they derive their alternatives (`seq` to `primary`, `tyapp` and `tyatom`, `pimp` to `patom`, `pmul` to `pprim`). Each application of a binary operator, read with the associativity given above, and each suffix of a `postfix` is a phrase of its own; phrases that span the same tokens are one phrase. The nesting depth of a program is the largest number of its phrases that can be listed so that each lies strictly inside the one before; `((x))` has depth 3, and so does `let a = 1 in let b = 2 in x`. A program whose nesting depth exceeds 1024 is rejected with E-107, once for each declaration that nests that deep. Reading a declaration from left to right, its depth exceeds the limit at the first token after which every declaration that begins with the tokens read so far nests more than 1024 deep: 1024 times `(` can still become a declaration of depth 1024, since the innermost pair can be the phrase `()`, and a 1025th `(` exceeds the limit. The first fault of a declaration is the one reported: E-107 at that token if it comes before the token at which no production can continue, and the syntax error otherwise. Lists are not nesting: a call may have any number of arguments, a `match` any number of arms, a program any number of declarations.
+Nesting limit. A phrase is a part of a program derived from `expr`, `ty`, `pat`, `pred` or `pterm`, or from a nonterminal through which they derive their alternatives (`seq` to `primary` and `doarg`, `tyapp` and `tyatom`, `pimp` to `patom`, `pmul` to `pprim`). Each application of a binary operator, read with the associativity given above, and each `suffix` of a `postfix` or a `doarg` is a phrase of its own; phrases that span the same tokens are one phrase. The nesting depth of a program is the largest number of its phrases that can be listed so that each lies strictly inside the one before; `((x))` has depth 3, and so does `let a = 1 in let b = 2 in x`. A program whose nesting depth exceeds 1024 is rejected with E-107, once for each declaration that nests that deep. Reading a declaration from left to right, its depth exceeds the limit at the first token after which every declaration that begins with the tokens read so far nests more than 1024 deep: 1024 times `(` can still become a declaration of depth 1024, since the innermost pair can be the phrase `()`, and a 1025th `(` exceeds the limit. The first fault of a declaration is the one reported: E-107 at that token if it comes before the token at which no production can continue, and the syntax error otherwise. Lists are not nesting: a call may have any number of arguments, a `match` any number of arms, a program any number of declarations.
 
 ## A.7 Elaboration to the core
 
@@ -215,6 +219,7 @@ primitive print(s: Str, c: Cap[Console]) : Unit ! <IO>
 primitive readLine(c: Cap[Console]) : Str ! <IO>
 primitive now(c: Cap[Clock]) : Int ! <IO>
 primitive openFile(path: Str, c: Cap[FS]) : FileH ! <IO>
+primitive createFile(path: Str, c: Cap[FS]) : FileH ! <IO>
 primitive readFile(h: FileH) : (Str, FileH) ! <IO>
 primitive writeFile(h: FileH, s: Str) : FileH ! <IO>
 primitive closeFile(h: FileH) : Unit ! <IO>
@@ -259,7 +264,8 @@ Integer division and modulus are those of SMT-LIB: for y != 0, `x = y * (x / y) 
 | `print` | `(s: Str, c: Cap[Console]) -> Unit ! <IO>` | | |
 | `readLine` | `(c: Cap[Console]) -> Str ! <IO>` | | E-901 at end of input |
 | `now` | `(c: Cap[Clock]) -> Int ! <IO>` | | |
-| `openFile` | `(path: Str, c: Cap[FS]) -> FileH ! <IO>` | | E-901 if the file cannot be opened |
+| `openFile` | `(path: Str, c: Cap[FS]) -> FileH ! <IO>` | | E-901 if the file does not exist or cannot be opened |
+| `createFile` | `(path: Str, c: Cap[FS]) -> FileH ! <IO>` | | E-901 if the file cannot be written |
 | `readFile` | `(h: FileH) -> (Str, FileH) ! <IO>` | h; returns a fresh handle | E-901 |
 | `writeFile` | `(h: FileH, s: Str) -> FileH ! <IO>` | h; returns a fresh handle | E-901 |
 | `closeFile` | `(h: FileH) -> Unit ! <IO>` | h | |
@@ -268,7 +274,8 @@ What each one does outside the program:
 
 - `print` writes `s` and a line break. `readLine` returns the next line without its line break.
 - `now` returns the milliseconds since the start of 1970 (UTC).
-- `openFile` opens a file for reading and writing, and creates it, empty, if there is none; a file that cannot be written is opened for reading only. `readFile` returns the whole content, which must be UTF-8 text. `writeFile` replaces the whole content by `s`.
+- `openFile` opens a file that exists for reading and writing; if the file cannot be written, it is opened for reading only. `createFile` creates a file, or empties it if it exists, and opens it for reading and writing.
+- `readFile` returns the whole content, which must be UTF-8 text. `writeFile` replaces the whole content by `s`.
 
 `new`, `get` and `put` are syntax, typed by rules (New), (Get), (Put), with row `<ST>`.
 

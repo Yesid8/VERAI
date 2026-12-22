@@ -17,6 +17,7 @@ primitive print(s: Str, c: Cap[Console]) : Unit ! <IO>
 primitive readLine(c: Cap[Console]) : Str ! <IO>
 primitive now(c: Cap[Clock]) : Int ! <IO>
 primitive openFile(path: Str, c: Cap[FS]) : FileH ! <IO>
+primitive createFile(path: Str, c: Cap[FS]) : FileH ! <IO>
 primitive readFile(h: FileH) : (Str, FileH) ! <IO>
 primitive writeFile(h: FileH, s: Str) : FileH ! <IO>
 primitive closeFile(h: FileH) : Unit ! <IO>

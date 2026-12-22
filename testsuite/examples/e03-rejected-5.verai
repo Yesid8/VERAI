@@ -11,7 +11,7 @@ def copyFile(cap: Cap[FS]) : Unit ! <IO> =
   let h = openFile("in.txt", cap) in
   let (s, h2) = readFile(h) in
   let (s2, h3) = readFile(h) in
-  let out = openFile("out.txt", cap) in
+  let out = createFile("out.txt", cap) in
   let out2 = writeFile(out, s) in
   closeFile(h2);
   closeFile(out2)

@@ -62,7 +62,7 @@ def good(cap: Cap[FS]) : Unit ! <IO> =
 def copyFile(cap: Cap[FS]) : Unit ! <IO> =
   let h = openFile("in.txt", cap) in
   let (s, h2) = readFile(h) in
-  let out = openFile("out.txt", cap) in
+  let out = createFile("out.txt", cap) in
   let out2 = writeFile(out, s) in
   closeFile(h2);
   closeFile(out2)
@@ -241,7 +241,7 @@ def readTwice() : (Int, Int) ! <Counter> =
   twice(fn(u: Unit) : Int ! <Counter> => do Counter.read ())
 
 def logged[a, row r](f: (u: Unit) -> a ! r, cap: Cap[FS]) : a ! <IO | r> =
-  let h = openFile("log.txt", cap) in
+  let h = createFile("log.txt", cap) in
   let x = f() in
   let h2 = writeFile(h, "called") in
   closeFile(h2);

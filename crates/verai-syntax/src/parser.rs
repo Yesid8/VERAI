@@ -1650,8 +1650,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         }
     }
 
-    /// `unary ::= '!' unary | '-' unary | postfix` and
-    /// `postfix ::= primary ( '(' args? ')' | '[' tyargs ']' | '.' ident )*`
+    /// `unary ::= '!' unary | '-' unary | postfix`
     fn operand(&mut self) -> Result<Expr<S::Ext>, Diag> {
         let nest = self.nest;
         let mut prefix = Vec::new();
@@ -1664,23 +1663,7 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             prefix.push((op, self.bump().span));
             self.open(true)?;
         }
-        let outer = self.window();
-        let mut e = self.primary()?;
-        let mut peak = self.end_window(outer);
-        loop {
-            let f: Suffix<'a, S> = match self.peek().kind {
-                TokenKind::Sym(Sym::LParen) => Self::call_suffix,
-                TokenKind::Sym(Sym::LBracket) => Self::tyapp_suffix,
-                TokenKind::Sym(Sym::Dot) => Self::field_suffix,
-                _ => break,
-            };
-            // The suffix encloses `e`: the deepest level of the result is that of `e` one level
-            // down, or of what the suffix holds.
-            let outer = self.window();
-            let r = f(self, e, peak);
-            peak = self.end_window(outer);
-            e = r?;
-        }
+        let mut e = self.postfix()?;
         self.nest = nest;
         while let Some((op, span)) = prefix.pop() {
             e = Expr {
@@ -1692,6 +1675,28 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             };
         }
         Ok(e)
+    }
+
+    /// `postfix ::= primary suffix*`, with
+    /// `suffix ::= '(' args? ')' | '[' tyargs ']' | '.' ident`
+    fn postfix(&mut self) -> Result<Expr<S::Ext>, Diag> {
+        let outer = self.window();
+        let mut e = self.primary()?;
+        let mut peak = self.end_window(outer);
+        loop {
+            let f: Suffix<'a, S> = match self.peek().kind {
+                TokenKind::Sym(Sym::LParen) => Self::call_suffix,
+                TokenKind::Sym(Sym::LBracket) => Self::tyapp_suffix,
+                TokenKind::Sym(Sym::Dot) => Self::field_suffix,
+                _ => return Ok(e),
+            };
+            // The suffix encloses `e`: the deepest level of the result is that of `e` one level
+            // down, or of what the suffix holds.
+            let outer = self.window();
+            let r = f(self, e, peak);
+            peak = self.end_window(outer);
+            e = r?;
+        }
     }
 
     /// `'(' args? ')'` after a postfix expression whose deepest level is `peak`.
@@ -1891,10 +1896,10 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
         })
     }
 
-    /// `'do' tyid '.' ident primary`
+    /// `'do' tyid '.' ident doarg`, with `doarg ::= ident suffix* | primary`
     fn do_expr(&mut self) -> Result<Expr<S::Ext>, Diag> {
-        // The argument of `do` is a `primary`, so a chain `do E.a do E.b ...` does not go through
-        // `parse_expr`; it is read by iteration and folded from the right.
+        // A chain `do E.a do E.b ...` does not go through `parse_expr`; it is read by iteration and
+        // folded from the right.
         let nest = self.nest;
         let mut heads = Vec::new();
         while self.at_keyword(Keyword::Do) {
@@ -1905,7 +1910,13 @@ impl<'a, S: SyntaxExt> Parser<'a, S> {
             let op = self.expect_ident()?;
             heads.push((start, effect, op));
         }
-        let mut e = self.primary()?;
+        // An identifier takes the suffixes after it; after any other argument they belong to the
+        // result of the operation.
+        let mut e = if matches!(self.peek().kind, TokenKind::Ident(_)) {
+            self.postfix()?
+        } else {
+            self.primary()?
+        };
         self.nest = nest;
         while let Some((start, effect, op)) = heads.pop() {
             e = Expr {

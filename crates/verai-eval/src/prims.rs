@@ -134,13 +134,14 @@ pub(crate) enum Named {
     ReadLine,
     Now,
     OpenFile,
+    CreateFile,
     ReadFile,
     WriteFile,
     CloseFile,
 }
 
 /// The primitives with a name, in the order of P.1. `veraic doc-check` compares them (D23).
-pub const PRIMITIVES: [&str; 10] = [
+pub const PRIMITIVES: [&str; 11] = [
     "strLen",
     "intToStr",
     "absurd",
@@ -148,6 +149,7 @@ pub const PRIMITIVES: [&str; 10] = [
     "readLine",
     "now",
     "openFile",
+    "createFile",
     "readFile",
     "writeFile",
     "closeFile",
@@ -155,7 +157,7 @@ pub const PRIMITIVES: [&str; 10] = [
 
 impl Named {
     /// In the order of [`PRIMITIVES`].
-    const ALL: [Named; 10] = [
+    const ALL: [Named; 11] = [
         Named::StrLen,
         Named::IntToStr,
         Named::Absurd,
@@ -163,6 +165,7 @@ impl Named {
         Named::ReadLine,
         Named::Now,
         Named::OpenFile,
+        Named::CreateFile,
         Named::ReadFile,
         Named::WriteFile,
         Named::CloseFile,
@@ -238,9 +241,12 @@ pub(crate) fn named(
         }
         (Named::ReadLine, [c]) if cap(c, "Console") => str(world.read_line().map_err(failed)?),
         (Named::Now, [c]) if cap(c, "Clock") => Value::Int(Int::from(world.now().map_err(failed)?)),
-        (Named::OpenFile, [Value::Str(path), c]) if cap(c, "FS") => {
+        (Named::OpenFile | Named::CreateFile, [Value::Str(path), c]) if cap(c, "FS") => {
             let path = path.as_str();
-            let opened = world.open(path);
+            let opened = match p {
+                Named::OpenFile => world.open(path),
+                _ => world.create(path),
+            };
             let n = opened.map_err(|e| {
                 let path = verai_syntax::quote(path);
                 Halt::Trap(Code::E901, format!("`{name}` of {path}: {e}"))

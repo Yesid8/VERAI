@@ -7,7 +7,7 @@ def copyFile(cap:w Cap[FS]) : Unit ! <IO> =
   let $1 = readFile(h) in
   match $1 with {
     (s, h2) =>
-      let out = openFile("out.txt", cap) in
+      let out = createFile("out.txt", cap) in
       let out2 = writeFile(out, s) in
       let _ = closeFile(h2) in
       closeFile(out2)

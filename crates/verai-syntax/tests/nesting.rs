@@ -40,6 +40,8 @@ fn nested(kind: &str, d: usize) -> (String, usize) {
         "minus" => ("- ", "1", "", 1),
         "plus" => ("", "1", " + 1", 1),
         "calls" => ("", "g", "()", 1),
+        "calls in do" => ("", "do E.op g", "()", 1),
+        "calls of do" => ("", "do E.op ()", "()", 1),
         "implies" => ("v > 0 ==> ", "true", "", 1),
         "pterm sum" => ("", "v", " + 1", 1),
         _ => panic!("unknown kind {kind}"),
@@ -59,7 +61,7 @@ fn nested(kind: &str, d: usize) -> (String, usize) {
     (src, per_step)
 }
 
-const KINDS: [&str; 27] = [
+const KINDS: [&str; 29] = [
     "paren",
     "call",
     "ctor",
@@ -85,6 +87,8 @@ const KINDS: [&str; 27] = [
     "minus",
     "plus",
     "calls",
+    "calls in do",
+    "calls of do",
     "implies",
     "pterm sum",
 ];
