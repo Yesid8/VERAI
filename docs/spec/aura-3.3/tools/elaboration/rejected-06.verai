@@ -1,0 +1,2 @@
+-- E-401: 3.1, signal props. The type of the bound signal is the declared one, not a subtype: a signal is read and written.
+def r6(p: { s : Signal Percentage }) : Signal Int = p.s

@@ -1,7 +1,7 @@
 # Contributing
 
 VERAI and AURA are built by volunteers from two specifications: docs/spec/verai-5.1/ and
-docs/spec/aura-3.2/. Read the README of the one you want to work on first.
+docs/spec/aura-3.3/. Read the README of the one you want to work on first.
 
 ## The workflow, in six steps
 

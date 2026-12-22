@@ -1,0 +1,6 @@
+-- E-403: B.3, guards. A failed guard cannot perform telemetry itself: it runs during render. That is what `degraded` is for.
+def r3(s: Str) : VNode ! <SigRead, FsmRead> =
+  match guard_NonEmptyStr(s) with
+  | Left(v) => Text(nesToStr(v))
+  | Right(raw) => do Telemetry.log { schema = "Aura", name = "degradation", fields = Nil }; Text("")
+  end

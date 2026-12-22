@@ -1,0 +1,2 @@
+-- E-401: B.3, machines. The definition of a machine is a function, so `fsmNew` takes its result, `def_DD()`.
+def r4(u: Unit) : Str ! <SigRead, FsmRead> = let d = fsmNew(def_DD) in "x"

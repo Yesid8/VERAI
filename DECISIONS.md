@@ -1017,3 +1017,32 @@ them. The repair is of the specification only; the code belongs to stage 3.
    list that holds only naturals, and whose type is `List Int`, cannot be unfolded with.
 3. The examples E.6, E.7 and E.9 keep their verdicts: their lemmas unfold other functions, and their arguments have
    the type of the parameter, down to the parts.
+
+## D-027 (2026-12-22) — AURA 3.3 supersedes AURA 3.2
+Normative AURA source is now docs/spec/aura-3.3/ (start at README.md); docs/spec/aura-3.2/ moved to
+docs/spec/archive/. The owner asked for the review and for the new version; two reviewers worked on it apart
+from each other, one attacking the claims and one comparing with Rattle. Their findings and what each changed
+are in section 0.5 of the new version (R-25 to R-42, D34 to D47), and the review, in Spanish, is
+docs/reviews/Revision_AURA_3_2.md.
+
+What the owner should know was wrong in 3.2: contrast was checked for one interaction state at a time;
+browsers painted colours other than those the analysis had resolved; controls without a name were accepted;
+claim U3 (no cycles among derived signals) was false; source could call the primitives of the elaborator and
+so skip the consent gate; and eight forms of table B.3 did not type-check in VERAI 5.1.
+
+What was run: the recogniser, on Appendix E and pilot/; `veraic check`, on Appendix B and on elaborations
+written by hand (docs/spec/aura-3.3/tools/elaboration/, now in CI); and pages written by hand from Part VIII,
+in Chrome 153 with axe-core 4.14.1. There is still no AURA compiler, and no verdict of Appendix E comes from
+a tool.
+
+The first text of 3.3 was attacked in turn: 22 more defects, 3 of them critical, all repaired. That last repair
+has not been attacked; the attack rounds of I.2 are where it will be.
+
+It closes #33 (the variant `on selected`) and #38 (a combobox whose list is not rendered has
+`aria-expanded="false"`; 2.7).
+Alternatives considered: patches to 3.2 in place (rejected: verdicts and tables change, and 3.2's own rule
+asks for a new number); 4.0 (rejected: the foundation is the same); waiting for Stage S to find these
+(rejected: aura-a11y and aura-elab would have been written against rules that cannot work).
+The number 3.3, which 3.2 had reserved for the cycle after UC-1, is taken by this revision; that cycle has no
+number now.
+Spec sections affected (AURA): all ten files. VERAI 5.1: none.

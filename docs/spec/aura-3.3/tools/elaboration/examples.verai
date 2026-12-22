@@ -1,0 +1,121 @@
+-- Elaborations of examples of Appendix E, written by hand from table B.3 of AURA 3.3.
+-- `$` is not a character of VERAI source, so the generated name F$State is written F_State here.
+
+-- E.1: the wrapper of a component with guarded props, at a call that has only base types. The fallbacks are closed.
+alias Percentage = {x: Int | 0 <= x && x <= 100}
+alias Progress_Props = { progress : Percentage, ariaLabel : NonEmptyStr }
+def core_Progress(p: Progress_Props) : VNode ! <SigRead, FsmRead> =
+  Element("div", Cons(("role", AStr("progressbar")), Cons(("aria-label", AStr(nesToStr(p.ariaLabel))),
+    Cons(("aria-valuenow", AInt(p.progress)), Nil))), Nil, "aura-Progress-track", Nil)
+def guard_NonEmptyStr(s: Str) : Either NonEmptyStr Str = if s = "" then Right(s) else Left(MkNES(s))
+def guard_Percentage(n: Int) : Either Percentage Int = if 0 <= n && n <= 100 then Left(n) else Right(n)
+def fallback_Progress_progress(u: Unit) : VNode = Text("Progress unavailable")
+def fallback_Progress_ariaLabel(u: Unit) : VNode = Text("Progress unavailable")
+def caller_E1(p: { n : Int, name : Str }) : VNode ! <SigRead, FsmRead> =
+  match guard_Percentage(p.n) with
+  | Right(raw) => degraded("Progress", "progress", "fail_closed"); fallback_Progress_progress(())
+  | Left(v) => match guard_NonEmptyStr(p.name) with
+    | Right(raw) => degraded("Progress", "ariaLabel", "fail_closed"); fallback_Progress_ariaLabel(())
+    | Left(name) => compInstance[Progress_Props]("0", "", core_Progress, { progress = v, ariaLabel = name })
+    end
+  end
+
+-- E.4: a handler of the listbox that moves the focus among the items of other components.
+alias Choice_Props = { label : NonEmptyStr, selected : Bool, onPick : (Unit -w-> Unit ! <SigWrite>) }
+def core_Choice(p: Choice_Props) : VNode ! <SigRead, FsmRead> =
+  Element("div", Cons(("role", AStr("option")), Cons(("aria-selected", ABool(p.selected)), Cons(("tabindex", AStr("-1")), Nil))),
+    Cons(("onClick", fn(q: Payload) : Unit ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry> => match q with | PUnit => p.onPick(()) | _ => () end),
+    Cons(("onKeyDown", fn(q: Payload) : Unit ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry> => match q with
+      | PStr(k) => (if k = "Enter" || k = " " then p.onPick(()) else ()) | _ => () end), Nil)),
+    "aura-Choice-opt", Cons(Text(nesToStr(p.label)), Nil))
+def core_FruitPicker(p: Unit) : VNode ! <SigRead, FsmRead> =
+  let picked = sigNew[Str]("apple") in
+  let box = nodeRef("box", "") in
+  Element("div", Cons(("role", AStr("listbox")), Cons(("tabindex", AStr("0")), Nil)),
+    Cons(("onKeyDown", fn(q: Payload) : Unit ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry> => match q with
+      | PStr(k) => (if k = "ArrowDown" then do Dom.focusItem (box, Next)
+                    else if k = "ArrowUp" then do Dom.focusItem (box, Previous)
+                    else if k = "Home" then do Dom.focusItem (box, First)
+                    else if k = "End" then do Dom.focusItem (box, Last) else ()) | _ => () end), Nil),
+    "aura-FruitPicker-box",
+    Cons(compInstance("0", "", core_Choice, { label = MkNES("Apple"), selected = sigRead(picked) = "apple",
+                                             onPick = fn(u: Unit) => sigWrite(picked, "apple") }), Nil))
+
+-- E.6: a once-only token, held by the runtime between mount and unmount; and a pair of tokens.
+def decode_Int(s: Str) : Option Int = None
+def core_PriceTicker(p: { symbol : NonEmptyStr, feed : Url }) : VNode ! <SigRead, FsmRead> =
+  let price = sigNew[Int](0) in
+  compLifecycle(
+    fn(u: Unit) : Held ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry> => HSub(do Fetch.subscribe (p.feed, fn(msg: Str) =>
+      match decode_Int(msg) with | Some(v) => sigWrite(price, v) | None => () end)),
+    fn(h: Held) : Unit ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry> => match h with | HSub(tok) => do Fetch.unsubscribe tok | _ => () end);
+  Element("p", Nil, Nil, "aura-PriceTicker-line", Cons(Text(intToStr(sigRead(price))), Nil))
+def core_TwoTokens(p: { feed : Url }) : VNode ! <SigRead, FsmRead> =
+  let sheet = nodeRef("sheet", "") in
+  compLifecycle(
+    fn(u: Unit) : Held ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry> => let s = do Fetch.subscribe (p.feed, fn(m: Str) => ()) in let t = do Dom.trapFocus sheet in HBoth(HSub(s), HTrap(t)),
+    fn(h: Held) : Unit ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry> => match h with
+      | HBoth(HSub(x1), HTrap(x2)) => let x = (x1, x2) in let (s, t) = x in do Fetch.unsubscribe s; do Dom.releaseFocus t
+      | _ => () end);
+  Text("")
+
+-- E.10: constructors carry the name of their machine; a composite reads its context through the pair; clocks have
+-- numbers; the last arm covers the dead pairs that no clause may name. DialogT is Dialog with a timed state, for the clocks.
+type DialogT_State = DialogT_S_Closed | DialogT_S_Opened
+type DialogT_Event = DialogT_E_Open | DialogT_E_Close | DialogT_E_after0
+type Loader_State = Loader_S_Idle | Loader_S_Busy | Loader_S_Loaded
+type Loader_Event = Loader_E_Open | Loader_E_Finish | Loader_E_Close
+alias DialogT_Ctx = { opened : Int }
+alias Loader_Ctx = Unit
+def def_DialogT() : FsmDef DialogT_State DialogT_Event DialogT_Ctx =
+  { init = DialogT_S_Closed, ctx0 = { opened = 0 },
+    delta = fn(t: (DialogT_State, DialogT_Event, DialogT_Ctx)) => match t with
+      | (DialogT_S_Closed, DialogT_E_Open, c) => Some((DialogT_S_Opened, { opened = c.opened + 1 }, Cons(0, Nil)))
+      | (DialogT_S_Opened, DialogT_E_Close, c) => Some((DialogT_S_Closed, c, Nil))
+      | (DialogT_S_Opened, DialogT_E_after0, c) => Some((DialogT_S_Closed, c, Nil))
+      | _ => None end,
+    timers = Cons((DialogT_S_Opened, 0, 60000, DialogT_E_after0), Nil), bounds = Cons((DialogT_S_Opened, 0, 60000), Nil) }
+def def_Loader() : FsmDef Loader_State Loader_Event Loader_Ctx =
+  { init = Loader_S_Idle, ctx0 = (),
+    delta = fn(t: (Loader_State, Loader_Event, Loader_Ctx)) => match t with
+      | (Loader_S_Idle, Loader_E_Open, c) => Some((Loader_S_Busy, c, Nil))
+      | (Loader_S_Busy, Loader_E_Finish, c) => Some((Loader_S_Loaded, c, Nil))
+      | (Loader_S_Busy, Loader_E_Close, c) => Some((Loader_S_Idle, c, Nil))
+      | (Loader_S_Loaded, Loader_E_Close, c) => Some((Loader_S_Idle, c, Nil))
+      | _ => None end,
+    timers = Nil, bounds = Nil }
+alias DD_State = (DialogT_State, Loader_State)
+type DD_Event = DD_E_Open | DD_E_Close | DD_E_Finish | DD_E_DialogT_after0
+alias DD_Ctx = (DialogT_Ctx, Loader_Ctx)
+def def_DD() : FsmDef DD_State DD_Event DD_Ctx =
+  let a = def_DialogT() in
+  let b = def_Loader() in
+  let da = a.delta in
+  let db = b.delta in
+  { init = (a.init, b.init), ctx0 = (a.ctx0, b.ctx0),
+    delta = fn(t: (DD_State, DD_Event, DD_Ctx)) => match t with
+      | ((sa, sb), DD_E_Open, (ca, cb)) => match (da((sa, DialogT_E_Open, ca)), db((sb, Loader_E_Open, cb))) with
+          | (Some((ta, xa, ra)), Some((tb, xb, rb))) => Some(((ta, tb), (xa, xb), ra)) | _ => None end
+      | ((sa, sb), DD_E_Close, (ca, cb)) => match (da((sa, DialogT_E_Close, ca)), db((sb, Loader_E_Close, cb))) with
+          | (Some((ta, xa, ra)), Some((tb, xb, rb))) => Some(((ta, tb), (xa, xb), ra)) | _ => None end
+      | ((sa, sb), DD_E_Finish, (ca, cb)) => match db((sb, Loader_E_Finish, cb)) with
+          | Some((tb, xb, rb)) => Some(((sa, tb), (ca, xb), Nil)) | None => None end
+      | ((sa, sb), DD_E_DialogT_after0, (ca, cb)) => match da((sa, DialogT_E_after0, ca)) with
+          | Some((ta, xa, ra)) => Some(((ta, sb), (xa, cb), ra)) | None => None end
+      end,
+    timers = Cons(((DialogT_S_Opened, Loader_S_Idle), 0, 60000, DD_E_DialogT_after0), Cons(((DialogT_S_Opened, Loader_S_Busy), 0, 60000, DD_E_DialogT_after0),
+             Cons(((DialogT_S_Opened, Loader_S_Loaded), 0, 60000, DD_E_DialogT_after0), Nil))),
+    bounds = Cons(((DialogT_S_Opened, Loader_S_Busy), 0, 60000), Nil) }
+def core_Details(p: { summary : NonEmptyStr }) : VNode ! <SigRead, FsmRead> =
+  let d = fsmNew(def_DD()) in
+  let close = nodeRef("close", "") in
+  fsmOnEnter(d, fn(s: DD_State) : Bool => match s with | (DialogT_S_Opened, Loader_S_Busy) => true | _ => false end,
+    fn(u: Unit) : Unit ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry> => do Dom.focus close; fsmSend(d, DD_E_Finish));
+  let ctx = fsmCtx(d) in
+  let n = match ctx with | (ca, cb) => ca.opened end in
+  match fsmState(d) with
+  | (DialogT_S_Closed, _) => Text("closed")
+  | (DialogT_S_Opened, Loader_S_Busy) => Text("loading")
+  | (DialogT_S_Opened, Loader_S_Loaded) => Text(nesToStr(p.summary) ++ intToStr(n))
+  | _ => Text("")
+  end

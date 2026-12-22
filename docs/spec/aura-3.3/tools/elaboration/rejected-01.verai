@@ -1,0 +1,8 @@
+-- E-207: B.3, render clauses. Without the last arm the match does not cover the dead pair (Opened, Idle), which no clause may name.
+def r1(u: Unit) : Str ! <SigRead, FsmRead> =
+  let d = fsmNew(def_DD()) in
+  match fsmState(d) with
+  | (DialogT_S_Closed, _) => "closed"
+  | (DialogT_S_Opened, Loader_S_Busy) => "loading"
+  | (DialogT_S_Opened, Loader_S_Loaded) => "loaded"
+  end
