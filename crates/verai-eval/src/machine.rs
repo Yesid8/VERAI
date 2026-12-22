@@ -4,18 +4,18 @@
 //! instead, which H.5 permits (DECISIONS.md D-018): a configuration is a term with the environment
 //! that closes it, or a value, and a frame stack. Each step below names the rule that it is.
 
-use crate::given::{Declared, once_only};
+use crate::given::Declared;
 use crate::host::{Host, HostAction, PrimResult, Suspended};
 use crate::kont::{Kont, Top};
 use crate::memory;
 use crate::prims::{self, Named};
 use crate::value::{Env, Tags, Value};
 use crate::world::World;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use verai_core::{Arm, Atom, CorePat, Id, Lit, Param, PrimOp, Program, Row, Term, TermKind, Type};
-use verai_syntax::ast::DeclKind;
+use verai_syntax::ast::{Decl, DeclKind};
 use verai_syntax::{Code, Diag, FileId, Span, parse_source};
 
 /// The rules of B.3 and B.4, in the order of the document. `veraic doc-check` compares them (D23).
@@ -113,8 +113,8 @@ impl Store {
     /// A new location that holds `v`. `None` if `v` can be used once: a location holds no such value, and
     /// the machine stops with E-903 after the primitive.
     pub fn new_location(&mut self, v: Value) -> Option<Value> {
-        self.refused |= once_only(&v);
-        (!once_only(&v)).then(|| self.allocate(v))
+        self.refused |= v.is_once_only();
+        (!v.is_once_only()).then(|| self.allocate(v))
     }
 
     pub(crate) fn allocate(&mut self, v: Value) -> Value {
@@ -134,7 +134,7 @@ impl Store {
     /// and then the machine stops with E-903 after the primitive.
     #[must_use]
     pub fn put(&mut self, loc: &Value, v: Value) -> bool {
-        let done = !once_only(&v) && self.write(loc, v);
+        let done = !v.is_once_only() && self.write(loc, v);
         self.refused |= !done;
         done
     }
@@ -214,14 +214,11 @@ impl<'a> Machine<'a> {
                 host_effects.insert(e.name.text.clone());
             }
         }
-        // They are the ones that the program was checked with.
-        let mut checked_with = program.effects.iter().filter(|e| e.host);
-        let known = checked_with.clone().count() == host_effects.len()
-            && checked_with.all(|e| host_effects.contains(e.label.as_str()));
-        if !known {
+        // The program was checked with this host.
+        if declared_by(&extension.decls) != assumed_by(program) {
             let start = Span::point(FileId(1), 0);
-            let msg = "the effects of this host are not those of the host that the program was \
-                       checked with";
+            let msg = "the effects and primitives of this host are not those of the host that the \
+                       program was checked with";
             return Err(Diag::new(Code::E903, start, msg));
         }
         let defs = program.defs.iter().map(|d| {
@@ -305,6 +302,16 @@ impl<'a> Machine<'a> {
         if let Some(what) = outside.or(d.row.tail.as_ref()) {
             return broken(format!(
                 "started a run of `{def}`, which performs `{what}`, and nothing handles it"
+            ));
+        }
+        let labels = &d.row.labels;
+        let again = labels
+            .iter()
+            .enumerate()
+            .find(|(i, l)| labels[..*i].contains(l));
+        if let Some((_, l)) = again {
+            return broken(format!(
+                "started a run of `{def}`, which has `{l}` more than once in its row"
             ));
         }
         if d.params.len() != args.len() {
@@ -568,11 +575,12 @@ impl<'a> Machine<'a> {
         }
         let result = self.host.prim(id, args, &mut self.store, &mut self.tags);
         let failed = || format!("the primitive `{id}` of the host failed");
+        let refused = std::mem::take(&mut self.store.refused);
         if self.tags.take_twice() {
             return Err(Halt::Trap(Code::E902, failed()));
         }
         self.own_store()?;
-        if std::mem::take(&mut self.store.refused) {
+        if refused {
             return broken(format!(
                 "wrote, for the primitive `{id}`, a once-only value in the store, or where there is no \
                  location"
@@ -616,7 +624,7 @@ impl<'a> Machine<'a> {
                     fields.fold(env, |e, (x, v)| e.with(x, v.clone()))
                 }
                 (CorePat::Pair(x, y), Value::Pair(p)) => {
-                    env.with(x, p.0.clone()).with(y, p.1.clone())
+                    env.with(x, p.fst.clone()).with(y, p.snd.clone())
                 }
                 (CorePat::Lit(l), v) if literal(l, v) => env,
                 _ => continue,
@@ -669,11 +677,16 @@ impl<'a> Machine<'a> {
         };
         let action = self.host.handle(effect, op, v, copy, &mut self.tags);
         let failed = || format!("the host's handler of `{effect}.{op}` failed");
-        if self.tags.take_twice() {
+        let twice = self.tags.take_twice();
+        let parked = matches!(&action, HostAction::Park(s) if s.tag.same(&tag));
+        // Unless it is parked, the run goes on here or is over, and what the host may have kept of it
+        // is of no use.
+        let mine = (parked && !twice) || self.tags.consume(&tag);
+        if twice {
             return Err(Halt::Trap(Code::E902, failed()));
         }
         match action {
-            HostAction::Resume(v) if self.tags.consume(&tag) => {
+            HostAction::Resume(v) if mine => {
                 let t = self.declared.op(effect, op);
                 self.given(one(&v, t), || format!("answered `{effect}.{op}` with"))?;
                 Ok(Performed::Resumed(v, kont))
@@ -682,7 +695,7 @@ impl<'a> Machine<'a> {
                 let msg = "a run that the host suspended is resumed twice";
                 Err(Halt::Trap(Code::E902, msg.into()))
             }
-            HostAction::Park(s) if s.tag.same(&tag) => Ok(Performed::Parked(s)),
+            HostAction::Park(s) if parked => Ok(Performed::Parked(s)),
             HostAction::Park(_) => broken(format!(
                 "parked another run than the one that performs `{effect}.{op}`"
             )),
@@ -692,6 +705,33 @@ impl<'a> Machine<'a> {
             }
         }
     }
+}
+
+/// The effects with their operations, and the primitives, that a host declares.
+fn declared_by(extension: &[Decl]) -> BTreeSet<String> {
+    let mut all = BTreeSet::new();
+    for d in extension {
+        match &d.kind {
+            DeclKind::Effect(e) => {
+                let ops = e.ops.iter();
+                all.extend(ops.map(|o| format!("{}.{}", e.name.text, o.name.text)));
+            }
+            DeclKind::Primitive(p) => {
+                all.insert(p.name.text.clone());
+            }
+            _ => {}
+        }
+    }
+    all
+}
+
+/// Those of the host that `program` was checked with.
+fn assumed_by(program: &Program) -> BTreeSet<String> {
+    let effects = program.effects.iter().filter(|e| e.host);
+    let ops = effects.flat_map(|e| e.ops.iter().map(move |o| format!("{}.{}", e.label, o.id)));
+    let prims = program.prims.iter().map(|p| &p.id);
+    let prims = prims.filter(|p| Named::lookup(p).is_none());
+    ops.chain(prims.map(Id::to_string)).collect()
 }
 
 /// The host did what H.5 does not permit.

@@ -1,0 +1,10 @@
+-- S-29 (SOUNDNESS.md): the exact result of `v + 1` is not `{v: Int | v = v + 1}`, which is false. The names that
+-- (Exact) and (Unfold) bind are new.
+-- STAGE: 3
+-- EXPECTED: E-505
+-- UNCHECKED: E-904
+
+def run() : Int =
+  let v = 3 in
+  let y = v + 1 in
+  1 / 0

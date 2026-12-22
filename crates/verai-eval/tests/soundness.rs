@@ -62,6 +62,22 @@ fn s18_unfold_takes_only_arguments_of_the_parameter_types() {
 }
 
 #[test]
+fn s28_a_definition_is_not_a_symbol_of_the_logic() {
+    waits_for_stage_3("testsuite/soundness/s28-symbol-of-an-operator.verai");
+    waits_for_stage_3("testsuite/soundness/s28-symbol-of-a-tester.verai");
+}
+
+#[test]
+fn s29_the_name_in_an_exact_result_is_new() {
+    waits_for_stage_3("testsuite/soundness/s29-exact-result.verai");
+}
+
+#[test]
+fn s30_a_context_keeps_its_hypotheses() {
+    waits_for_stage_3("testsuite/soundness/s30-hypotheses.verai");
+}
+
+#[test]
 fn f04_variables_and_lets() {
     for name in [
         "erased-variable",

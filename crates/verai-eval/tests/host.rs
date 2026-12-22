@@ -3,6 +3,7 @@
 mod common;
 
 use common::show;
+use std::cell::RefCell;
 use verai_core::Id;
 use verai_eval::{
     Host, HostAction, Machine, Outcome, PrimResult, Rehearsal, Store, Suspended, Tags, Token, Value,
@@ -622,5 +623,118 @@ fn s25_a_host_gives_calls_traps_and_functions_that_exist() {
         broke(&show(m.call("both", vec![t])), "takes 2 arguments, with 1");
         let end = show(m.call("nowhere", vec![]));
         broke(&end, "is not a definition");
+    });
+}
+
+/// A cell of the host for a value of any type of ceiling w.
+const CELL: &str = "primitive cell[a](x: a) : Ref a ! <ST>
+    primitive assign[a](r: Ref a, x: a) : Unit ! <ST>";
+
+fn cell(id: &str, args: &[Value], st: &mut Store, _: &mut Tags) -> PrimResult {
+    let v = match (id, args) {
+        ("cell", [x]) => st.new_location(x.clone()),
+        ("assign", [r, x]) if st.put(r, x.clone()) => Some(Value::Unit),
+        _ => None,
+    };
+    v.map_or(PrimResult::Trap(Code::E903), PrimResult::Value)
+}
+
+/// S-31: the check of what goes to the store does not walk through the value, which can be as deep as the
+/// program makes it, and share its parts.
+#[test]
+fn s31_a_host_writes_pairs_of_any_size() {
+    for (n, pair) in [(200, "(x, x)"), (300_000, "(x, 0)")] {
+        let src = format!(
+            "def grow[a](n: Int, x: a) : Unit ! <ST> = if n = 0 then
+                 (let r = cell(x) in assign(r, x))
+               else grow(n - 1, {pair})
+             def main() : Unit ! <ST> = grow({n}, 0)"
+        );
+        let mut host = Made {
+            ext: CELL,
+            prim: cell,
+            handle: no_handle,
+        };
+        assert_eq!(main_of(&mut host, &src), "()");
+    }
+}
+
+thread_local! {
+    static KEPT: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
+}
+
+/// S-31: a value that a host keeps in a variable of its thread, which is destroyed after what the
+/// interpreter has there.
+#[test]
+fn s31_a_host_keeps_a_value_to_the_end_of_its_thread() {
+    let run = || {
+        // The first variable that is used is the last one that is destroyed.
+        KEPT.with(|k| k.borrow_mut().clear());
+        let mut host = Made {
+            ext: "primitive keep(f: (Unit) -> Unit ! <IO>, xs: List Int) : Unit ! <IO>",
+            prim: |_: &str, args: &[Value], _: &mut Store, _: &mut Tags| {
+                KEPT.with(|k| k.borrow_mut().extend(args.iter().cloned()));
+                PrimResult::Value(Value::Unit)
+            },
+            handle: no_handle,
+        };
+        let src = "def fill(n: Int, xs: List Int) : List Int =
+              if n = 0 then xs else fill(n - 1, Cons(n, xs))
+            def main(c: Cap[Console]) : Unit ! <IO> =
+              keep(fn(u: Unit) => print(\"click\", c), fill(200000, Nil))";
+        main_of(&mut host, src)
+    };
+    assert_eq!(std::thread::spawn(run).join().expect("no panic"), "()");
+}
+
+/// What a machine checks since round 5 of the audit: the primitives and operations of the host, a label twice
+/// in a row, and a run that is over.
+#[test]
+fn a_machine_knows_its_host_and_when_a_run_is_over() {
+    let ask = |ext| Made {
+        ext,
+        prim: no_prim,
+        handle: |_: &str, _: Value, _: Suspended, _: &mut Tags| HostAction::Resume(Value::Unit),
+    };
+    let ext = "effect Ask { ask : Unit -> Unit } primitive beep() : Unit ! <IO>";
+    let src = "def two() : Unit ! <Ask, Ask> = do Ask.ask ()
+        def main() : Unit ! <Ask> = do Ask.ask ()";
+    let a = verai_elab::check(ext, &[src]).unwrap_or_else(|ps| panic!("{ps:#?}"));
+    for (other, same) in [
+        (ext, true),
+        ("effect Ask { ask : Unit -> Unit }", false),
+        (
+            "effect Ask { tell : Unit -> Unit } primitive beep() : Unit ! <IO>",
+            false,
+        ),
+        (
+            "effect Ask { ask : Unit -> Unit } primitive boop() : Unit ! <IO>",
+            false,
+        ),
+    ] {
+        let (mut host, mut world) = (ask(other), Rehearsal::default());
+        let m = Machine::new(&a.program, a.checked.digest, &mut host, &mut world);
+        assert_eq!(m.is_ok(), same, "{other}");
+    }
+    accepted(&mut ask(ext), src, |m| {
+        let end = show(m.call("two", vec![Value::Unit]));
+        broke(&end, "has `Ask` more than once in its row");
+    });
+
+    // The host keeps the run and answers with a trap: the run is over.
+    let kept = RefCell::new(None);
+    let mut fails = Made {
+        ext,
+        prim: no_prim,
+        handle: |_: &str, _: Value, k: Suspended, _: &mut Tags| {
+            *kept.borrow_mut() = Some(k);
+            HostAction::Trap(Code::E901)
+        },
+    };
+    accepted(&mut fails, src, |m| {
+        assert!(show(m.main().expect("main")).starts_with("E-901"));
+        let run = kept.borrow_mut().take().expect("kept");
+        let end = show(m.resume(run, Value::Unit));
+        assert!(end.starts_with("E-902"), "{end}");
     });
 }

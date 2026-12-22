@@ -35,6 +35,7 @@ def main() : Unit = ()
 def f(a: Int, b: Int) : Unit ! <ST, Ask> = ()
 ";
 const POOL: [&str; 7] = ["x", "y", "v", "w", "z", "a", "b"];
+const OWN: [&str; 4] = ["$", "_ 1", "parameter 1", "x$r1"];
 
 struct G<'e> {
     r: Random,
@@ -60,6 +61,14 @@ impl G<'_> {
 
     fn pool(&mut self) -> Id {
         id(POOL[self.r.below(POOL.len())])
+    }
+    /// A binder of a type: also a name that the checker makes for itself, or made (S-26, S-33). A binder of a term
+    /// cannot have one.
+    fn in_a_type(&mut self) -> Id {
+        match self.r.one_in(10) {
+            true => id(OWN[self.r.below(OWN.len())]),
+            false => self.pool(),
+        }
     }
     /// A binder of a term, new in the context.
     fn binder(&mut self) -> Id {
@@ -113,7 +122,7 @@ impl G<'_> {
         let x = if self.r.one_in(10) {
             Id::wildcard()
         } else {
-            self.pool()
+            self.in_a_type()
         };
         let base = if self.r.one_in(5) {
             self.refined(b)
@@ -170,7 +179,7 @@ impl G<'_> {
                     let name = match self.r.below(8) {
                         0 => None,
                         1 => Some(Id::wildcard()),
-                        _ => Some(self.pool()),
+                        _ => Some(self.in_a_type()),
                     };
                     let name = name.filter(|x| {
                         x.is_wildcard()
@@ -222,7 +231,7 @@ impl G<'_> {
             Type::Refined { x, base, pred } => {
                 let base = go(self, base, s);
                 let y = if self.r.one_in(2) {
-                    self.pool()
+                    self.in_a_type()
                 } else {
                     x.clone()
                 };
@@ -239,14 +248,14 @@ impl G<'_> {
                     let mut name = p.name.clone();
                     if let Some(x) = &p.name {
                         let y = match self.r.below(4) {
-                            0 => self.pool(),
+                            0 => self.in_a_type(),
                             1 if self.r.one_in(3) => Id::wildcard(),
                             _ => x.clone(),
                         };
                         s.push((x.clone(), y.clone()));
                         name = Some(y);
                     } else if self.r.one_in(3) {
-                        name = Some(self.pool());
+                        name = Some(self.in_a_type());
                     }
                     ps.push(Param { name, m: p.m, ty });
                 }
@@ -361,7 +370,9 @@ impl G<'_> {
             let ty = ren_ty(&p.ty, &mut s);
             let ty = if self.r.one_in(4) { self.vary(&ty) } else { ty };
             let x = match (&p.name, self.r.below(5)) {
-                (Some(x), 0..=2) if self.ctx.get(x).is_none() => x.clone(),
+                (Some(x), 0..=2) if self.ctx.get(x).is_none() && !OWN.contains(&x.as_str()) => {
+                    x.clone()
+                }
                 _ => self.binder(),
             };
             let _ = self.ctx.push(&x, Mult::Many, ty.clone());
@@ -486,7 +497,7 @@ impl G<'_> {
                             f.sort();
                             f[self.r.below(f.len())].clone()
                         } else {
-                            self.pool()
+                            self.in_a_type()
                         };
                         let y = if ps.iter().any(|p| p.name.as_ref() == Some(&y)) {
                             None

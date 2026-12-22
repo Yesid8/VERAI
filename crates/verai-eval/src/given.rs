@@ -109,7 +109,7 @@ impl Declared {
                     | (BaseTy::Unit, Value::Unit)
             ),
             // The type is that of the call, which the machine does not know. It has the ceiling w.
-            (Type::Var(_), v) => outer_tag(v).is_none(),
+            (Type::Var(_), v) => v.outer_tag().is_none(),
             (Type::Fun { params, .. }, v) => {
                 let takes = match v {
                     Value::Fn(c) => match &c.term.kind {
@@ -122,8 +122,8 @@ impl Declared {
                 takes == Some(params.len())
             }
             (Type::Pair(a, b), Value::Pair(p)) => {
-                self.form(&p.0, a, locations, tags)?;
-                self.form(&p.1, b, locations, tags)?;
+                self.form(&p.fst, a, locations, tags)?;
+                self.form(&p.snd, b, locations, tags)?;
                 true
             }
             (Type::Pair(..), _) => false,
@@ -141,7 +141,7 @@ impl Declared {
                     matches!(v, Value::Token(k) if k.kind == *d)
                 }
                 // A host represents a value of an abstract type that is not affine as it likes.
-                Some(Data { affine: false, .. }) | None => outer_tag(v).is_none(),
+                Some(Data { affine: false, .. }) | None => v.outer_tag().is_none(),
             },
             (Type::RefCell(_), v) => matches!(v, Value::Loc(n) if *n < locations),
             (Type::Cap(p), v) => matches!(v, Value::Cap(q) if p == q),
@@ -157,7 +157,7 @@ impl Declared {
             return Err(wrong(v, t));
         }
         if !matches!(v, Value::Pair(_)) {
-            tags.extend(outer_tag(v));
+            tags.extend(v.outer_tag());
         }
         Ok(())
     }
@@ -165,23 +165,4 @@ impl Declared {
 
 fn wrong(v: &Value, t: &Type) -> String {
     format!("{} where `{}` is declared", v.describe(), print::ty(t))
-}
-
-/// The tag of `v` itself.
-fn outer_tag(v: &Value) -> Option<&Tag> {
-    match v {
-        Value::Token(k) => Some(&k.tag),
-        Value::Data(d) => d.tag.as_ref(),
-        Value::Cont(c) => c.tag.as_ref(),
-        _ => None,
-    }
-}
-
-/// True if `v`, or a component of the pairs that it is made of, has a tag. Such a value cannot be in the
-/// store.
-pub(crate) fn once_only(v: &Value) -> bool {
-    match v {
-        Value::Pair(p) => once_only(&p.0) || once_only(&p.1),
-        v => outer_tag(v).is_some(),
-    }
 }

@@ -58,8 +58,8 @@ fn equal(a: &Value, b: &Value) -> Result<bool, Halt> {
             (Value::Int(a), Value::Int(b)) => a == b,
             (Value::Str(a), Value::Str(b)) => a.as_str() == b.as_str(),
             (Value::Pair(a), Value::Pair(b)) => {
-                todo.push((&a.1, &b.1));
-                todo.push((&a.0, &b.0));
+                todo.push((&a.snd, &b.snd));
+                todo.push((&a.fst, &b.fst));
                 true
             }
             (Value::Data(a), Value::Data(b)) if a.tag.is_none() && b.tag.is_none() => {

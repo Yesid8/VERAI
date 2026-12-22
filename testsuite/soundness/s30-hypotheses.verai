@@ -1,0 +1,6 @@
+-- S-30 (SOUNDNESS.md): a division is not accepted under a hypothesis that the context does not have.
+-- STAGE: 3
+-- EXPECTED: E-505
+-- UNCHECKED: E-904
+
+def run() : Int = 1 / 0

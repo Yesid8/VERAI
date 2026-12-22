@@ -117,8 +117,9 @@ pub struct HandlerValue {
     pub(crate) env: Env,
 }
 
-/// A constructor applied to values.
+/// A constructor applied to values. [`Value::data`] makes one.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct DataValue {
     /// The constructor.
     pub ctor: Id,
@@ -134,9 +135,18 @@ impl DataValue {
     }
 }
 
-/// A pair of values.
+/// A pair of values. [`Value::pair`] makes one.
 #[derive(Debug)]
-pub struct PairValue(pub Value, pub Value);
+#[non_exhaustive]
+pub struct PairValue {
+    /// The first component.
+    pub fst: Value,
+    /// The second component.
+    pub snd: Value,
+    /// A component, or a component of one that is a pair, has a tag. It is known when the pair is made,
+    /// so that nothing has to walk through it later.
+    pub(crate) once_only: bool,
+}
 
 /// The value of an abstract affine type: a resource outside the program.
 #[derive(Clone, Debug)]
@@ -203,7 +213,12 @@ impl Value {
     /// A pair.
     pub fn pair(a: Value, b: Value) -> Value {
         claim(node::<PairValue>());
-        Value::Pair(Rc::new(PairValue(a, b)))
+        let once_only = a.is_once_only() || b.is_once_only();
+        Value::Pair(Rc::new(PairValue {
+            fst: a,
+            snd: b,
+            once_only,
+        }))
     }
 
     /// The constructor `ctor` applied to `args`.
@@ -225,6 +240,25 @@ impl Value {
     pub(crate) fn handler(effect: Id, term: Arc<Term>, env: Env) -> Value {
         claim(node::<HandlerValue>());
         Value::Handler(Rc::new(HandlerValue { effect, term, env }))
+    }
+
+    /// The tag of the value itself.
+    pub(crate) fn outer_tag(&self) -> Option<&Tag> {
+        match self {
+            Value::Token(k) => Some(&k.tag),
+            Value::Data(d) => d.tag.as_ref(),
+            Value::Cont(c) => c.tag.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// True if the value, or a component of the pairs that it is made of, has a tag. Such a value cannot
+    /// be in the store.
+    pub(crate) fn is_once_only(&self) -> bool {
+        match self {
+            Value::Pair(p) => p.once_only,
+            v => v.outer_tag().is_some(),
+        }
     }
 
     pub(crate) fn is_node(&self) -> bool {
@@ -263,7 +297,7 @@ impl Value {
             Value::Int(n) => n.to_string(),
             Value::Str(s) => verai_syntax::quote(s.as_str()),
             Value::Global(g) => g.to_string(),
-            Value::Pair(p) => format!("({}, {})", p.0.show(depth - 1), p.1.show(depth - 1)),
+            Value::Pair(p) => format!("({}, {})", p.fst.show(depth - 1), p.snd.show(depth - 1)),
             Value::Data(d) if d.args.is_empty() => d.ctor.to_string(),
             Value::Data(d) => {
                 let args: Vec<String> = d.args.iter().map(|v| v.show(depth - 1)).collect();
@@ -301,7 +335,7 @@ impl Drop for DataValue {
 
 impl Drop for PairValue {
     fn drop(&mut self) {
-        let two = [&mut self.0, &mut self.1].map(|v| Garbage::Value(std::mem::take(v)));
+        let two = [&mut self.fst, &mut self.snd].map(|v| Garbage::Value(std::mem::take(v)));
         release(node::<PairValue>(), two);
     }
 }
