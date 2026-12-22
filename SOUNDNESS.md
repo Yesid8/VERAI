@@ -102,3 +102,41 @@ regressions, F-01 to F-10 of H.8.
   program in the surface language was concerned, and E-902 could not follow. Found by the audit AT-1, round 1.
 - State: fixed in the code by D-025. The rule was right
 - Regression: crates/verai-types/tests/checker.rs::s11_a_name_bound_again_is_not_total
+
+## S-12 (2026-12-22) — An effect could be declared with the name of a primitive label
+- Claim: V1, V2
+- Defect: Appendix C did not reserve `IO` and `ST`. By its letter, a program could declare `effect IO` and
+  handle it. (Handle) takes the label away, so a definition that prints had the row `<>` and could be called
+  as a pure one. The checker and the elaborator already refused the name in a program (E-203). Found by the
+  audit AT-1, round 1.
+- State: fixed in the specification (C.1, 2.7) by D-025
+- Regression: crates/verai-types/tests/regressions.rs::s12_a_primitive_label_is_not_the_name_of_an_effect
+
+## S-13 (2026-12-22) — The rules did not say what holds for a polymorphic primitive nor for an abstract type
+- Claim: V1, V5
+- Defect: (Prim) had no type or row arguments, so nothing asked of those of a polymorphic primitive what
+  (Inst) asks: a primitive of a host could take a file at a parameter that it may use many times. And nothing
+  said that an abstract type has no `=`, that it is not refined, or that a `match` on it needs a wildcard: by
+  the letter, a `match` without arms covered a type that has values, and the run stopped with no rule to
+  apply. The code asked for all of it already. Found by the audit AT-1, round 1.
+- State: fixed in the specification (C.3, 4.1, P.2, B.1) by D-025
+- Regression: crates/verai-types/tests/regressions.rs::s13_an_abstract_type_has_neither_equality_nor_refinements, crates/verai-types/tests/checker.rs::s13_a_match_on_an_abstract_type_needs_a_wildcard
+
+## S-14 (2026-12-22) — An instance could have a type that is not well-formed
+- Claim: V3
+- Defect: (Inst) checked each argument and not the type that comes out. With `a := (Int) -> Int`,
+  `{y: a | true}` refines a function, and `{n: Int | n = length(xs)}` speaks of a list of functions, which the
+  solver has no sort for. Theorem 4.2 is about refinable types only. In mode NoRefinements nothing could go
+  wrong with it; from stage 3 on, the obligations would have had no meaning. Found by the audit AT-1, round 1,
+  and by an external review.
+- State: fixed in the specification (C.1, C.3) and in the code by D-025
+- Regression: crates/verai-types/tests/regressions.rs::s14_the_type_of_an_instance_is_well_formed
+
+## S-15 (2026-12-22) — What an erased `let` needed was not erased with it
+- Claim: Theorem 3.5
+- Defect: the elaborator names the operands of the computation that a `let` of multiplicity 0 binds, and put
+  their bindings before it with the multiplicity of their type. So `let _:0 = lem((print("x", c); 1)) in e` was
+  accepted and printed, and the erasure of the program that the reader sees does not. Found by the audit
+  AT-1, round 1, and by an external review.
+- State: fixed in the specification (A.7, step 3; C.3) and in the code by D-025
+- Regression: crates/verai-types/tests/regressions.rs::s15_an_erased_let_takes_only_what_ends_and_performs_nothing

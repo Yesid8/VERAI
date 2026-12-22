@@ -18,6 +18,7 @@ v ::= lit                                        literal, including the unit val
     | loc                                        store location
     | cap(p)                                     capability token for permission p
     | tok(n)                                     resource token of an abstract affine type
+    | host(n)                                    value of an abstract type that is not affine, given by a host
     | cont(K)                                    continuation of a multishot effect
     | cont(K)@n                                  continuation of a one-shot effect, with its tag
 
@@ -27,7 +28,7 @@ F ::= LetBody(x, e)                              waiting for the bound computati
 K ::= [] | F :: K                                innermost frame first
 ```
 
-Locations, capability tokens, resource tokens, tagged values and continuations cannot be written in source programs. An untagged constructor application is a value only for a datatype that is not affine; for an affine datatype it becomes one by rule (con-affine) of B.4. Evaluation is by substitution: `e[v/x]`. Because the core is in A-normal form and programs are closed, every atom in an operand position is a value when its rule fires.
+Locations, capability tokens, resource tokens, values of a host, tagged values and continuations cannot be written in source programs. An untagged constructor application is a value only for a datatype that is not affine; for an affine datatype it becomes one by rule (con-affine) of B.4. Evaluation is by substitution: `e[v/x]`. Because the core is in A-normal form and programs are closed, every atom in an operand position is a value when its rule fires.
 
 ## B.2 Evaluation contexts
 

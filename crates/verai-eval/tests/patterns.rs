@@ -212,6 +212,10 @@ fn compiled_patterns_choose_the_arm_and_the_parts_that_the_source_says() {
             wanted.push((format!("t{n}_{k}"), want.expect("the last arm matches")));
         }
     }
+    // What an arm takes whole is built again, so it is used once also by the count of uses.
+    let main = "def main() : Unit = ()";
+    let whole = verai_elab::check("", &[&src, main]);
+    assert!(whole.is_ok(), "{:?}\n{src}", whole.map(|_| ()));
     let p = core(&[&src]);
     let (mut host, mut world) = (NoHost, Rehearsal::default());
     let mut m = Machine::new(&p, p.digest(), &mut host, &mut world).expect("not changed");

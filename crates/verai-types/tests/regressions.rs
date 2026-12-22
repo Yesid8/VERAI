@@ -360,3 +360,261 @@ fn the_verdict_does_not_depend_on_where_terms_are_in_memory() {
         ]);
     }
 }
+
+/// Checks each program, in one line of `cases`, after `decls`.
+fn check_after(decls: &str, cases: &[(&str, &str)]) {
+    for (src, want) in cases {
+        let want: Vec<&str> = want.split_whitespace().collect();
+        check(&[(&format!("{decls}\n{src}"), &want)]);
+    }
+}
+
+/// (Inst): the type that comes out is well-formed (C.1). Theorem 4.2 speaks of refinable types only, and
+/// `a := (Int) -> Int` in `{y: a | true}` is not one.
+#[test]
+fn s14_the_type_of_an_instance_is_well_formed() {
+    let decls = "type Box a = Box({y: a | true})
+type Nest a = Nest(Box a)
+type Free a = Free(a)
+type Dep a = Dep((x: a) -> {n: Int | n = size(x)})
+total def size[a](x: a) : Int = 1
+total def length[a](xs: List a) : Int = match xs with | Nil => 0 | Cons(_, r) => 1 + length(r) end
+def same[a](x: a) : {y: a | true} = x
+def count[a](xs: List a) : {n: Int | n = length(xs)} = length(xs)
+def inc(n: Int) : Int = n + 1";
+    check_after(
+        decls,
+        &[
+            ("def f() : Int = same(1)", ""),
+            ("def f() : (Int) -> Int = same(inc)", "E-206"),
+            ("def f() : Unit = let g = same(inc) in ()", "E-206"),
+            ("def f() : Unit = let g = same[(Int) -> Int] in ()", "E-206"),
+            ("def f(r: Ref Int) : Ref Int = same(r)", "E-206"),
+            ("def f() : Int = count(Cons(1, Nil))", ""),
+            ("def f() : Int = count(Cons(inc, Nil))", "E-501"),
+            (
+                "def f(xs: List ((Int) -> Int)) : {n: Int | n = length(xs)} = 0",
+                "E-501",
+            ),
+            (
+                "def f(g: (xs: List ((Int) -> Int)) -> {n: Int | n = length(xs)}) : Int = 0",
+                "E-501",
+            ),
+            // What a datatype refines, its argument has to allow.
+            ("def f(b: Box Int) : Int = 0", ""),
+            ("def f(b: Box (Ref Int)) : Int = 0", "E-206"),
+            ("def f(b: Nest (Ref Int)) : Int = 0", "E-206"),
+            ("def f(b: Dep (Ref Int)) : Int = 0", "E-206"),
+            ("def f(b: Free (Ref Int)) : Int = 0", ""),
+            ("def f(b: Free (Box (Ref Int))) : Int = 0", "E-206"),
+        ],
+    );
+}
+
+/// (Let) with multiplicity 0 (C.3): what is computed ends and performs nothing, and what the elaborator
+/// takes out of it to name it is erased with it (A.7, step 3).
+#[test]
+fn s15_an_erased_let_takes_only_what_ends_and_performs_nothing() {
+    let decls = "effect Ask { ask : Unit -> Int }
+total def lem(n: Int) : Unit = ()
+total def holds(b: Bool) : Unit = ()
+total def g(n: Int) : Int = n
+total def id[a](x: a) : a = x
+def maybe(n: Int) : Int = maybe(n)";
+    check_after(
+        decls,
+        &[
+            ("def f(n: Int) : Unit = let _:0 = lem(n - 1) in ()", ""),
+            ("def f(n: Int) : Unit = let _:0 = lem(g(n)) in ()", ""),
+            ("def f(n: Int) : Unit = let _:0 = lem(id(id(n))) in ()", ""),
+            (
+                "def f(a: Bool, b: Bool) : Unit = let _:0 = holds(a && b) in ()",
+                "",
+            ),
+            (
+                "def f(n: Int) : Unit = let _:0 = lem((intToStr(n) ++ \"a\" = \"b\"; n)) in ()",
+                "",
+            ),
+            ("def f(n: Int) : Unit = let _:0 = unfold g(n) in ()", ""),
+            (
+                "def f(n: Int) : Unit = let _:0 = (n, fn(x: Int) => maybe(x)) in ()",
+                "",
+            ),
+            (
+                "def f(n: Int) : Unit =
+                   let _:0 = if n > 0 then (let m = g(n) in lem(m + 1)) else lem(0) in ()",
+                "",
+            ),
+            (
+                "def f(p: (Int, Int)) : Unit = let _:0 = match p with | (0, y) => id(y) | (x, _) => x end in ()",
+                "",
+            ),
+            (
+                "def f(c: Cap[Console]) : Unit ! <IO> = let _:0 = print(\"x\", c) in ()",
+                "E-309",
+            ),
+            (
+                "def f(c: Cap[Console]) : Unit ! <IO> = let _:0 = lem((print(\"x\", c); 1)) in ()",
+                "E-309",
+            ),
+            (
+                "def f(b: Bool, c: Cap[Console]) : Unit ! <IO> =
+                   let _:0 = if b then print(\"x\", c) else () in ()",
+                "E-309",
+            ),
+            (
+                "def f() : Unit ! <Ask> = let _:0 = lem(do Ask.ask ()) in ()",
+                "E-309",
+            ),
+            ("def f() : Unit ! <ST> = let _:0 = new(1) in ()", "E-309"),
+            ("def f(n: Int) : Unit = let _:0 = maybe(n) in ()", "E-309"),
+            (
+                "def f(n: Int) : Unit = let _:0 = lem(maybe(n)) in ()",
+                "E-309",
+            ),
+            (
+                "def f(n: Int) : Unit = let _:0 = if n > 0 then maybe(n) else 1 in ()",
+                "E-309",
+            ),
+            (
+                "def f(n: Int, h: (Int) -> Int) : Unit = let _:0 = lem(h(n)) in ()",
+                "E-309",
+            ),
+            // It is erased whatever is written inside, so nothing that remains can use it.
+            ("def f(n: Int) : Int = let x:0 = g(n - 1) in x", "E-302"),
+        ],
+    );
+}
+
+/// A pair with a once-only part that an earlier arm took apart is built again for a later one (A.7, step 5;
+/// found by the audit AT-1, round 1).
+#[test]
+fn an_arm_can_take_a_once_only_pair_that_the_match_took_apart() {
+    let decls = "affine type T = A(Int) | B
+affine type W = W((T, Int)) | V
+alias R = {t: T, n: Int}
+effect Ask { ask : Unit -> Int }
+def t(x: T) : Int = match x with | A(n) => n | B => 0 end
+def p(x: (T, Int)) : Int = let (y, n) = x in t(y) + n
+def q(x: (Int, (T, Int))) : Int = let (n, y) = x in p(y) + n
+def r(x: R) : Int = let (y, n) = x in t(y) + n
+def ww(x: W) : Int = match x with | W(y) => p(y) | V => 0 end";
+    check_after(
+        decls,
+        &[
+            ("def f(v: (T, Int)) : Int = match v with | (x, 1) => t(x) | y => p(y) end", ""),
+            ("def f(v: R) : Int = match v with | (x, 1) => t(x) | y => r(y) end", ""),
+            (
+                "def f(v: (Int, (T, Int))) : Int =
+                   match v with | (1, (x, 2)) => t(x) | (3, y) => p(y) | z => q(z) end",
+                "",
+            ),
+            ("def f(v: W) : Int = match v with | W((x, 1)) => t(x) | W(y) => p(y) | V => 0 end", ""),
+            ("def f(v: W) : Int = match v with | W((x, 1)) => t(x) | y => ww(y) end", ""),
+            (
+                "def f(v: (T, Int)) : Int = match v with | (A(1), 1) => 0 | (x, 2) => t(x) | y => p(y) end",
+                "",
+            ),
+            (
+                "def f(b: Bool) : Int =
+                   handle do Ask.ask () with handler Ask {
+                   | return(x) => x
+                   | ask(u, k) => match (k, 1) with | (j, 2) => resume j(1) | y => let (j, n) = y in resume j(n) end }",
+                "",
+            ),
+            // It is still used once.
+            ("def f(v: (T, Int)) : Int = match v with | (x, 1) => t(x) | y => p(y) + p(y) end", "E-301"),
+        ],
+    );
+}
+
+/// An operator uses each operand once (P.3).
+#[test]
+fn an_operator_uses_each_operand_once() {
+    check(&[
+        ("def f(x:1 Int, y:1 Int) : Bool = x + 1 < -y", &[]),
+        ("def f(x:1 Str) : Bool = x ++ \"a\" = \"b\"", &[]),
+        ("def f(x:1 Bool) : Bool = !x", &[]),
+        ("def f(x:1 Int) : Int = x + x", &["E-301"]),
+        ("def f(x:1 Int) : Bool = x = x", &["E-301"]),
+        // A primitive with a name has the parameters of its signature.
+        ("def f(x:1 Int) : Str = intToStr(x)", &["E-301"]),
+    ]);
+}
+
+/// `IO` and `ST` are not names for an effect, not even in the prelude of a host (C.1). With a handler of a
+/// declared `IO`, a program that prints would have the row `<>`.
+#[test]
+fn s12_a_primitive_label_is_not_the_name_of_an_effect() {
+    for label in ["IO", "ST"] {
+        let decl = format!("effect {label} {{ op : Unit -> Int }}");
+        check(&[(&decl, &["E-203"])]);
+        assert_eq!(codes_with(&decl, "def main() : Unit = ()"), ["E-203"]);
+    }
+}
+
+/// The codes of a program whose host has this prelude.
+fn codes_with(host: &str, src: &str) -> Vec<&'static str> {
+    match verai_elab::check(host, &[src]) {
+        Ok(a) => a.warnings.iter().map(|d| d.code().as_str()).collect(),
+        Err(ps) => ps
+            .iter()
+            .map(|p| match p {
+                verai_elab::Problem::Diag(d) => d.code().as_str(),
+                verai_elab::Problem::NotYet { msg, .. } => panic!("not supported yet: {msg}"),
+            })
+            .collect(),
+    }
+}
+
+/// Nothing is known of the values of an abstract type: it has no `=`, and neither it nor a type that
+/// contains it is refined (P.2, 4.1).
+#[test]
+fn s13_an_abstract_type_has_neither_equality_nor_refinements() {
+    let host = "type Key\nprimitive key(n: Int) : Key ! <>\nprimitive show[a](x: a) : Str ! <>";
+    for (src, want) in [
+        ("def f(k: Key) : (Key, Str) = (k, show(k))", ""),
+        ("def f(k: Key, l: Key) : Bool = k = l", "E-408"),
+        ("def f(k: Key, l: Key) : Bool = (k, 1) = (l, 1)", "E-408"),
+        ("def f(k: List Key) : Bool = k = Nil", "E-408"),
+        ("def f(k: {k: Key | true}) : Int = 1", "E-206"),
+        ("def f(k: {k: (Int, Key) | true}) : Int = 1", "E-206"),
+        ("def f(k: {k: List Key | true}) : Int = 1", "E-206"),
+        // (Prim) asks of the arguments of a primitive what (Inst) asks of those of a definition.
+        ("def f(h: FileH) : Str = show(h)", "E-308"),
+    ] {
+        let src = format!("{src}\ndef main() : Unit = ()");
+        let want: Vec<&str> = want.split_whitespace().collect();
+        assert_eq!(codes_with(host, &src), want, "{src}");
+    }
+}
+
+/// A short program can ask for a type of any size. It is told so, and the memory of the computer is not
+/// used up (found by the audit AT-1, round 1, and by an external review).
+#[test]
+fn an_inferred_type_that_is_too_large_is_reported() {
+    let ids = format!(
+        "def id[a](x: a) : a = x\ndef main() : Unit = let x = id{}(3) in ()",
+        "(id)".repeat(40)
+    );
+    let mut pairs = "def main() : Unit = let x0 = (1, 1) in ".to_string();
+    for i in 0..60 {
+        pairs += &format!("let x{} = (x{i}, x{i}) in ", i + 1);
+    }
+    pairs += "()";
+    for src in [ids, pairs] {
+        let Err(ps) = verai_elab::check("", &[&src]) else {
+            panic!("it is accepted")
+        };
+        assert!(
+            matches!(&ps[..], [verai_elab::Problem::NotYet { msg, .. }] if msg.contains("too large")),
+            "{ps:?}"
+        );
+    }
+    // Large, and not too large.
+    let some = format!(
+        "def id[a](x: a) : a = x\ndef main() : Unit = let x = id{}(3) in ()",
+        "(id)".repeat(8)
+    );
+    check(&[(&some, &[])]);
+}

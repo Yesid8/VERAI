@@ -107,6 +107,11 @@ fn unscale(m: Mult, g: &Gamma, why: Why) -> Gamma {
     g
 }
 
+/// An abstract type has none, and nothing is known of its values (4.1, P.2).
+fn has_ctors(d: &DataDecl) -> bool {
+    d.ctors.as_ref().is_some_and(|c| !c.is_empty())
+}
+
 /// Lowers to 0 the variables of multiplicity 1 that `which` selects.
 fn take(g: &mut Gamma, why: Why, which: impl Fn(&Id) -> bool) {
     for b in g.iter_mut().filter(|b| b.m == Mult::One) {
@@ -630,10 +635,14 @@ struct Slow<'p> {
     /// The type parameters and the row parameters in scope.
     tyvars: Vec<Id>,
     kinds: Vec<(Id, RowKind)>,
+    /// For each datatype, which of its arguments must be refinable (C.1).
+    asked: HashMap<Id, Vec<bool>>,
     /// (Exact) can matter: some invariant position of the program has a refinement `v = q`.
     exact: bool,
     /// The variables that occur free in a term, types and predicates apart, by its address.
     names: HashMap<usize, Names>,
+    /// Whether there is a `new` in a term, by its address.
+    refs: HashMap<usize, bool>,
     /// A number for each path from the body of the definition. The type of every variable, and the
     /// goal, depend only on the path.
     paths: HashMap<(u32, u32), u32>,
@@ -648,8 +657,10 @@ impl<'p> Slow<'p> {
             p,
             tyvars: vec![],
             kinds: vec![],
+            asked: refinable_arguments(p),
             exact: exact_matters(p),
             names: HashMap::new(),
+            refs: HashMap::new(),
             paths: HashMap::new(),
             checked: HashMap::new(),
             synthesised: HashMap::new(),
@@ -721,6 +732,7 @@ impl<'p> Slow<'p> {
                     seen.push(d.clone());
                     let Some(d) = s.data(d) else { return false };
                     !d.affine
+                        && has_ctors(d)
                         && d.ctors
                             .iter()
                             .flatten()
@@ -751,7 +763,7 @@ impl<'p> Slow<'p> {
                     seen.push(d.clone());
                     let Some(d) = s.data(d) else { return false };
                     let mut fields = d.ctors.iter().flatten().flat_map(|c| &c.fields);
-                    !d.affine && fields.all(|t| go(s, t, true, seen))
+                    !d.affine && has_ctors(d) && fields.all(|t| go(s, t, true, seen))
                 }
                 _ => false,
             }
@@ -805,6 +817,11 @@ impl<'p> Slow<'p> {
                 for t in ts {
                     self.wf(g, inner, t)?;
                     self.copyable(t)?;
+                }
+                for (t, asked) in ts.iter().zip(&self.asked[d]) {
+                    if *asked && !self.refinable(t) {
+                        return no("E-206", format!("{d} refines its argument {}", show(t)));
+                    }
                 }
                 Ok(())
             }
@@ -932,21 +949,24 @@ impl<'p> Slow<'p> {
         no("E-308", format!("{} is a once-only type", show(t)))
     }
 
-    /// The arguments of a scheme `forall a1..aj, r1..rk`: the side conditions of (Inst).
+    /// The premises of (Inst), for a scheme `forall a1..aj, r1..rk. t`.
     fn instance(
         &self,
         g: &Gamma,
         (avars, rvars): (&[Id], &[(Id, RowKind)]),
+        t: &Type,
         (tys, rows): (&[Type], &[Row]),
-    ) -> R<Subst> {
+    ) -> R<Type> {
         if avars.len() != tys.len() || rvars.len() != rows.len() {
             return no("E-204", "wrong number of type or row arguments");
         }
-        let mut s = Subst::default();
+        // With the names of the source and with those of the context.
+        let (mut s, mut s2) = (Subst::default(), Subst::default());
         for (a, t) in avars.iter().zip(tys) {
-            let t = self.written(g, t)?;
-            self.copyable(&t)?;
-            s.tys.push((a.clone(), t));
+            let t2 = self.written(g, t)?;
+            self.copyable(&t2)?;
+            s.tys.push((a.clone(), t.clone()));
+            s2.tys.push((a.clone(), t2));
         }
         for ((r, k), e) in rvars.iter().zip(rows) {
             self.wf_row(e)?;
@@ -957,8 +977,11 @@ impl<'p> Slow<'p> {
                 );
             }
             s.rows.push((r.clone(), e.clone()));
+            s2.rows.push((r.clone(), e.clone()));
         }
-        Ok(s)
+        // t[s/a, eps/r] is well-formed.
+        self.wf(g, &mut vec![], &s.ty(t))?;
+        Ok(s2.ty(t))
     }
 
     /// A type written in a term: well-formed, and then with the names that the context gives.
@@ -1089,6 +1112,18 @@ impl<'p> Slow<'p> {
         let all = Rc::new(all);
         self.names.insert(key, all.clone());
         all
+    }
+
+    /// There is a `new` in `t`.
+    fn makes_refs(&mut self, t: &Term) -> bool {
+        let key = std::ptr::from_ref(t) as usize;
+        if let Some(b) = self.refs.get(&key) {
+            return *b;
+        }
+        let b = matches!(t.kind, TermKind::New(_))
+            || children(t).into_iter().any(|c| self.makes_refs(c));
+        self.refs.insert(key, b);
+        b
     }
 
     /// The free variables of a term, with those that `xs` binds in it taken out.
@@ -1295,8 +1330,7 @@ impl<'p> Slow<'p> {
         let Some(d) = self.def(def) else {
             return no("E-201", format!("(Inst) {def} is not defined"));
         };
-        let s = self.instance(g, (&d.ty_params, &d.row_params), (tys, rows))?;
-        Ok(s.ty(&scheme(d)))
+        self.instance(g, (&d.ty_params, &d.row_params), &scheme(d), (tys, rows))
     }
 
     /// (Abs). `goal` is the function type expected, if there is one: then s and eps are those of the
@@ -1448,13 +1482,13 @@ impl<'p> Slow<'p> {
                 let Some(d) = self.prim(p) else {
                     return no("E-201", format!("(Prim) {p} is not declared"));
                 };
-                let s = self.instance(g, (&d.ty_params, &d.row_params), (tys, rows))?;
                 let ret = Arc::new(d.ret.clone());
-                s.ty(&Type::Fun {
+                let t = &Type::Fun {
                     params: d.params.clone(),
                     ret,
                     row: d.row.clone(),
-                })
+                };
+                self.instance(g, (&d.ty_params, &d.row_params), t, (tys, rows))?
             }
             _ if !tys.is_empty() || !rows.is_empty() => {
                 return no("E-204", "(Prim) an operator has no type arguments");
@@ -1703,7 +1737,7 @@ impl<'p> Slow<'p> {
                 me.sub_row(one.1.clone(), eps)?;
                 one.0.iter().try_for_each(|t1| me.fits(*m, t1))?;
                 return if *m == Mult::Zero {
-                    me.erasable(g, rhs, &one.1)
+                    me.erased(g, rhs, &one.1)
                 } else {
                     Ok(())
                 };
@@ -1711,6 +1745,11 @@ impl<'p> Slow<'p> {
             // c * Gamma2, x:m t1 |- e2 <= t2 ! eps, with c = w if ms(eps1), else c = 1: the gate.
             let c = if me.ms(&one.1) { Mult::Many } else { Mult::One };
             let g2 = unscale(c, g, Why::Gate);
+            // Which refinement t1 has matters only where it gets into the type of a new reference, and
+            // only for subtyping.
+            if !(me.makes_refs(rhs) || me.makes_refs(body)) {
+                one.0.truncate(1);
+            }
             let mut failed = None;
             for (j, t1) in one.0.iter().enumerate() {
                 let mut g2 = g2.clone();
@@ -1726,7 +1765,8 @@ impl<'p> Slow<'p> {
                         two = eff;
                         return Ok(());
                     }
-                    Err(e) => failed = failed.or(Some(e)),
+                    Err(e) if e.code == "E-401" => failed = failed.or(Some(e)),
+                    Err(e) => return Err(e),
                 }
             }
             failed.map_or(Ok(()), Err)
@@ -1734,32 +1774,13 @@ impl<'p> Slow<'p> {
         Ok(one.1.or(&two))
     }
 
-    /// The condition of (Let) for m = 0, after the list below the rule: `e1` is a value or a call of a
-    /// total definition with row `<>`, and none of its free variables has a type of ceiling 1. The row
-    /// is that of the call, `eps1`.
-    fn erasable(&mut self, g: &Gamma, e1: &Term, eps1: &Eff) -> R<()> {
-        let total = |f: &Id| self.def(f).is_some_and(|d| d.total);
-        let ok = match &e1.kind {
-            TermKind::Atom(_)
-            | TermKind::Inst { .. }
-            | TermKind::Fn { .. }
-            | TermKind::Handler { .. }
-            | TermKind::Pair(..)
-            | TermKind::Con { .. } => true,
-            TermKind::App { f, .. } => {
-                let called = match f {
-                    Atom::Global(f) => Some(f),
-                    Atom::Var(x) => lookup(g, x).and_then(|b| b.inst.as_ref()),
-                    Atom::Lit(_) => None,
-                };
-                called.is_some_and(total) && eps1.within(&Row::default())
-            }
-            _ => false,
-        };
-        if !ok {
+    /// The condition of (Let) for m = 0: `e1` is erasable, `eps1` is `<>`, and no free variable of `e1`
+    /// has a type of ceiling 1.
+    fn erased(&mut self, g: &Gamma, e1: &Term, eps1: &Eff) -> R<()> {
+        if !eps1.within(&Row::default()) || !self.erasable(g, &mut vec![], e1) {
             return no(
                 "E-309",
-                "(Let) of multiplicity 0: not a value and not a call of a total def",
+                "(Let) of multiplicity 0: the bound computation is not erasable",
             );
         }
         for x in self.free(e1).iter() {
@@ -1771,6 +1792,61 @@ impl<'p> Slow<'p> {
             }
         }
         Ok(())
+    }
+
+    /// The list after (Let), the row apart. `inner` are the variables bound on the way from the bound
+    /// computation to `e`, each with the definition if a `let` binds it directly to an instantiation.
+    fn erasable(&self, g: &Gamma, inner: &mut Vec<(Id, Option<Id>)>, e: &Term) -> bool {
+        let n = inner.len();
+        let ok = match &e.kind {
+            // A value.
+            TermKind::Atom(_)
+            | TermKind::Inst { .. }
+            | TermKind::Fn { .. }
+            | TermKind::Handler { .. }
+            | TermKind::Pair(..)
+            | TermKind::Con { .. } => true,
+            // An operator or a primitive, and `unfold`.
+            TermKind::Prim { .. } | TermKind::Unfold { .. } => true,
+            // A call of a total definition.
+            TermKind::App { f, .. } => {
+                let called = match f {
+                    Atom::Global(f) => Some(f),
+                    Atom::Var(x) => match find(inner, x) {
+                        Some(def) => def.as_ref(),
+                        None => lookup(g, x).and_then(|b| b.inst.as_ref()),
+                    },
+                    Atom::Lit(_) => None,
+                };
+                called.and_then(|f| self.def(f)).is_some_and(|d| d.total)
+            }
+            // An `if`, a `match` or a `let` whose parts are all erasable.
+            TermKind::If { t, e, .. } => self.erasable(g, inner, t) && self.erasable(g, inner, e),
+            TermKind::Match { arms, .. } => arms.iter().all(|a| {
+                let n = inner.len();
+                match &a.pat {
+                    CorePat::Con(_, xs) => inner.extend(xs.iter().map(|x| (x.clone(), None))),
+                    CorePat::Pair(x, y) => inner.extend([(x.clone(), None), (y.clone(), None)]),
+                    CorePat::Lit(_) | CorePat::Wild => {}
+                }
+                let ok = self.erasable(g, inner, &a.body);
+                inner.truncate(n);
+                ok
+            }),
+            TermKind::Let { x, rhs, body, .. } => {
+                self.erasable(g, inner, rhs) && {
+                    let def = match &rhs.kind {
+                        TermKind::Inst { def, .. } => Some(def.clone()),
+                        _ => None,
+                    };
+                    inner.push((x.clone(), def));
+                    self.erasable(g, inner, body)
+                }
+            }
+            _ => false,
+        };
+        inner.truncate(n);
+        ok
     }
 
     /// (If)
@@ -2136,7 +2212,7 @@ impl<'p> Slow<'p> {
         self.check(&g, &d.body, 0, &s, &d.row).map(|_| ())
     }
 
-    /// (Main). With no parameters written, `main` has one of type Unit (A.2).
+    /// (Main). A `main` without capabilities has one parameter, of type Unit (A.2).
     fn main(&self) -> R<()> {
         let Some(d) = self.p.def("main") else {
             return no("E-209", "(Main) there is no main");
@@ -2151,6 +2227,9 @@ impl<'p> Slow<'p> {
                 ..
             }]
         ) {
+            if d.params.is_empty() {
+                return no("E-209", "(Main) an empty parameter list");
+            }
             let mut seen = vec![];
             for p in &d.params {
                 match &p.ty {
@@ -2243,11 +2322,11 @@ fn scheme(d: &Def) -> Type {
     }
 }
 
-/// A pure function type for an operator: its parameters have no name, and the ceiling of their types.
+/// A pure function type for an operator, which uses each operand once (P.3).
 fn fun(ps: &[&Type], ret: Type) -> Type {
     let param = |t: &&Type| Param {
         name: None,
-        m: Mult::Many,
+        m: Mult::One,
         ty: (*t).clone(),
     };
     Type::Fun {
@@ -2275,6 +2354,86 @@ fn result(g: &Gamma, fty: &Type, args: &[Atom]) -> (Type, Eff) {
             (earlier(g, params, args, args.len()).ty(ret), Eff::of(row))
         }
         _ => (Type::UNIT, Eff::default()),
+    }
+}
+
+/// The type variable `a` occurs in `t`.
+fn has_var(t: &Type, a: &Id) -> bool {
+    match t {
+        Type::Var(b) => a == b,
+        Type::Base(_) | Type::Cap(_) => false,
+        Type::Fun { params, ret, .. } => {
+            params.iter().any(|p| has_var(&p.ty, a)) || has_var(ret, a)
+        }
+        Type::Pair(s, t) => has_var(s, a) || has_var(t, a),
+        Type::Data(_, ts) => ts.iter().any(|t| has_var(t, a)),
+        Type::Refined { base, .. } => has_var(base, a),
+        Type::RefCell(t) => has_var(t, a),
+        Type::Hnd { arg, ret, .. } | Type::Cont { arg, ret, .. } => {
+            has_var(arg, a) || has_var(ret, a)
+        }
+    }
+}
+
+/// C.1: the parameters of each datatype whose arguments must be refinable. The least solution: one is
+/// asked for only if some field asks for it.
+fn refinable_arguments(p: &Program) -> HashMap<Id, Vec<bool>> {
+    type Asked = HashMap<Id, Vec<bool>>;
+    fn asks(t: &Type, a: &Id, known: &Asked) -> bool {
+        match t {
+            Type::Base(_) | Type::Cap(_) | Type::Var(_) => false,
+            // In a type that is refined.
+            Type::Refined { base, .. } => has_var(base, a),
+            // In the type of a variable that a predicate mentions.
+            Type::Fun { params, ret, .. } => {
+                let later = |i: usize, x: &Id| {
+                    let (params, row) = (params[i + 1..].to_vec(), Row::default());
+                    ty_mentions(
+                        &Type::Fun {
+                            params,
+                            ret: ret.clone(),
+                            row,
+                        },
+                        x,
+                    )
+                };
+                let named = |(i, p): (usize, &Param)| {
+                    has_var(&p.ty, a) && p.name.as_ref().is_some_and(|x| later(i, x))
+                };
+                params.iter().enumerate().any(named)
+                    || params.iter().any(|p| asks(&p.ty, a, known))
+                    || asks(ret, a, known)
+            }
+            // In what a datatype application asks this of.
+            Type::Data(d, ts) => {
+                let asked = |i: usize| known.get(d).and_then(|v| v.get(i)) == Some(&true);
+                ts.iter()
+                    .enumerate()
+                    .any(|(i, t)| (asked(i) && has_var(t, a)) || asks(t, a, known))
+            }
+            Type::Pair(s, t) => asks(s, a, known) || asks(t, a, known),
+            Type::RefCell(t) => asks(t, a, known),
+            Type::Hnd { arg, ret, .. } | Type::Cont { arg, ret, .. } => {
+                asks(arg, a, known) || asks(ret, a, known)
+            }
+        }
+    }
+    let mut known: Asked = p
+        .datas
+        .iter()
+        .map(|d| (d.id.clone(), vec![false; d.params.len()]))
+        .collect();
+    loop {
+        let one = |d: &DataDecl| {
+            let fields = d.ctors.iter().flatten().flat_map(|c| &c.fields);
+            let of = |a: &Id| fields.clone().any(|t| asks(t, a, &known));
+            (d.id.clone(), d.params.iter().map(of).collect())
+        };
+        let next: Asked = p.datas.iter().map(one).collect();
+        if next == known {
+            return known;
+        }
+        known = next;
     }
 }
 

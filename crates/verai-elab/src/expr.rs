@@ -3,7 +3,8 @@
 //! An expression is elaborated with the type that its place expects, if there is one. What it needs
 //! computed first goes into a list of bindings, in evaluation order. The bindings of the right-hand
 //! side of a `let` join those of the `let` itself, so the core has no `let` inside the right-hand
-//! side of another, and a type can still mention what was computed there.
+//! side of another, and a type can still mention what was computed there. Those of a `let` of
+//! multiplicity 0 are of multiplicity 0 too.
 
 use crate::infer::{self, BOOL, INT, Origin, STR, as_pair, is_error, record, show, unknown, widen};
 use crate::{Elab, Global};
@@ -137,7 +138,19 @@ impl<'a> Elab<'a> {
         let known = want
             .as_ref()
             .filter(|t| !self.solver.is_open(t) && !is_error(t));
-        let out = self.form(e, known, binds);
+        let mut out = self.form(e, known, binds);
+        // These have the type of a part of them.
+        let own = !matches!(
+            e.kind,
+            ExprKind::Paren(_) | ExprKind::Let { .. } | ExprKind::Seq(..)
+        );
+        if own && self.solver.is_huge(&out.ty) {
+            out.ty = unknown();
+        }
+        if self.solver.was_huge() && !self.too_large {
+            self.too_large = true;
+            self.not_yet(e.span, "the type of this expression is too large");
+        }
         if let Some(want) = want.as_ref().filter(|_| !out.fitted) {
             self.fits(&out.ty, want, e.span);
         }
@@ -299,7 +312,7 @@ impl<'a> Elab<'a> {
             }
             ExprKind::Resume { k, arg } => {
                 let k_out = self.var(k, None);
-                let t = self.solver.apply(&k_out.ty);
+                let t = self.solver.apply(&k_out.ty).unrefined().clone();
                 let (
                     TermKind::Atom(k_atom),
                     Type::Cont {
@@ -1036,8 +1049,15 @@ impl<'a> Elab<'a> {
                     Binder::Wildcard(_) => None,
                 };
                 let ty = ty.as_deref().map(|t| self.ty_of(name, t));
-                let rhs = self.go(rhs, ty.as_ref(), binds);
                 let m = mult.as_ref().map(|m| crate::types::mult(m.mult));
+                let first = binds.0.len();
+                let rhs = self.go(rhs, ty.as_ref(), binds);
+                if m == Some(Mult::Zero) {
+                    for b in &mut binds.0[first..] {
+                        b.m = Mult::Zero;
+                        self.unsettled.remove(&crate::finish::address(&b.rhs));
+                    }
+                }
                 let x = match name {
                     Some(n) => self.bind(&n.text),
                     None => Id::wildcard(),
@@ -1201,7 +1221,7 @@ impl<'a> Elab<'a> {
         let literal = strip(handler);
         let ExprKind::Handler { effect, .. } = &literal.kind else {
             let (h, t) = self.operand(handler, None, binds);
-            let t = self.solver.apply(&t);
+            let t = self.solver.apply(&t).unrefined().clone();
             let Type::Hnd {
                 effect,
                 arg,

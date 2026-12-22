@@ -12,7 +12,7 @@ use verai_core::{
     Arm, Atom, CorePat, Id, Kappa, Lit, Mult, OpClause, PTerm, Param, PrimOp, Program, Row, Term,
     TermKind, Type,
 };
-use verai_syntax::ast::BinOp;
+use verai_syntax::ast::{BinOp, UnOp};
 use verai_syntax::{FileId, Span};
 
 // ---------------------------------------------------------------------------------------------
@@ -98,6 +98,14 @@ effect Give { give : FileH -> FileH }
 affine type Box = Box(FileH, Int)
 affine type Tok = Tok(Int)
 type Pt = Pt(Int, Int)
+type Cell a = Cell({y: a | true})
+type Deep a = Deep(Option (Cell a))
+type Dep a = Dep((x: a) -> {u: Unit | x = x})
+type Free a = Free((x: a) -> {u: Unit | u = u})
+type Loop a = End | Loop(Loop a, Option a)
+type Turn a b = Stop({y: a | true}) | Turn(Turn b a)
+total def refined[a](x: a, y: {y: a | true}) : Int = 1
+total def same[a](x: a) : {u: Unit | x = x} = ()
 total def tot(n: Int) : Int = n
 def part(n: Int) : Int = n
 total def erase(n:0 Int) : Int = 1
@@ -112,6 +120,13 @@ def many(f: (n: Int) -> Int) : Int = f(1)
 def single(f: (n:1 Int) -> Int) : Int = f(1)
 def nat(n: Nat) : Int = n
 ";
+/// What a host declares: an abstract type that is not affine, and primitives with parameters.
+const HOST: &str = "
+type Blob
+primitive blob(n: Int) : Blob
+primitive keep[a](x: a, y: {y: a | true}) : Int
+primitive run[row r](f: (u: Unit) -> Int ! r) : Int ! r
+";
 const MAIN: &str = "def main() : Unit = ()";
 
 /// The core of `DECLS` and `src`, made once for each `src`.
@@ -120,7 +135,7 @@ fn elab(src: &str) -> Program {
     if let Some(p) = MADE.lock().ok().and_then(|m| m.get(src).cloned()) {
         return p;
     }
-    match verai_elab::program("", &[DECLS, src]) {
+    match verai_elab::program(HOST, &[DECLS, src]) {
         Ok(e) => {
             if let Ok(mut m) = MADE.lock() {
                 m.insert(src.into(), e.program.clone());
@@ -211,6 +226,27 @@ fn prim(p: &str, args: &[&str]) -> Term {
         tys: vec![],
         rows: vec![],
         args: ats(args),
+    })
+}
+
+fn prim_at(p: &str, tys: &[&str], rows: &[Row], args: &[&str]) -> Term {
+    let tys = tys.iter().map(|t| ty(t)).collect();
+    let (op, rows) = (PrimOp::Named(id(p)), rows.to_vec());
+    term(TermKind::Prim {
+        op,
+        tys,
+        rows,
+        args: ats(args),
+    })
+}
+
+fn un(op: UnOp, x: &str) -> Term {
+    let op = PrimOp::Un(op);
+    term(TermKind::Prim {
+        op,
+        tys: vec![],
+        rows: vec![],
+        args: ats(&[x]),
     })
 }
 
@@ -779,8 +815,65 @@ fn app_prim() {
             ("(x: Int) : Int", add("x", "x"), OK),
             ("(x: Nat) : Int", add("x", "1"), OK),
             ("(x: Int) : Int", add("x", "()"), "E-401"),
-            // The parameters of an operator have multiplicity w.
-            ("(x:1 Int) : Int", add("x", "1"), "E-301"),
+            // An operator uses each operand once, and a named primitive as its signature says.
+            ("(x:1 Int) : Int", add("x", "1"), OK),
+            ("(x:1 Int, y:1 Int) : Int", add("x", "y"), OK),
+            ("(x:1 Int) : Int", add("x", "x"), "E-301"),
+            ("(x:0 Int) : Int", add("x", "1"), "E-302"),
+            ("(x:1 Int) : Bool", bin(BinOp::Eq, "1", "x"), OK),
+            ("(x:1 Int) : Bool", bin(BinOp::Eq, "x", "x"), "E-301"),
+            ("(x:1 Int) : Bool", bin(BinOp::Ne, "x", "x"), "E-301"),
+            ("(x:1 Int) : Bool", bin(BinOp::Le, "x", "x"), "E-301"),
+            ("(x:1 Str) : Str", bin(BinOp::Concat, "x", "\"a\""), OK),
+            ("(x:1 Str) : Str", bin(BinOp::Concat, "x", "x"), "E-301"),
+            ("(x:1 Int) : Int", un(UnOp::Neg, "x"), OK),
+            ("(x:1 Bool) : Bool", un(UnOp::Not, "x"), OK),
+            ("(x:1 Str) : Int", prim("strLen", &["x"]), "E-301"),
+            // The premises of (Inst) for its type and row arguments.
+            (
+                "(x: Int) : Int",
+                prim_at("keep", &["Int"], &[], &["x", "x"]),
+                OK,
+            ),
+            (
+                "(x: Int) : Int",
+                prim_at("keep", &[], &[], &["x", "x"]),
+                "E-204",
+            ),
+            (
+                "(x: FileH) : Int",
+                prim_at("keep", &["FileH"], &[], &["x", "x"]),
+                "E-308",
+            ),
+            (
+                "(x: Ref Int) : Int",
+                prim_at("keep", &["Ref Int"], &[], &["x", "x"]),
+                "E-206",
+            ),
+            (
+                "(x: Blob) : Int",
+                prim_at("keep", &["Blob"], &[], &["x", "x"]),
+                "E-206",
+            ),
+            (
+                "(f: Unit -w-> Int ! <Tick>) : Int ! <Tick>",
+                prim_at("run", &[], &[row(&["Tick"], None)], &["f"]),
+                OK,
+            ),
+            (
+                "(f: Unit -w-> Int ! <Tick>) : Int",
+                prim_at("run", &[], &[row(&["Tick"], None)], &["f"]),
+                "E-403",
+            ),
+            (
+                "(f: Unit -w-> Int ! <Choice>) : Int ! <Choice>",
+                prim_at("run", &[], &[row(&["Choice"], None)], &["f"]),
+                "E-407",
+            ),
+            // An abstract type has no equality (P.2).
+            ("(x: Blob) : Bool", bin(BinOp::Eq, "x", "x"), "E-408"),
+            ("(x: Option Blob) : Bool", bin(BinOp::Eq, "x", "x"), "E-408"),
+            ("(x: (Int, Blob)) : Bool", bin(BinOp::Eq, "x", "x"), "E-408"),
             ("(x: Int) : Int", prim("nope", &["x"]), "E-201"),
             (
                 "(x: Int) : Int",
@@ -910,11 +1003,7 @@ fn let_and_the_gate() {
                 let_("y", O, app("@tot", &["x"]), a("y")),
                 "E-302",
             ),
-            (
-                "(x: Int) : Int",
-                let_("y", O, add("x", "1"), a("x")),
-                "E-309",
-            ),
+            ("(x: Int) : Int", let_("y", O, add("x", "1"), a("x")), OK),
             ("(x: Int) : Int", let_("y", O, a("3"), a("x")), OK),
             ("(x: Int) : Int", let_("y", O, pair("x", "x"), a("x")), OK),
             // 0 * Gamma1: a variable of multiplicity 0 may occur, and one of multiplicity 1 is not spent.
@@ -1003,7 +1092,7 @@ fn let_and_the_gate() {
             (
                 "(x: Int) : Int",
                 let_t("y", O, Some(ty("Int")), if_("true", a("x"), a("2")), a("1")),
-                "E-309",
+                OK,
             ),
             (
                 "(x: Int) : Int",
@@ -1016,7 +1105,7 @@ fn let_and_the_gate() {
                     }),
                     a("1"),
                 ),
-                "E-309",
+                OK,
             ),
             // A call through a variable: only of an instantiation, and bound directly to it.
             (
@@ -1182,6 +1271,430 @@ fn let_and_the_gate() {
             ),
         ],
     );
+}
+
+/// The list after (Let): what is erasable.
+#[test]
+fn erasable_computations() {
+    let int = "(x: Int) : Int";
+    let gone = |t: &str, e: Term| let_t("y", O, Some(ty(t)), e, a("1"));
+    let lem = || inst("lem", &["Int"], &[]);
+    cases(
+        "erasable",
+        vec![
+            // Primitives, with row <>.
+            (int, gone("Int", bin(BinOp::Div, "x", "2")), OK),
+            ("(s: Str) : Int", gone("Int", prim("strLen", &["s"])), OK),
+            (
+                "(f: Unit -w-> Int) : Int",
+                gone("Int", prim_at("run", &[], &[row(&[], None)], &["f"])),
+                OK,
+            ),
+            (
+                "(f: Unit -w-> Int ! <Tick>) : Int ! <Tick>",
+                gone("Int", prim_at("run", &[], &[row(&["Tick"], None)], &["f"])),
+                "E-309",
+            ),
+            (
+                "(s: Str, c: Cap[Console]) : Int ! <IO>",
+                gone("Unit", prim("print", &["s", "c"])),
+                "E-309",
+            ),
+            ("(x:0 Int) : Int", gone("Int", add("x", "x")), OK),
+            ("(h: FileH) : Int ! <IO>", gone("Unit", close("h")), "E-309"),
+            // if, match and let, when all their parts are.
+            (
+                "(b: Bool, x: Int) : Int",
+                gone("Int", if_("b", app("@tot", &["x"]), add("x", "1"))),
+                OK,
+            ),
+            (
+                "(b: Bool, x: Int) : Int",
+                gone("Int", if_("b", a("x"), app("@part", &["x"]))),
+                "E-309",
+            ),
+            (
+                "(b: Bool, x: Int) : Int",
+                gone("Int", if_("b", app("@part", &["x"]), a("x"))),
+                "E-309",
+            ),
+            (
+                int,
+                gone(
+                    "Int",
+                    match_("x", vec![(pl("0"), a("1")), (CorePat::Wild, add("x", "1"))]),
+                ),
+                OK,
+            ),
+            (
+                int,
+                gone(
+                    "Int",
+                    match_(
+                        "x",
+                        vec![(pl("0"), a("1")), (CorePat::Wild, app("@part", &["x"]))],
+                    ),
+                ),
+                "E-309",
+            ),
+            (
+                int,
+                gone("Int", let_("z", W, add("x", "1"), app("@tot", &["z"]))),
+                OK,
+            ),
+            (
+                int,
+                gone("Int", let_("z", W, app("@part", &["x"]), a("z"))),
+                "E-309",
+            ),
+            (
+                int,
+                gone("Int", let_("z", W, a("x"), app("@part", &["z"]))),
+                "E-309",
+            ),
+            (
+                int,
+                gone("Int", let_("z", O, a("x"), add("z", "1"))),
+                "E-302",
+            ),
+            // What is not in the list.
+            ("(r: Ref Int) : Int ! <ST>", gone("Int", get("r")), "E-309"),
+            (
+                "(x: Int) : Int ! <ST>",
+                gone("Int", then(new("x"), a("x"))),
+                "E-309",
+            ),
+            (
+                "(x: Int) : Int ! <Tick>",
+                gone("Unit", do_("Tick", "tick", "()")),
+                "E-309",
+            ),
+            (
+                "(h: Hnd(Tick, Int, Int, <>)) : Int",
+                gone("Int", handle(a("1"), "h")),
+                "E-309",
+            ),
+            (
+                "(k: Cont[w](Int, Int, <>)) : Int",
+                gone("Int", resume("k", "1")),
+                "E-309",
+            ),
+            // The row of the whole computation, an effect in one branch included.
+            (
+                "(b: Bool) : Int ! <Tick>",
+                gone("Unit", if_("b", a("()"), do_("Tick", "tick", "()"))),
+                "E-309",
+            ),
+            // A once-only variable of its own, and one from outside.
+            (
+                int,
+                gone(
+                    "Int",
+                    let_(
+                        "t",
+                        I,
+                        con("Tok", &["x"]),
+                        match_("t", vec![(pc("Tok", &["n"]), a("n"))]),
+                    ),
+                ),
+                OK,
+            ),
+            (
+                int,
+                gone("Int", let_("t", W, con("Tok", &["x"]), a("x"))),
+                "E-306",
+            ),
+            (
+                "(k: Tok) : Int",
+                gone("Int", match_("k", vec![(pc("Tok", &["n"]), a("n"))])),
+                "E-309",
+            ),
+            (
+                "(b: Bool, k: Tok) : Int",
+                gone("Int", if_("b", a("1"), let_("u", I, a("k"), a("2")))),
+                "E-309",
+            ),
+            // The uses inside are counted against the binders inside.
+            (
+                int,
+                gone("Int", let_("z", I, a("x"), add("z", "z"))),
+                "E-301",
+            ),
+        ],
+    );
+    // A call through a variable bound to an instantiation, in the bound computation or outside.
+    cases(
+        "erasable, scopes",
+        vec![
+            (int, gone("Unit", let_("f", W, lem(), app("f", &["x"]))), OK),
+            (
+                int,
+                gone(
+                    "Unit",
+                    let_("f", W, inst("notTotal", &["Int"], &[]), app("f", &["x"])),
+                ),
+                "E-309",
+            ),
+            (
+                int,
+                let_(
+                    "f",
+                    W,
+                    lem(),
+                    gone("Unit", let_("z", W, add("x", "1"), app("f", &["z"]))),
+                ),
+                OK,
+            ),
+            // Bound again inside, to something else.
+            (
+                int,
+                let_(
+                    "f",
+                    W,
+                    lem(),
+                    gone(
+                        "Unit",
+                        let_("f", W, inst("notTotal", &["Int"], &[]), app("f", &["x"])),
+                    ),
+                ),
+                "E-309",
+            ),
+            (
+                "(p: ((x: Int) -> Unit, Int)) : Int",
+                let_(
+                    "f",
+                    W,
+                    lem(),
+                    gone("Unit", match_("p", vec![(pp("f", "n"), app("f", &["n"]))])),
+                ),
+                "E-309",
+            ),
+            (
+                "(o: Option ((x: Int) -> Unit)) : Int",
+                let_(
+                    "f",
+                    W,
+                    lem(),
+                    gone(
+                        "Unit",
+                        match_(
+                            "o",
+                            vec![
+                                (pc("Some", &["f"]), app("f", &["1"])),
+                                (CorePat::Wild, a("()")),
+                            ],
+                        ),
+                    ),
+                ),
+                "E-309",
+            ),
+            // The other arm still sees the one outside.
+            (
+                "(o: Option Int) : Int",
+                let_(
+                    "f",
+                    W,
+                    lem(),
+                    gone(
+                        "Unit",
+                        match_(
+                            "o",
+                            vec![
+                                (pc("Some", &["n"]), app("f", &["n"])),
+                                (CorePat::Wild, app("f", &["1"])),
+                            ],
+                        ),
+                    ),
+                ),
+                OK,
+            ),
+            // Bound inside to an instantiation, where outside it is not.
+            (
+                "(f: (x: Int) -> Unit) : Int",
+                gone("Unit", let_("f", W, lem(), app("f", &["1"]))),
+                OK,
+            ),
+            // A binding in one part does not reach the others.
+            (
+                "(f: (x: Int) -> Unit) : Int",
+                gone(
+                    "Unit",
+                    let_t(
+                        "z",
+                        W,
+                        Some(Type::UNIT),
+                        let_("f", W, lem(), app("f", &["1"])),
+                        app("f", &["2"]),
+                    ),
+                ),
+                "E-309",
+            ),
+            (
+                "(f: (x: Int) -> Unit, b: Bool) : Int",
+                gone(
+                    "Unit",
+                    if_("b", let_("f", W, lem(), app("f", &["1"])), app("f", &["2"])),
+                ),
+                "E-309",
+            ),
+            // The right-hand side is outside the scope of the variable.
+            (
+                "(f: (x: Int) -> Unit) : Int",
+                gone("Unit", let_("f", W, app("f", &["1"]), a("()"))),
+                "E-309",
+            ),
+        ],
+    );
+}
+
+/// C.1 and 4.1: arguments that must be refinable, and abstract types.
+#[test]
+fn refinable_types() {
+    let named = |t: &str, code| {
+        let mut p = program("(x: Int) : Int", a("x"));
+        let d = p.defs.iter_mut().find(|d| d.id.as_str() == "t").expect("t");
+        d.params.push(Param {
+            name: Some(id("z")),
+            m: W,
+            ty: raw(t),
+        });
+        let got = slow::check(&p);
+        assert_eq!(
+            got.as_ref().map_or_else(|r| r.code, |()| OK),
+            code,
+            "{t}: {got:?}"
+        );
+    };
+    for t in [
+        "Cell Int",
+        "Cell (Int, Nat)",
+        "Deep Int",
+        "Dep Int",
+        "Free (Ref Int)",
+        "Loop (Ref Int)",
+        "Loop (Loop Blob)",
+        "Option Blob",
+        "Turn Int Int",
+    ] {
+        named(t, OK);
+    }
+    for t in [
+        "Cell (Ref Int)",
+        "Cell Blob",
+        "Cell (Option Blob)",
+        "Cell (Int, Blob)",
+        "Deep (Ref Int)",
+        "Dep (Ref Int)",
+        "Dep (Cap[FS])",
+        "Option (Cell (Unit -w-> Int))",
+        "Turn (Ref Int) Int",
+        // Through the recursive use, with the parameters exchanged.
+        "Turn Int (Ref Int)",
+    ] {
+        named(t, "E-206");
+    }
+    let r = "(r: Ref Int) : Int";
+    let call = |g: Term, args: &[&str]| let_("g", W, g, app("g", args));
+    let only = |g: Term| let_("g", W, g, a("1"));
+    cases(
+        "(Inst), the type that results",
+        vec![
+            (
+                "(x: Int) : Int",
+                call(inst("refined", &["Int"], &[]), &["x", "x"]),
+                OK,
+            ),
+            (
+                r,
+                call(inst("refined", &["Ref Int"], &[]), &["r", "r"]),
+                "E-206",
+            ),
+            (r, only(inst("refined", &["Blob"], &[])), "E-206"),
+            ("(x: Int) : Int", only(inst("same", &["Int"], &[])), OK),
+            (r, only(inst("same", &["Ref Int"], &[])), "E-501"),
+            (r, only(inst("same", &["Option Blob"], &[])), "E-501"),
+            (r, only(inst("lem", &["Ref Int"], &[])), OK),
+            (r, only(inst("lem", &["Cell Int"], &[])), OK),
+        ],
+    );
+    // A type written in a term, and one that a predicate mentions.
+    let blob = |p: verai_core::Pred| Type::Refined {
+        x: id("v"),
+        base: Arc::new(raw("Blob")),
+        pred: p,
+    };
+    let yes = verai_core::Pred::Term(PTerm::Lit(Lit::Bool(true)));
+    let about = |x: &str| {
+        let t = PTerm::Var(id(x));
+        let pred = verai_core::Pred::Cmp(BinOp::Eq, t.clone(), t);
+        Type::Refined {
+            x: id("v"),
+            base: Arc::new(Type::UNIT),
+            pred,
+        }
+    };
+    cases(
+        "abstract types",
+        vec![
+            (
+                "(b: Blob) : Blob",
+                let_t("c", W, Some(raw("Blob")), a("b"), a("c")),
+                OK,
+            ),
+            (
+                "(b: Blob) : Blob",
+                let_t("c", W, Some(blob(yes)), a("b"), a("c")),
+                "E-206",
+            ),
+            (
+                "(b: Blob) : Unit",
+                let_t("c", W, Some(about("b")), a("()"), a("c")),
+                "E-501",
+            ),
+            (
+                "(b: Int) : Unit",
+                let_t("c", W, Some(about("b")), a("()"), a("c")),
+                OK,
+            ),
+            (
+                "(b: Blob) : Int",
+                match_("b", vec![(CorePat::Wild, a("1"))]),
+                OK,
+            ),
+            ("(b: Blob) : Int", match_("b", vec![]), "E-207"),
+            (
+                "(b: Blob) : Int",
+                match_("b", vec![(pc("Pt", &["x", "y"]), a("1"))]),
+                "E-401",
+            ),
+        ],
+    );
+}
+
+/// The type written `s`, not well-formed perhaps: the elaborator sees only its parts.
+fn raw(s: &str) -> Type {
+    let s = s.trim();
+    let mut parts = vec![String::new()];
+    let mut depth = 0;
+    for c in s.chars() {
+        depth += i32::from("([{".contains(c)) - i32::from(")]}".contains(c));
+        match c {
+            ' ' if depth == 0 => parts.push(String::new()),
+            c => parts.last_mut().expect("a part").push(c),
+        }
+    }
+    let known = [
+        "Cell", "Deep", "Dep", "Free", "Loop", "Turn", "Option", "Blob",
+    ];
+    if known.contains(&parts[0].as_str()) {
+        let args = parts[1..].iter().map(|p| raw(p)).collect();
+        return Type::Data(id(&parts[0]), args);
+    }
+    match s.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
+        Some("Int, Blob") => Type::Pair(Arc::new(raw("Int")), Arc::new(raw("Blob"))),
+        Some(inside) if known.iter().any(|k| inside.starts_with(k)) => raw(inside),
+        _ => ty(s),
+    }
 }
 
 #[test]
@@ -1744,6 +2257,12 @@ fn subtyping_and_invariance() {
     );
 }
 
+/// The parameter of the primitive `closeFile`.
+fn close_file(p: &mut Program) -> &mut Param {
+    let d = p.prims.iter_mut().find(|d| d.id.as_str() == "closeFile");
+    &mut d.expect("closeFile").params[0]
+}
+
 #[test]
 fn declarations_and_main() {
     let mut wrong = vec![];
@@ -1778,7 +2297,7 @@ fn declarations_and_main() {
         );
     });
     case("a primitive above the ceiling", "E-306", &|p| {
-        p.prims.last_mut().unwrap().params[0].m = W
+        close_file(p).m = W
     });
     case("a parameter of a function type", "E-306", &|p| {
         let params = vec![Param {
@@ -1819,7 +2338,7 @@ fn declarations_and_main() {
         );
     });
     case("an erased file of a primitive", "E-306", &|p| {
-        p.prims.last_mut().unwrap().params[0].m = O
+        close_file(p).m = O
     });
     case("an erased file in a function type", "E-306", &|p| {
         let f = Type::Fun {
@@ -1918,6 +2437,23 @@ fn declarations_and_main() {
     case("the same twice", "E-209", &|p| {
         t(p, &|d| d.params = vec![cap("FS"), cap("FS")], "main")
     });
+    case("an empty parameter list", "E-209", &|p| {
+        t(p, &|d| d.params.clear(), "main")
+    });
+    case("a unit and a capability", "E-209", &|p| {
+        t(p, &|d| d.params.push(cap("FS")), "main")
+    });
+    for l in ["IO", "ST"] {
+        for host in [false, true] {
+            case(
+                "an effect with the name of a primitive label",
+                "E-203",
+                &|p| {
+                    (p.effects[0].label, p.effects[0].host) = (id(l), host);
+                },
+            );
+        }
+    }
     case("a number", "E-209", &|p| {
         t(p, &|d| d.params[0].ty = ty("Int"), "main")
     });

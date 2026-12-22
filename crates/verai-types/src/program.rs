@@ -92,7 +92,7 @@ fn declarations(p: &Program, env: &Env, errors: &mut Vec<Diag>) {
         env,
         tys,
         rows,
-        vars: &|_| false,
+        vars: &|_| None,
         at: start(),
     };
     for d in &p.datas {
@@ -126,11 +126,7 @@ fn declarations(p: &Program, env: &Env, errors: &mut Vec<Diag>) {
             s.params(&q.params, &mut bound)?;
             s.row(&q.row)
         });
-        let ret = Scope {
-            vars: &|x| bound.contains(x),
-            ..scope(&q.ty_params, &q.row_params)
-        };
-        errors.extend(ok.and_then(|()| ret.ty(&q.ret)).err());
+        errors.extend(ok.and_then(|()| s.inner(&q.ret, &mut bound)).err());
     }
 }
 
@@ -193,6 +189,10 @@ pub fn main_signature(d: &Def, effects: &[EffectDecl]) -> Result<Vec<Id>, Diag> 
     let e209 = |at, msg: String| Err(Diag::new(Code::E209, at, msg));
     if !(d.ty_params.is_empty() && d.row_params.is_empty()) {
         return e209(d.span, "`main` has no type or row parameters".into());
+    }
+    if d.params.is_empty() {
+        let msg = "`main` has the parameter `_: Unit` if it asks for no capability";
+        return e209(d.span, msg.into());
     }
     let mut permissions = Vec::new();
     // `main()` has the parameter `_: Unit` (A.2).

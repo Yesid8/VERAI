@@ -1,9 +1,9 @@
 //! Types, rows and predicates: names, aliases, and the sugar of A.7.
 
-use crate::infer::{fields, record, show, unknown};
+use crate::infer::{fields, has_unknown, record, show, unknown};
 use crate::{Elab, MAX_TYPE_NODES};
 use std::sync::Arc;
-use verai_core::{BigInt, Id, Kappa, Lit, Mult, PTerm, Param, Pred, Row, Type};
+use verai_core::{Atom, BigInt, Id, Kappa, Lit, Mult, PTerm, Param, Pred, Row, Type};
 use verai_syntax::ast::{self, Name, PTermKind, PredKind, RowKind, TyKind};
 use verai_syntax::{Code, Span};
 
@@ -154,13 +154,15 @@ impl<'a> Elab<'a> {
 
     // ---- types -----------------------------------------------------------------------------------
 
-    /// A binder inside a type: the name of the source, unless a variable in scope has it.
-    fn ty_binder(&mut self, name: &str) -> Id {
+    /// A binder inside a type, for values of the type `ty`: the name of the source, unless a variable in
+    /// scope has it.
+    fn ty_binder(&mut self, name: &str, ty: &Type) -> Id {
         let mut id = Id::new(name);
         if self.scope.has_id(&id) {
             id = self.unique(name);
         }
         self.scope.push(name, id.clone());
+        self.binders.push((id.clone(), ty.clone()));
         id
     }
 
@@ -266,25 +268,29 @@ impl<'a> Elab<'a> {
                 let base = self.boxed(base);
                 self.refined.push(((*base).clone(), self.place(t.span)));
                 self.repeated(var, own.as_deref());
-                let x = self.ty_binder(&var.text);
+                // If its type cannot be refined, that is what is reported.
+                let x = self.ty_binder(&var.text, &Type::UNIT);
                 let pred = self.pred(pred);
                 self.scope.pop();
+                self.binders.pop();
                 Type::Refined { x, base, pred }
             }
             TyKind::Fun { params, ret, row } => {
                 let depth = self.scope.len();
+                let binders = self.binders.len();
                 let mut ps = Vec::new();
                 for p in params {
                     let ty = self.named_by(p.name.as_ref(), &p.ty);
                     ps.push(Param {
                         m: self.param_mult(p.mult.as_ref(), &ty),
-                        name: p.name.as_ref().map(|n| self.ty_binder(&n.text)),
+                        name: p.name.as_ref().map(|n| self.ty_binder(&n.text, &ty)),
                         ty,
                     });
                 }
                 let ret = self.boxed(ret);
                 let row = self.opt_row(row.as_deref());
                 self.scope.truncate(depth);
+                self.binders.truncate(binders);
                 Type::Fun {
                     params: ps,
                     ret,
@@ -375,10 +381,13 @@ impl<'a> Elab<'a> {
             return unknown();
         }
         let Some(a) = alias else {
-            for (t, w) in args.iter().zip(written) {
+            let d = Id::new(&name.text);
+            for (i, (t, w)) in args.iter().zip(written).enumerate() {
                 self.unrestricted(t, &format!("a type argument of `{}`", name.text), w.span);
+                let at = self.place(w.span);
+                self.applied.push((d.clone(), i, t.clone(), at));
             }
-            return Type::Data(Id::new(&name.text), args);
+            return Type::Data(d, args);
         };
         if self.expanding.iter().any(|(n, _)| *n == name.text) {
             let msg = format!("the alias `{}` stands for itself", name.text);
@@ -437,9 +446,10 @@ impl<'a> Elab<'a> {
             return truth;
         }
         self.repeated(var, None);
-        let i = self.ty_binder(&var.text);
+        let i = self.ty_binder(&var.text, &Type::UNIT);
         let phi = self.pred(body);
         self.scope.pop();
+        self.binders.pop();
         let first = int(lo);
         let mut all = (0..length(lo, hi))
             .rev()
@@ -461,8 +471,11 @@ impl<'a> Elab<'a> {
                 PTerm::Bin(*op, self.pterm_box(lhs), self.pterm_box(rhs))
             }
             PTermKind::Neg(t) => PTerm::Neg(self.pterm_box(t)),
-            PTermKind::Var(x) => match self.lookup(&x.text) {
-                Some(id) => PTerm::Var(id.clone()),
+            PTermKind::Var(x) => match self.lookup(&x.text).cloned() {
+                Some(id) => {
+                    self.mention(&id, x);
+                    PTerm::Var(id)
+                }
                 None => {
                     let msg = format!("the predicate uses `{}`, which is not in scope", x.text);
                     self.error(Code::E501, x.span, msg);
@@ -491,6 +504,20 @@ impl<'a> Elab<'a> {
                 let args = args.iter().map(|t| self.pterm(t)).collect();
                 PTerm::Call(Id::new(&func.text), args)
             }
+        }
+    }
+
+    /// Notes that a predicate mentions `x`, the variable `id`: its type has to be refinable (C.1). If
+    /// the type is not known yet, the core checker says so.
+    fn mention(&mut self, id: &Id, x: &Name) {
+        let inner = self.binders.iter().rev().find(|(y, _)| y == id);
+        let t = match inner {
+            Some((_, t)) => t.clone(),
+            None => self.atom_ty(&Atom::Var(id.clone())),
+        };
+        if !has_unknown(&t) {
+            let at = self.place(x.span);
+            self.mentioned.push((t, x.text.clone(), at));
         }
     }
 

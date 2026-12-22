@@ -810,21 +810,22 @@ Changes of the specification:
 
 Defects of verai-types that DT-2 found, both repaired without a change of the rules, and neither unsound:
 5. **The row of `main`** was compared label by label, so `<IO, IO>` passed. Rows are multisets: E-209.
-6. **Operators** counted one use of each operand. Their parameters are at w (P.3 and A.7, step 4), as those of
-   any other primitive, so `x + 1` with `x:1 Int` is E-301. P.3 now says it in words.
+6. **Operators** counted one use of each operand, and P.3 did not say so. By A.7, step 4, their parameters
+   were at w, so `x + 1` with `x:1 Int` was E-301. The owner decided the contrary: point 19.
 
 How the evidence is made (crates/verai-eval/tests/evidence/):
 7. **The slow checker** (`slow.rs`) was written by a subagent from the specification and the types of verai-core
-   only, without reading verai-types, and changed by the same one after points 1 to 4. It searches for a
+   only, without reading verai-types, and changed by the same one after points 1 to 4 and
+   after points 15 to 20 and 22. It searches for a
    derivation where the rules give a choice.
 8. **DT-2.** Every term of a small language up to 4 nodes, whatever its types, and up to 5 nodes when its types
-   fit: 32,251 terms. And 400 generated programs with 8 random changes each. The two checkers must give the
+   fit: 48,563 terms. And 400 generated programs with 8 random changes each. The two checkers must give the
    same verdict; when both reject, the codes may differ, because the rules give no order to the errors.
 9. **PT-1, PT-2 and PT-4** on 600 generated programs. Each run is bounded by a number of steps
    (`Machine::steps`). The generator counts how many programs are accepted and how many use each construct, and
    the tests fail below a minimum. PT-4 also makes nine kinds of double use, each rejected with its code.
    `VERAI_EVIDENCE=n` makes n times more programs.
-10. **The test of the tests** (tools/rules_off.py, and a job of CI). It switches off 18 safety rules, one at a
+10. **The test of the tests** (tools/rules_off.py, and a job of CI). It switches off 20 safety rules, one at a
     time, in a copy of the workspace, and DT-2 or PT-4 fails for each of them.
 11. **`on_stack`** (verai-syntax) uses the stack that it is on if it was made by `on_stack` and has room, instead
     of making a new thread each time. The tests above are a hundred times faster with it.
@@ -836,4 +837,35 @@ rules by their letter. No program in the surface language broke soundness. What 
 13. **A verdict that changed from one run to the next.** The elaborator knew some lets by the address of a term,
     and the body of an arm that nothing reaches is dropped, so another term could take its address and its
     multiplicity. Repaired, with a regression that repeats the check.
-14. The defects of the specification, and the programs that are rejected without need, wait for the owner.
+14. **Defects of the specification**: points 15 to 24, decided by the owner after the round. S-12 to S-15 are
+    those that are about soundness.
+
+Changes of the specification after round 1:
+15. **`IO` and `ST` are reserved** (C.1, 2.7): no effect has these names, not even in the prelude of a host (E-203).
+16. **(Prim) has the premises of (Inst)** for the type and row arguments of a polymorphic primitive (E-308, E-407).
+17. **Abstract types that are not affine** have no `=` (E-408), are not refinable (E-206), and a `match` on one needs a
+    wildcard (E-207). B.1 has the form of their values. The cost, in 6.1: a type that contains one is not
+    refinable either.
+18. **(Main)**: a `main` that asks for no capability has the parameter `_: Unit`. `def main() : Unit = ()` in a source
+    file declares it (A.2). In the core, an empty list of parameters is E-209.
+19. **Operators use each operand once** (P.3), all of them, so `x + 1` with `x:1 Int` is accepted, as F-04 asks, and
+    `x + x` is E-301. Primitives with a name keep the multiplicities of their signature.
+20. **The type that (Inst) gives is well-formed** (C.1): E-206 if it refines a type that is not refinable, and E-501 if a
+    predicate mentions a variable of such a type. For this to hold inside a datatype too, C.1 also asks for a
+    refinable argument where the fields of a datatype refine their parameter: `Box (Ref Int)`, with
+    `type Box a = Box({y: a | true})`, is E-206.
+21. **A.7, step 5**: a pair or a record with a once-only part that an earlier arm took apart is built again, wherever it is
+    in the scrutinee. Before, a correct program was E-301.
+22. **Erased `let`s** (C.3, A.7, step 3). What the elaborator takes out of one has multiplicity 0 too. And more may be
+    bound at 0, or `let _:0 = lem(n - 1)` would be E-309: values, operators and pure primitives, total calls,
+    `unfold`, and an `if`, `match` or `let` made only of these.
+23. **Refined parameters of the primitives of a host** (H.5, P.5): in unchecked mode the host checks them, and answers E-904.
+24. **C.10** has a rule by which a closed value synthesises any type that it checks against, for the proofs only, and
+    D.1 to D.3 are stated with `<=`. The typing of frames in D.2 keeps the row of the bound computation and the
+    condition of the gate. No checker implements this rule.
+
+And one limit of the tools, not of the language:
+25. **The size of a type.** The limit on what an alias expands to (300,000 nodes) holds for inferred types too: `id(id)(id)...`
+    doubles its type at each step, and 163 bytes used 6 GB. It is reported as not supported, not as an error.
+26. **When a round of the audit is clean**: when it finds nothing that AT-1 names. Other findings become issues, and do not
+    ask for another round.

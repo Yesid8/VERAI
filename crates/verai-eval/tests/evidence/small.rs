@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock};
 use verai_core::{
     Arm, Atom, CorePat, Id, Lit, Mult, Param, PrimOp, Program, Row, Term, TermKind, Type,
 };
-use verai_syntax::ast::{BaseTy, UnOp};
+use verai_syntax::ast::{BaseTy, BinOp, UnOp};
 use verai_syntax::{FileId, Span};
 
 /// The size of the largest terms, in nodes (DECISIONS.md, D-025).
@@ -122,8 +122,19 @@ fn terms(n: usize, want: Kind, scope: &[Kind], memo: &mut Memo) -> Arc<Vec<Arc<T
             }
         }
         if loose || want == Kind::Int {
-            // An operator, whose operands are used like the arguments of a parameter at w.
-            for x in vars(Kind::Int) {
+            // An operator uses each operand once.
+            let ints = vars(Kind::Int);
+            for (i, x) in ints.iter().enumerate() {
+                for y in &ints[i..] {
+                    out.push(arc(TermKind::Prim {
+                        op: PrimOp::Bin(BinOp::Add),
+                        tys: Vec::new(),
+                        rows: Vec::new(),
+                        args: vec![x.clone(), y.clone()],
+                    }));
+                }
+            }
+            for x in ints {
                 out.push(arc(TermKind::Prim {
                     op: PrimOp::Un(UnOp::Neg),
                     tys: Vec::new(),

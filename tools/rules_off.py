@@ -78,8 +78,11 @@ RULES = {
     "erased-uses-nothing-once-only": [  # (Let) with m = 0: free variables of ceiling 1 (S-09)
         (CHECK, "let spent = used.uses().find(|(x, _)| {", "let spent = used.uses().filter(|_| false).find(|(x, _)| {"),
     ],
-    "erased-is-a-value-or-total": [  # (Let) with m = 0: what may be bound (S-07)
-        (CHECK, "        if !ok {\n            let msg = \"what is bound", "        if false && !ok {\n            let msg = \"what is bound"),
+    "erased-is-erasable": [  # (Let) with m = 0: what may be bound (S-07, S-15)
+        (CHECK, "if *row != Row::default() || !self.erasable(rhs, &mut Vec::new()) {", "if *row != Row::default() {"),
+    ],
+    "erased-performs-nothing": [  # (Let) with m = 0: the row is <>
+        (CHECK, "if *row != Row::default() || !self.erasable(", "if !self.erasable("),
     ],
     "erased-at-runtime": [  # (Var): m >= 1
         (CHECK, "                && !u.m.leq(m)", "                && m != Mult::Zero\n                && !u.m.leq(m)"),
@@ -87,11 +90,15 @@ RULES = {
     "arguments-are-scaled": [  # (App): m_i * Gamma_i
         (CHECK, "Usage::of(a, at).scale(p.m)", "Usage::of(a, at)"),
     ],
-    "operands-are-scaled": [  # (Prim) for an operator: the parameters of P.3 are at w
-        (CHECK, "sum(args, at).scale(Mult::Many)", "sum(args, at)"),
+    "operands-are-uses": [  # (Prim) for an operator: each operand is used once (P.3)
+        (CHECK, "return Ok((ret, Row::default(), sum(args, at)));", "return Ok((ret, Row::default(), Usage::default()));"),
+        (CHECK, "Ok((BOOL, Row::default(), sum(args, at)))", "Ok((BOOL, Row::default(), Usage::default()))"),
     ],
     "resumption-is-a-use": [  # (Resume): the continuation is used
         (CHECK, "Ok(((**ret).clone(), row, one(k).add(one(arg))))", "Ok(((**ret).clone(), row, one(arg)))"),
+    ],
+    "instances-are-well-formed": [  # (Inst): the type that comes out (S-14)
+        (CHECK, "        self.well_formed(&t, at)?;\n        Ok(t)", "        Ok(t)"),
     ],
     "kinds-of-row-variables": [  # (Inst): E-407
         (CHECK, "if *kind == RowKind::OneShot && self.ms(eps) {", "if false {"),

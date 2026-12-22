@@ -24,6 +24,7 @@ total def made(n: Int) : Int = eat(Token(n)) + eat(renew(Token(n)))
 total def plain(n:0 Int, m: Int) : Int = m
 def id[a](x: a) : a = x
 total def same[a](x: a) : a = x
+total def seen[a](x: a) : {y: a | true} = x
 def apply[a, b, row r](f: (x: a) -> b ! r, x: a) : b ! r = f(x)
 def applyM[a, b, multishot row r](f: (x: a) -> b ! r, x: a) : b ! r = f(x)
 def withAsk[row r](n: Int, body: (u: Unit) -> Int ! <Ask | r>) : Int ! r =
@@ -681,10 +682,20 @@ impl Gen<'_> {
     fn polymorphic(&mut self) -> Option<(String, Ty)> {
         self.note("an instantiation");
         match self.r.below(4) {
+            0 if self.r.one_in(8) => {
+                // A function is not refinable, and this one is not accepted.
+                let f = self.function(&Ty::Int, false, &Ty::Int, &Eff::default())?;
+                let t = Ty::Fun(boxed(&Ty::Int), false, boxed(&Ty::Int), Eff::default());
+                Some((format!("seen[{}]({f})", t.show()), t))
+            }
             0 => {
                 let t = self.data();
                 let x = self.leaf(&t)?;
-                Some((format!("id[{}]({x})", t.show()), t))
+                let f = *self.r.pick(&["id", "seen"]);
+                if f == "seen" {
+                    self.note("an instance that refines the type of its argument");
+                }
+                Some((format!("{f}[{}]({x})", t.show()), t))
             }
             1 => {
                 let n = self.leaf(&Ty::Int)?;
@@ -938,12 +949,39 @@ impl Gen<'_> {
         Some(format!("(handle ({body}) with {handler})"))
     }
 
-    /// `let x:0 = .. in`: a value, or a call of a total definition.
+    /// `let x:0 = .. in`: what ends and performs nothing (C.3).
     fn erased(&mut self) -> Option<String> {
         let z = self.name("z");
         let n = self.leaf(&Ty::Int)?;
-        let (text, ty) = match self.r.below(6) {
+        let (text, ty) = match self.r.below(9) {
             0 => (n, Ty::Int),
+            5 if self.eff.labels.contains("IO") && self.r.one_in(4) => {
+                // An effect, and not accepted.
+                let c = self.leaf(&Ty::Console)?;
+                (format!("print(\"z\", {c})"), Ty::Unit)
+            }
+            6 if self.r.one_in(5) => {
+                // Not total, and not accepted, wherever it is.
+                let bad = format!("id[Int]({n})");
+                let texts = [
+                    format!("made({bad})"),
+                    format!("if {n} > 0 then {bad} else 0"),
+                    format!("(let q = id[Int] in q({n}))"),
+                    bad,
+                ];
+                (self.r.pick(&texts).clone(), Ty::Int)
+            }
+            6 | 7 => {
+                self.note("an erased computation with parts");
+                let texts = [
+                    format!("made({n} - 1)"),
+                    format!("same[Int](made({n}))"),
+                    format!("if {n} > 0 then made({n}) else -{n}"),
+                    format!("(if {n} = 0 then (let q = same[Int]({n}) in q + 1) else 1)"),
+                    format!("match ({n}, 2) with | (1, y) => y + 1 | (x, _) => made(x) end"),
+                ];
+                (self.r.pick(&texts).clone(), Ty::Int)
+            }
             1 if self.r.one_in(6) => {
                 // This one spends a value, and is not accepted.
                 let t = self.leaf(&Ty::Token)?;

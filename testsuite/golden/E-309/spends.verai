@@ -1,4 +1,4 @@
--- Golden test of E-309 (Multiplicity-0 `let` whose bound computation is neither a value nor a call of a total definition with row `<>`, or has a free variable of a once-only type, F.5): a call that consumes a once-only value (S-09).
+-- Golden test of E-309 (Multiplicity-0 `let` whose bound computation is not erasable, that is, may have an effect or may not end (C.3), or has a free variable of a once-only type, F.5): a call that consumes a once-only value (S-09).
 -- EXPECTED: E-309
 -- AT: 8:13
 affine type Token = Token(Int)

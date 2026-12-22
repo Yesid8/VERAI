@@ -247,8 +247,10 @@ fn pt1_pt2_pt4_generated_programs() {
             ("an argument of multiplicity 0", 100),
             (
                 "an erased call of a total definition that matches on an affine type",
-                80,
+                50,
             ),
+            ("an erased computation with parts", 50),
+            ("an instance that refines the type of its argument", 20),
             ("an instantiation", 120),
             ("main allocates and does input or output", 180),
         ],

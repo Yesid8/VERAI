@@ -59,6 +59,8 @@ pub struct Datas {
     refinable: HashSet<Id>,
     /// The datatypes whose fields are equality types when their arguments are.
     equality: HashSet<Id>,
+    /// The type parameters of each datatype that its fields use in a refinement (C.1).
+    refines: HashMap<Id, HashSet<Id>>,
 }
 
 impl Datas {
@@ -73,7 +75,87 @@ impl Datas {
         }
         out.refinable = out.closed(Datas::refinable_in);
         out.equality = out.closed(|d, t, set| d.equality_in(t, set, true));
+        out.refines = out.refining();
         out
+    }
+
+    /// The least sets that C.1 asks for: a parameter is in the set of its datatype if a field has it
+    /// in a type that is refined, in the type of a variable that a predicate mentions, or in an
+    /// argument that another datatype refines.
+    fn refining(&self) -> HashMap<Id, HashSet<Id>> {
+        let mut sets: HashMap<Id, HashSet<Id>> = HashMap::new();
+        loop {
+            let mut grown = false;
+            for d in self.datas.values() {
+                let mut found = HashSet::new();
+                for t in d.ctors.iter().flatten().flat_map(|c| &c.fields) {
+                    self.refined_vars(t, &sets, &mut Vec::new(), &mut found);
+                }
+                let set = sets.entry(d.id.clone()).or_default();
+                for a in found {
+                    grown |= set.insert(a);
+                }
+            }
+            if !grown {
+                return sets;
+            }
+        }
+    }
+
+    /// Adds to `out` the type variables of `t` that must be refinable. `bound` has the parameters of
+    /// the function types around `t`.
+    fn refined_vars<'t>(
+        &self,
+        t: &'t Type,
+        sets: &HashMap<Id, HashSet<Id>>,
+        bound: &mut Vec<(&'t Id, &'t Type)>,
+        out: &mut HashSet<Id>,
+    ) {
+        match t {
+            Type::Base(_) | Type::Var(_) | Type::Cap(_) => {}
+            Type::Pair(a, b) => {
+                self.refined_vars(a, sets, bound, out);
+                self.refined_vars(b, sets, bound, out);
+            }
+            Type::RefCell(t) => self.refined_vars(t, sets, bound, out),
+            Type::Hnd { arg, ret, .. } | Type::Cont { arg, ret, .. } => {
+                self.refined_vars(arg, sets, bound, out);
+                self.refined_vars(ret, sets, bound, out);
+            }
+            Type::Fun { params, ret, .. } => {
+                let depth = bound.len();
+                for p in params {
+                    self.refined_vars(&p.ty, sets, bound, out);
+                    bound.extend(p.name.as_ref().map(|x| (x, &p.ty)));
+                }
+                self.refined_vars(ret, sets, bound, out);
+                bound.truncate(depth);
+            }
+            Type::Data(d, args) => {
+                let params = self.datas.get(d).map(|d| &d.params[..]).unwrap_or_default();
+                for (a, t) in params.iter().zip(args) {
+                    if sets.get(d).is_some_and(|s| s.contains(a)) {
+                        type_vars(t, out);
+                    }
+                    self.refined_vars(t, sets, bound, out);
+                }
+            }
+            Type::Refined { base, .. } => {
+                self.refined_vars(base, sets, bound, out);
+                type_vars(base, out);
+                for y in t.free_vars() {
+                    if let Some((_, t)) = bound.iter().rev().find(|(z, _)| **z == y) {
+                        type_vars(t, out);
+                    }
+                }
+            }
+        }
+    }
+
+    /// True if the datatype `d` asks for a refinable type as its argument number `i` (C.1).
+    pub fn refines(&self, d: &Id, i: usize) -> bool {
+        let param = self.datas.get(d).and_then(|d| d.params.get(i));
+        param.is_some_and(|a| self.refines.get(d).is_some_and(|s| s.contains(a)))
     }
 
     /// The largest set of datatypes, none of them affine, all of whose fields have the property when
@@ -181,6 +263,30 @@ impl Datas {
             }
             Type::Refined { base, .. } => self.equality_in(base, set, vars),
             _ => false,
+        }
+    }
+}
+
+/// Adds the type variables of `t` to `out`.
+fn type_vars(t: &Type, out: &mut HashSet<Id>) {
+    match t {
+        Type::Base(_) | Type::Cap(_) => {}
+        Type::Var(a) => {
+            out.insert(a.clone());
+        }
+        Type::Pair(a, b) => {
+            type_vars(a, out);
+            type_vars(b, out);
+        }
+        Type::Data(_, args) => args.iter().for_each(|t| type_vars(t, out)),
+        Type::Refined { base: t, .. } | Type::RefCell(t) => type_vars(t, out),
+        Type::Fun { params, ret, .. } => {
+            params.iter().for_each(|p| type_vars(&p.ty, out));
+            type_vars(ret, out);
+        }
+        Type::Hnd { arg, ret, .. } | Type::Cont { arg, ret, .. } => {
+            type_vars(arg, out);
+            type_vars(ret, out);
         }
     }
 }

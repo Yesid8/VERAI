@@ -162,7 +162,7 @@ pub enum PrimResult { Value(Value), Trap(Code) }
 pub enum HostAction { Resume(Value), Park(Suspended), Trap(Code) }
 ```
 
-- **Native primitives.** A host may add primitives, with their types declared in its prelude extension. They are trusted to respect those types and, for parameters of affine types, to follow the consume-and-reissue discipline of B.4.
+- **Native primitives.** A host may add primitives, with their types declared in its prelude extension. They are trusted to respect those types, to end if their row is `<>` (a primitive cannot call a function value that it is given), and, for parameters of affine types, to follow the consume-and-reissue discipline of B.4. Without refinement checking (P.5), the host checks the refinements of the parameters of its own primitives, and answers `Trap(E-904)` when one does not hold: the interpreter does not evaluate predicates.
 - **Native handlers.** A host may declare effects that it handles itself. Their labels are added to the primitive row P of that embedding, so (Main) admits them, and an operation of such an effect that reaches the bottom of the frame stack is passed to `handle` together with the suspended machine state. The host may resume it immediately, or park it and resume it later, at most once: host-handled effects are one-shot.
 
 The standalone `veraic` binary has the empty host: P is `<IO, ST>` and the primitives are those of Appendix P. Everything a host adds is in its trusted base and must be listed as such by the embedding.
@@ -216,7 +216,7 @@ A session is a persistent checker state: the program text, its elaborated core, 
 
 | ID | Statement |
 |---|---|
-| AT-1 | Auditors who did not write the checker try to make it accept a program that reaches `trap(E-902)`, gets stuck, performs an effect that its row does not list or, from stage 3 on, breaks its contract. A stage that has this audit among its exit criteria closes only after a round that finds nothing. Every finding is an entry of `SOUNDNESS.md` with its regression (I.4), and the report is in DECISIONS.md. |
+| AT-1 | Auditors who did not write the checker try to make it accept a program that reaches `trap(E-902)`, gets stuck, performs an effect that its row does not list or, from stage 3 on, breaks its contract. A stage that has this audit among its exit criteria closes only after a round, made by auditors who took part in no earlier one, that finds nothing of this. What else a round finds, as a correct program that is rejected, becomes an issue and asks for no other round. Every finding is an entry of `SOUNDNESS.md` with its regression (I.4), and the report is in DECISIONS.md. |
 
 DT-1 of 5.0 compared two evaluators and is retired with the big-step evaluator (D24).
 

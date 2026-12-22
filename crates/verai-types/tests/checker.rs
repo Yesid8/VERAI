@@ -602,20 +602,30 @@ fn uses_and_multiplicities() {
             bind("b", Mult::Many, flip(), at(var("x"))),
             "E-305",
         ),
-        // The parameters of an operator are at w, as those of any primitive (P.3; found by DT-2).
+        // An operator uses each operand once (P.3).
         (
             "(x:1 Int) : Int",
             prim(PrimOp::Un(UnOp::Neg), &[var("x")]),
-            "E-301",
+            "",
         ),
         (
             "(x:1 Int) : Int",
             prim(PrimOp::Bin(BinOp::Add), &[var("x"), int(1)]),
+            "",
+        ),
+        (
+            "(x:1 Int) : Int",
+            prim(PrimOp::Bin(BinOp::Add), &[var("x"), var("x")]),
             "E-301",
         ),
         (
             "(x:1 Int) : Bool",
             prim(PrimOp::Bin(BinOp::Eq), &[var("x"), int(1)]),
+            "",
+        ),
+        (
+            "(x:1 Int) : Bool",
+            prim(PrimOp::Bin(BinOp::Eq), &[var("x"), var("x")]),
             "E-301",
         ),
         // Capture.
@@ -657,6 +667,36 @@ fn uses_and_multiplicities() {
     ] {
         assert_eq!(codes(sig, term(body.clone())), want, "f{sig} = {body:?}");
     }
+}
+
+/// `main` has a parameter, `_: Unit` if it asks for nothing (C.8). The machine gives one argument at least.
+#[test]
+fn a_main_without_parameters_is_e209() {
+    let mut p = verai_elab::program("", &["def main() : Unit = ()"])
+        .expect("it elaborates")
+        .program;
+    assert!(check_program(&p).is_ok());
+    p.defs.last_mut().expect("main").params.clear();
+    let ds = check_program(&p).expect_err("it is not accepted");
+    let ds: Vec<&str> = ds.iter().map(|d| d.code().as_str()).collect();
+    assert_eq!(ds, ["E-209"]);
+}
+
+/// S-13: the constructors of an abstract type are not known, so only a wildcard covers them (C.3), and
+/// what is inside an erased `let` is looked at as a whole (C.3).
+#[test]
+fn s13_a_match_on_an_abstract_type_needs_a_wildcard() {
+    let program = |arms: Vec<(CorePat, TermKind)>| {
+        let src = "def f(k: Key) : Int = ?body\ndef main() : Unit = ()";
+        let mut p = verai_elab::program("type Key", &[src])
+            .expect("it elaborates")
+            .program;
+        let f = p.defs.iter_mut().find(|d| d.id.as_str() == "f");
+        f.expect("f").body = arc(match_on(var("k"), arms));
+        check_program(&p).map(|_| ()).map_err(|ds| ds[0].code())
+    };
+    assert_eq!(program(vec![(CorePat::Wild, at(int(1)))]), Ok(()));
+    assert_eq!(program(vec![]), Err(verai_syntax::Code::E207));
 }
 
 /// S-10: neither a definition nor a primitive can say that it uses a once-only parameter many times,

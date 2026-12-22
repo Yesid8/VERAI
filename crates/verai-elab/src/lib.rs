@@ -118,7 +118,8 @@ pub struct Accepted {
 ///
 /// The elaborator reports the errors of names, types and effects. If the checker finds one that the
 /// elaborator did not, the elaborator is wrong: E-903. The checker alone reports holes (E-106), a
-/// missing `main` (E-209) and the errors in the use of variables.
+/// missing `main` (E-209), an instantiation whose type is not well-formed (E-206, E-501) and the errors
+/// in the use of variables.
 pub fn check(host_prelude: &str, files: &[&str]) -> Result<Accepted, Vec<Problem>> {
     let Elaborated {
         program,
@@ -141,7 +142,7 @@ pub fn check(host_prelude: &str, files: &[&str]) -> Result<Accepted, Vec<Problem
 /// `d`, if the core checker is the one that reports it, and E-903 otherwise.
 fn own(d: Diag) -> Diag {
     match (d.code(), d.code().group()) {
-        (Code::E106 | Code::E209, _) | (_, Group::Usage) => d,
+        (Code::E106 | Code::E206 | Code::E209 | Code::E501, _) | (_, Group::Usage) => d,
         _ => Diag::new(
             Code::E903,
             d.span(),
@@ -220,8 +221,9 @@ struct Local {
     order: usize,
 }
 
-/// How many nodes the expansion of aliases may produce in one type. An alias of pairs of another
-/// doubles at each step, so a short program can stand for a type of any size.
+/// How many nodes one type may have, written with its aliases expanded or inferred. An alias of pairs
+/// of another doubles at each step, and so does `id(id)(id)`, so a short program can stand for a type of
+/// any size.
 const MAX_TYPE_NODES: usize = 300_000;
 
 /// How many parts a tuple or record may have. Its type is as deep as it is long.
@@ -244,6 +246,12 @@ struct Elab<'a> {
     info: Datas,
     /// The refined types written so far, with their places, for E-206.
     refined: Vec<(Type, Span)>,
+    /// The arguments of datatypes written so far, with their number and place, for E-206.
+    applied: Vec<(Id, usize, Type, Span)>,
+    /// The types of the variables that the predicates written so far mention, for E-501.
+    mentioned: Vec<(Type, String, Span)>,
+    /// The variables bound inside the type being read, with their types.
+    binders: Vec<(Id, Type)>,
     problems: Vec<Problem>,
     warnings: Vec<Diag>,
 
@@ -304,6 +312,9 @@ impl<'a> Elab<'a> {
             ops: HashMap::new(),
             info: Datas::default(),
             refined: Vec::new(),
+            applied: Vec::new(),
+            mentioned: Vec::new(),
+            binders: Vec::new(),
             problems: Vec::new(),
             warnings: Vec::new(),
             local: Local::default(),
@@ -384,6 +395,24 @@ impl<'a> Elab<'a> {
             if !self.info.refinable(&plain(&t)) {
                 let msg = format!("the type `{}` cannot be refined", show(&t));
                 self.error(Code::E206, at, msg);
+            }
+        }
+        for (d, i, t, at) in std::mem::take(&mut self.applied) {
+            if self.info.refines(&d, i) && !self.info.refinable(&plain(&t)) {
+                let msg = format!(
+                    "the type `{}` cannot be refined, and `{d}` refines its argument",
+                    show(&t)
+                );
+                self.error(Code::E206, at, msg);
+            }
+        }
+        for (t, x, at) in std::mem::take(&mut self.mentioned) {
+            if !self.info.refinable(&plain(&t)) {
+                let msg = format!(
+                    "the predicate uses `{x}`, whose type `{}` cannot be refined",
+                    show(&t)
+                );
+                self.error(Code::E501, at, msg);
             }
         }
         if self.problems.is_empty() {
@@ -682,6 +711,12 @@ impl<'a> Elab<'a> {
             body
         };
         self.unsettled.clear();
+        // What was found later can make the type of an earlier expression larger.
+        if self.solver.was_huge() && !self.too_large {
+            self.too_large = true;
+            let msg = "a type found in this definition is too large";
+            self.not_yet(def.span, msg);
+        }
         Def {
             params: def.params.iter().map(plain_param).collect(),
             ret: plain(&def.ret),

@@ -222,7 +222,7 @@ impl<'a> Checker<'a> {
             env: self.env,
             tys: &self.ctx.ty_vars,
             rows: &self.ctx.row_vars,
-            vars: &|x| self.ctx.get(x).is_some(),
+            vars: &|x| self.ctx.get(x).map(|(_, t)| t),
             at,
         })
     }
@@ -564,7 +564,9 @@ impl<'a> Checker<'a> {
             }
             s.row_var(r, eps.clone());
         }
-        Ok(s.ty(&scheme.ty))
+        let t = s.ty(&scheme.ty);
+        self.well_formed(&t, at)?;
+        Ok(t)
     }
 
     /// `ms(eps)` (B.5)
@@ -602,7 +604,7 @@ impl<'a> Checker<'a> {
             for (t, a) in params.iter().zip(args) {
                 self.atom_against(a, t, at)?;
             }
-            return Ok((ret, Row::default(), operands(args, at)));
+            return Ok((ret, Row::default(), sum(args, at)));
         }
         // `=` and `!=`, at one equality type (P.2)
         let (PrimOp::Bin(BinOp::Eq | BinOp::Ne), [a, b]) = (op, args) else {
@@ -615,7 +617,7 @@ impl<'a> Checker<'a> {
         if !b.same(&a) {
             return Err(mismatch(&b, &a, at));
         }
-        Ok((BOOL, Row::default(), operands(args, at)))
+        Ok((BOOL, Row::default(), sum(args, at)))
     }
 
     fn ctor(
@@ -714,24 +716,9 @@ impl<'a> Checker<'a> {
 
     /// The condition of (Let) on what is bound at multiplicity 0, a term with this row and usage.
     fn erased(&mut self, rhs: &Term, row: &Row, used: &Usage) {
-        let call = |f: &Atom| match f {
-            Atom::Global(g) => self.env.is_total(g),
-            Atom::Var(x) => self.total.contains(x),
-            Atom::Lit(_) => false,
-        };
-        let ok = match &rhs.kind {
-            TermKind::Atom(_)
-            | TermKind::Fn { .. }
-            | TermKind::Con { .. }
-            | TermKind::Pair(..)
-            | TermKind::Handler { .. }
-            | TermKind::Inst { .. } => true,
-            TermKind::App { f, .. } => call(f) && *row == Row::default(),
-            _ => false,
-        };
-        if !ok {
-            let msg = "what is bound at multiplicity 0 is a value, or a call of a total definition that \
-                       performs nothing";
+        if *row != Row::default() || !self.erasable(rhs, &mut Vec::new()) {
+            let msg = "what is bound at multiplicity 0 must end and perform nothing: it is made of \
+                       values, pure primitives and calls of total definitions";
             self.errors.push(Diag::new(Code::E309, rhs.span, msg));
             return;
         }
@@ -746,6 +733,54 @@ impl<'a> Checker<'a> {
             );
             self.errors.push(Diag::new(Code::E309, u.at, msg));
         }
+    }
+
+    /// Whether `e`, whose row is `<>`, is erasable (C.3). `bound` has the names bound around it inside
+    /// the computation, and whether each one stands for an instantiation of a total definition.
+    fn erasable<'t>(&self, e: &'t Term, bound: &mut Vec<(&'t Id, bool)>) -> bool {
+        let depth = bound.len();
+        let mut e = e;
+        while let TermKind::Let { x, rhs, body, .. } = &e.kind {
+            if !self.erasable(rhs, bound) {
+                return false;
+            }
+            let total = matches!(&rhs.kind, TermKind::Inst { def, .. } if self.env.is_total(def));
+            bound.push((x, total));
+            e = body;
+        }
+        let ok = match &e.kind {
+            TermKind::Atom(_)
+            | TermKind::Fn { .. }
+            | TermKind::Con { .. }
+            | TermKind::Pair(..)
+            | TermKind::Handler { .. }
+            | TermKind::Inst { .. }
+            | TermKind::Prim { .. }
+            | TermKind::Unfold { .. } => true,
+            TermKind::App { f, .. } => match f {
+                Atom::Global(g) => self.env.is_total(g),
+                Atom::Var(x) => {
+                    let inner = bound.iter().rev().find(|(y, _)| *y == x);
+                    inner.map_or_else(|| self.total.contains(x), |(_, total)| *total)
+                }
+                Atom::Lit(_) => false,
+            },
+            TermKind::If { t, e, .. } => self.erasable(t, bound) && self.erasable(e, bound),
+            TermKind::Match { arms, .. } => arms.iter().all(|arm| {
+                let depth = bound.len();
+                match &arm.pat {
+                    CorePat::Con(_, xs) => bound.extend(xs.iter().map(|x| (x, false))),
+                    CorePat::Pair(x, y) => bound.extend([(x, false), (y, false)]),
+                    CorePat::Lit(_) | CorePat::Wild => {}
+                }
+                let ok = self.erasable(&arm.body, bound);
+                bound.truncate(depth);
+                ok
+            }),
+            _ => false,
+        };
+        bound.truncate(depth);
+        ok
     }
 
     /// What `rhs`, whose row `r` is multishot, is called in E-305.
@@ -996,11 +1031,6 @@ impl<'a> Checker<'a> {
 }
 
 const FUNCTION: Why = Why::Capture("function value");
-
-/// The usage of the operands of an operator: its parameters have the multiplicity w (P.3; A.7, step 4).
-fn operands(args: &[Atom], at: Span) -> Usage {
-    sum(args, at).scale(Mult::Many)
-}
 
 /// The usage of atoms, one after the other.
 fn sum(args: &[Atom], at: Span) -> Usage {

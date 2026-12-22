@@ -240,7 +240,7 @@ fn every_kind_of_fault_is_caught() {
         (
             "reference of the record",
             "SOUNDNESS.md",
-            "- Claim: Theorem 3.5\n",
+            "- Claim: V2\n",
             "- Claim: Theorem 3.9\n",
             "statement Theorem 3.9 is not defined",
         ),

@@ -78,6 +78,7 @@ Constrained decoding, in which the checker's state masks the model's next token,
 - **State-passing handlers are not typable for one-shot effects** (2.6). Use a reference, or declare the effect multishot and accept the gate.
 - **The multishot gate is coarse.** Any 1-bound variable used after an operation that may be multishot is rejected, even in programs where no handler in fact resumes twice.
 - **Total functions are first-order and not mutually recursive**, and their definitions reach the solver only through explicit `unfold`. Proofs are longer than in systems that unfold automatically.
+- **Abstract types have no contracts.** Nothing is known of their values, so they cannot be refined, and neither can a pair, a list or a datatype that contains one (4.1). They have no `=` either (P.2).
 - **Arithmetic in contracts is linear.**
 - **Polymorphism is prenex and declared.** No higher-rank types, no polymorphic function values, no let-generalisation.
 - **Effects are monomorphic and their operations unary.**

@@ -126,7 +126,7 @@ codes! {
     E306 = "E-306", Usage, "Multiplicity of a binder that does not fit its type: above the ceiling of the type, or 0 at a once-only type";
     E307 = "E-307", Usage, "A function value or handler captures a binder of multiplicity 1";
     E308 = "E-308", Usage, "Once-only type where an unrestricted type is required: type argument, content of `Ref`, or field of a datatype not declared `affine`";
-    E309 = "E-309", Usage, "Multiplicity-0 `let` whose bound computation is neither a value nor a call of a total definition with row `<>`, or has a free variable of a once-only type";
+    E309 = "E-309", Usage, "Multiplicity-0 `let` whose bound computation is not erasable, that is, may have an effect or may not end (C.3), or has a free variable of a once-only type";
     W310 = "W-310", Usage, "Warning: a value of a once-only type, other than a continuation, is never consumed: its binder has no use, or it is the result of `e1` in `e1; e2`";
 
     E401 = "E-401", TypesAndEffects, "Type mismatch: the synthesised type is not a subtype of the expected type";
