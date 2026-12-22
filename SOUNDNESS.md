@@ -92,3 +92,13 @@ regressions, F-01 to F-10 of H.8.
   while the count of uses was compared with the rules, for issue #54. No checker accepted it.
 - State: fixed in the specification (C.1) and in the code by D-024, point 5
 - Regression: crates/verai-types/tests/checker.rs::s10_a_parameter_has_at_most_the_ceiling_of_its_type
+
+## S-11 (2026-12-22) — A name bound again was taken for a total definition
+- Claim: Theorem 3.5
+- Defect: the checker remembers which variables a `let` binds to an instance of a total definition, and did not
+  forget them at the end of their scope. In a core program with another variable of the same name, bound to a
+  definition that is not total, a call of it could be bound at multiplicity 0, without E-309. An erased program
+  could then end where the original does not. The elaborator gives each variable a name of its own, so no
+  program in the surface language was concerned, and E-902 could not follow. Found by the audit AT-1, round 1.
+- State: fixed in the code by D-025. The rule was right
+- Regression: crates/verai-types/tests/checker.rs::s11_a_name_bound_again_is_not_total

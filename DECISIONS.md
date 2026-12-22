@@ -824,9 +824,16 @@ How the evidence is made (crates/verai-eval/tests/evidence/):
    (`Machine::steps`). The generator counts how many programs are accepted and how many use each construct, and
    the tests fail below a minimum. PT-4 also makes nine kinds of double use, each rejected with its code.
    `VERAI_EVIDENCE=n` makes n times more programs.
-10. **The test of the tests** (tools/rules_off.py, and a job of CI). It switches off RULES safety rules, one at a
+10. **The test of the tests** (tools/rules_off.py, and a job of CI). It switches off 18 safety rules, one at a
     time, in a copy of the workspace, and DT-2 or PT-4 fails for each of them.
 11. **`on_stack`** (verai-syntax) uses the stack that it is on if it was made by `on_stack` and has room, instead
     of making a new thread each time. The tests above are a hundred times faster with it.
 
-AUDIT
+The audit AT-1, round 1 (four new subagents, on 2026-12-22): resources and handlers in the surface language;
+the code of the core checker, with core programs made by hand; effects, polymorphism and the elaborator; and the
+rules by their letter. No program in the surface language broke soundness. What was found:
+12. **S-11**: a name bound again was taken for a total definition. Core made by hand only; repaired.
+13. **A verdict that changed from one run to the next.** The elaborator knew some lets by the address of a term,
+    and the body of an arm that nothing reaches is dropped, so another term could take its address and its
+    multiplicity. Repaired, with a regression that repeats the check.
+14. The defects of the specification, and the programs that are rejected without need, wait for the owner.

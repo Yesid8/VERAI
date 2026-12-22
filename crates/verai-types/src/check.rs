@@ -192,6 +192,8 @@ impl<'a> Checker<'a> {
     /// variables outside.
     pub(crate) fn pop(&mut self, depth: usize, mut used: Usage, at: Span) -> Usage {
         for (x, m, t) in self.ctx.pop(depth) {
+            // The next binder of this name may stand for something else.
+            self.total.remove(&x);
             let u = used.remove(&x);
             let times = u.as_ref().map_or(Mult::Zero, |u| u.m);
             if let Some(u) = u

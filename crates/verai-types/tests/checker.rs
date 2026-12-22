@@ -16,6 +16,7 @@ type Colour = Red | Green
 effect Ask { ask : Unit -> Int }
 multishot effect Many { flip : Unit -> Bool }
 def id[a](x: a) : a = x
+total def same[a](x: a) : a = x
 def run[row r](g: (u: Unit) -> Int ! r) : Int ! r = g()
 def plus(x: Int, y: Int) : Int = x + y
 def main() : Unit = ()
@@ -699,4 +700,38 @@ fn the_parameter_does_not_fit(m: Mult) {
     };
     let text = format!("{ps:?}");
     assert!(ps.len() == 1 && text.contains("E306"), "{text}");
+}
+
+/// S-11: a variable bound to an instance of a total definition says nothing about another variable with the
+/// same name, in another scope.
+#[test]
+fn s11_a_name_bound_again_is_not_total() {
+    let bind = |x: &str, m, rhs, body| TermKind::Let {
+        x: Id::new(x),
+        m,
+        ty: None,
+        rhs: arc(rhs),
+        body: arc(body),
+    };
+    let unit = || at(Atom::Lit(Lit::Unit));
+    let erased = |f: &str| bind("z", Mult::Zero, call(var(f), &[int(1)]), unit());
+    let program = |second: &str| TermKind::If {
+        c: var("c"),
+        t: arc(bind(
+            "g",
+            Mult::Many,
+            inst("same", &[INT], &[]),
+            erased("g"),
+        )),
+        e: arc(bind(
+            second,
+            Mult::Many,
+            inst("id", &[INT], &[]),
+            erased(second),
+        )),
+    };
+    for second in ["h", "g"] {
+        let found = codes("(c: Bool) : Unit", term(program(second)));
+        assert_eq!(found, "E-309", "{second}");
+    }
 }
