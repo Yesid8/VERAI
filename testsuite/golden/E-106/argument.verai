@@ -1,0 +1,6 @@
+-- Golden test of E-106 (Hole in a program checked outside a TCLP session, F.5): a hole as an argument, with a type that nothing determines.
+-- EXPECTED: E-106
+-- AT: 5:11
+def f(x: Int) : Int =
+  let y = ?what in
+  x

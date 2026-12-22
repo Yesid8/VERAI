@@ -1,0 +1,4 @@
+-- Golden test of E-210 (The binder of a refinement or of a `forall` repeats the name of a variable in scope, F.5): the binder of a `forall` has the name of a parameter.
+-- EXPECTED: E-210
+-- AT: 4:35
+def f(i: Int, x: {v: Int | forall i in [0, 3). v != i}) : Int = x

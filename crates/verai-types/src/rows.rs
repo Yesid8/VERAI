@@ -133,8 +133,26 @@ impl RowSubst {
             || r.tail.as_ref().is_some_and(|v| self.is_multishot(v))
     }
 
-    /// `v := r`, if the kind of `v` permits it (E-407).
-    pub fn bind(&mut self, v: &Id, r: Row) -> Result<(), Diag> {
+    /// `v := r`, if the kind of `v` permits it (E-407). For a one-shot `v`, an unknown of the other
+    /// kind at the end of `r` is first bound to a one-shot one, so that it does not matter which of two
+    /// rows is the first.
+    pub fn bind(&mut self, v: &Id, mut r: Row) -> Result<(), Diag> {
+        if let Some(w) = self.open(&r)
+            && !self.is_multishot(v)
+            && self.is_multishot(&w)
+        {
+            let narrow = self.fresh(RowKind::OneShot);
+            let to = Row {
+                labels: Vec::new(),
+                tail: Some(narrow),
+            };
+            r.tail = to.tail.clone();
+            // It closes as the one that it stands for would.
+            if self.split.contains(&w) {
+                self.split.extend(to.tail.clone());
+            }
+            self.bound.insert(w, to);
+        }
         if !self.is_multishot(v) && self.ms(&r) {
             let multishot = r.labels.iter().find(|l| self.multishot.contains(l));
             let what = multishot.or(r.tail.as_ref()).cloned();
@@ -216,11 +234,7 @@ pub fn row_unify(r1: &Row, r2: &Row, s: &mut RowSubst) -> Result<(), Diag> {
     if r2.tail.as_ref() == Some(&v) {
         return Err(occurs(s, &whole1, &whole2));
     }
-    match s.open(&r2) {
-        // Of two variables alone, the one that permits more is bound to the other.
-        Some(w) if r2.labels.is_empty() && !s.is_multishot(&v) => s.bind(&w, r1),
-        _ => s.bind(&v, r2),
-    }
+    s.bind(&v, r2)
 }
 
 fn occurs(s: &RowSubst, r1: &Row, r2: &Row) -> Diag {
@@ -260,16 +274,7 @@ pub fn row_leq(r1: &Row, r2: &Row, s: &mut RowSubst) -> Result<(), Diag> {
             if rest.tail.as_ref() == Some(&v) {
                 return Ok(());
             }
-            match s.open(&rest) {
-                Some(w) if rest.labels.is_empty() && !s.is_multishot(&v) => s.bind(
-                    &w,
-                    Row {
-                        labels: Vec::new(),
-                        tail: Some(v),
-                    },
-                ),
-                _ => s.bind(&v, rest),
-            }
+            s.bind(&v, rest)
         }
         (Some(v), None) => match s.open(&rest) {
             Some(w) => s.bind(

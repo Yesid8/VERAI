@@ -6,7 +6,7 @@ Each public item and the part of VERAI 5.1 it implements (H.9).
 |---|---|
 | `Machine`, `Outcome` | B.1 to B.4 and B.6: the machine, its instrumented semantics, traps and stuck runs |
 | `Machine::new` | F-09: refuses a program that is not the one checked |
-| `Machine::main` | B.3, initial configuration; (Main) of C.8, the part needed to start (E-209) |
+| `Machine::main` | B.3, initial configuration; (Main) of C.8, by `verai_types::main` (E-209) |
 | `Machine::run_term_for_tests` | H.5: the test-only entry point; `veraic run` does not reach it |
 | `Machine::limit`, `DEFAULT_LIMIT` | the memory of a run (D-018) |
 | `RULES` | the names of the rules of B.3 and B.4, compared by `veraic doc-check` |

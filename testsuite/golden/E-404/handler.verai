@@ -1,0 +1,10 @@
+-- Golden test of E-404 (Row unification failed the occurs check, F.5): the same with the row of a handler.
+-- EXPECTED: E-404
+-- AT: 10:11
+effect Ask { ask : Unit -> Int }
+def mk[row r]() : Hnd(Ask, Int, Int, r) =
+  handler Ask { | return(x) => x | ask(u, k) => resume k(1) }
+def same[row r](a: Hnd(Ask, Int, Int, r), b: Hnd(Ask, Int, Int, <ST | r>)) : Int = 1
+def f() : Int =
+  let h = mk() in
+  same(h, h)

@@ -22,4 +22,4 @@ mod wf;
 pub use check::{check, infer, no_equality, subtype, widened};
 pub use ctx::{Ctx, Delta, Goal};
 pub use env::{Datas, Env, Scheme, ceil, is_primitive};
-pub use program::{Checked, STACK_SIZE, check_program, main};
+pub use program::{Checked, STACK_SIZE, check_program, main, main_signature};

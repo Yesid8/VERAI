@@ -1,0 +1,13 @@
+-- Records: a literal in any order of its fields, projections, and a record inside another (A.7).
+alias Point = {x: Int, y: Int}
+alias Named a = {name: Str, value: a, tags: List Str}
+
+def move(p: Point, by: Point) : Point = {y = p.y + by.y, x = p.x + by.x}
+
+def show(n: Named Point) : Str =
+  n.name ++ " " ++ intToStr(n.value.x) ++ "," ++ intToStr(n.value.y)
+
+def main(con: Cap[Console]) : Unit ! <IO> =
+  let p = move({x = 1, y = 2}, {y = 20, x = 10}) in
+  print(show({value = p, tags = Nil, name = "p"}), con);
+  print(intToStr({a = 1, b = 2, c = 3}.b), con)

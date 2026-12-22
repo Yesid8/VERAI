@@ -1,4 +1,4 @@
-//! The diagnostics that elaboration finds without types, and the shape of what it makes.
+//! The diagnostics that elaboration finds, and the shape of what it makes.
 
 use std::path::PathBuf;
 use verai_core::{Atom, TermKind, print};
@@ -86,7 +86,7 @@ fn every_kind_of_name_that_is_not_declared() {
         ),
         ("def f(h: Hnd(Nope, Int, Int, <>)) : Int = 1", "E-202"),
         ("def f() : Int = (fn(u: Unit) : Nope => 1)()", "E-202"),
-        ("def f() : Int = f[Nope]()", "E-202"),
+        ("def f[a]() : Int = f[Nope]()", "E-202"),
         ("alias A = Nope", "E-202"),
     ] {
         assert_eq!(codes(src), [code], "{src}");
@@ -115,6 +115,7 @@ fn duplicates_and_wrong_numbers_of_arguments() {
         ("def f(x: Option Int Int) : Int = 1", "E-204"),
         ("def f() : Option Int = Some(1, 2)", "E-204"),
         ("def f() : List Int = Cons", "E-204"),
+        ("def f() : Int = f[Int]()", "E-204"),
         ("alias A = A", "E-202"),
         (
             "alias A = B\nalias B = (A, Int)\ndef f() : Int = 1",
@@ -166,9 +167,12 @@ fn records_are_right_nested_pairs_in_the_order_of_their_type() {
         ),
         (
             "def f(p: {a: Int, b: Str, c: Bool}) : Str = p.b",
-            "let $1:w (Str, Bool) =\n  match p with {\n    (_, $2) => $2\n  }\nin\nmatch $1 with {\n  ($3, _) => $3\n}",
+            "match p with {\n  (_, $1) =>\n    match $1 with {\n      ($2, _) => $2\n    }\n}",
         ),
-        ("def f(p: {a: Int, b: Str, c: Bool}) : Bool = p.c", ""),
+        (
+            "def f(p: {a: Int, b: Str, c: Bool}) : Bool = p.c",
+            "match p with {\n  (_, $1) =>\n    match $1 with {\n      (_, $2) => $2\n    }\n}",
+        ),
         // Without an expected type, the order is that of the expression.
         (
             "def f() : Int = {b = \"x\", a = 1}.a",

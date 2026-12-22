@@ -5,7 +5,7 @@ use crate::ctx::{Ctx, Delta};
 use crate::env::{Env, Scheme, is_primitive};
 use crate::wf::Scope;
 use std::collections::{BTreeMap, HashSet};
-use verai_core::{Def, Id, Program, Row, Type, print};
+use verai_core::{Def, EffectDecl, Id, Program, Row, Type, print};
 use verai_syntax::{Code, Diag, FileId, Span, on_stack};
 
 /// What the checker found in an accepted program.
@@ -151,12 +151,18 @@ fn definition(d: &Def, env: &Env) -> Result<Row, Diag> {
 
 /// (Main): the permissions of the parameters of `main`, in order, or E-209.
 pub fn main(p: &Program) -> Result<Vec<Id>, Diag> {
-    let e209 = |at, msg: String| Err(Diag::new(Code::E209, at, msg));
     let Some(d) = p.def("main") else {
         // The first file that is not of the prelude.
         let start = Span::point(FileId(2), 0);
-        return e209(start, "the program has no definition named `main`".into());
+        let msg = "the program has no definition named `main`";
+        return Err(Diag::new(Code::E209, start, msg));
     };
+    main_signature(d, &p.effects)
+}
+
+/// [`main`] for a definition with that name, of which only the signature counts.
+pub fn main_signature(d: &Def, effects: &[EffectDecl]) -> Result<Vec<Id>, Diag> {
+    let e209 = |at, msg: String| Err(Diag::new(Code::E209, at, msg));
     if !(d.ty_params.is_empty() && d.row_params.is_empty()) {
         return e209(d.span, "`main` has no type or row parameters".into());
     }
@@ -183,7 +189,7 @@ pub fn main(p: &Program) -> Result<Vec<Id>, Diag> {
         );
         return e209(d.span, msg);
     }
-    let handled = |l: &Id| is_primitive(l) || p.effects.iter().any(|e| e.host && e.label == *l);
+    let handled = |l: &Id| is_primitive(l) || effects.iter().any(|e| e.host && e.label == *l);
     match d.row.labels.iter().find(|l| !handled(l)) {
         Some(l) => e209(
             d.span,

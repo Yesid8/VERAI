@@ -1,0 +1,507 @@
+//! The core checker on terms built by hand, which the elaborator does not make: what it accepts does
+//! not depend on where a term comes from (H.4).
+
+mod common;
+
+use std::sync::Arc;
+use verai_core::{
+    Arm, Atom, CorePat, Id, Lit, Mult, OpClause, Param, PrimOp, Row, Term, TermKind, Type,
+};
+use verai_syntax::ast::{BaseTy, BinOp};
+use verai_syntax::{FileId, Span};
+use verai_types::check_program;
+
+const DECLS: &str = "
+type Colour = Red | Green
+effect Ask { ask : Unit -> Int }
+multishot effect Many { flip : Unit -> Bool }
+def id[a](x: a) : a = x
+def run[row r](g: (u: Unit) -> Int ! r) : Int ! r = g()
+def plus(x: Int, y: Int) : Int = x + y
+def main() : Unit = ()
+";
+
+/// The codes that the checker gives for a definition with the signature `sig` and the body `body`.
+fn codes(sig: &str, body: Term) -> String {
+    let src = format!("{DECLS}def f{sig} = ?body");
+    let e = verai_elab::program("", &[&src]).unwrap_or_else(|ps| panic!("{sig}: {ps:?}"));
+    let mut p = e.program;
+    p.defs.last_mut().expect("f").body = Arc::new(body);
+    match check_program(&p) {
+        Ok(_) => String::new(),
+        Err(ds) => {
+            let ds: Vec<&str> = ds.iter().map(|d| d.code().as_str()).collect();
+            ds.join(" ")
+        }
+    }
+}
+
+fn term(kind: TermKind) -> Term {
+    Term::new(kind, Span::point(FileId(2), 0))
+}
+
+fn arc(kind: TermKind) -> Arc<Term> {
+    Arc::new(term(kind))
+}
+
+fn var(x: &str) -> Atom {
+    Atom::Var(Id::new(x))
+}
+
+fn global(x: &str) -> Atom {
+    Atom::Global(Id::new(x))
+}
+
+fn int(n: i64) -> Atom {
+    Atom::Lit(Lit::Int(n.into()))
+}
+
+const UNIT: Atom = Atom::Lit(Lit::Unit);
+const INT: Type = Type::Base(BaseTy::Int);
+
+fn at(a: Atom) -> TermKind {
+    TermKind::Atom(a)
+}
+
+fn call(f: Atom, args: &[Atom]) -> TermKind {
+    let args = args.to_vec();
+    TermKind::App { f, args }
+}
+
+fn con(c: &str, args: &[Atom]) -> TermKind {
+    let (ctor, args) = (Id::new(c), args.to_vec());
+    TermKind::Con { ctor, args }
+}
+
+fn prim(op: PrimOp, args: &[Atom]) -> TermKind {
+    TermKind::Prim {
+        op,
+        tys: Vec::new(),
+        rows: Vec::new(),
+        args: args.to_vec(),
+    }
+}
+
+fn inst(def: &str, tys: &[Type], rows: &[Row]) -> TermKind {
+    TermKind::Inst {
+        def: Id::new(def),
+        tys: tys.to_vec(),
+        rows: rows.to_vec(),
+    }
+}
+
+fn row(ls: &[&str]) -> Row {
+    Row {
+        labels: ls.iter().map(|l| Id::new(l)).collect(),
+        tail: None,
+    }
+}
+
+fn let_in(x: &str, ty: Option<Type>, rhs: TermKind, body: TermKind) -> TermKind {
+    TermKind::Let {
+        x: Id::new(x),
+        m: Mult::Many,
+        ty,
+        rhs: arc(rhs),
+        body: arc(body),
+    }
+}
+
+fn do_ask() -> TermKind {
+    TermKind::Do {
+        effect: Id::new("Ask"),
+        op: Id::new("ask"),
+        arg: UNIT,
+    }
+}
+
+fn match_on(scrut: Atom, arms: Vec<(CorePat, TermKind)>) -> TermKind {
+    let arm = |(pat, body)| Arm {
+        pat,
+        body: arc(body),
+    };
+    TermKind::Match {
+        scrut,
+        arms: arms.into_iter().map(arm).collect(),
+    }
+}
+
+fn pat(c: &str, xs: &[&str]) -> CorePat {
+    CorePat::Con(Id::new(c), xs.iter().map(|x| Id::new(x)).collect())
+}
+
+fn param(x: &str, m: Mult, ty: Type) -> Param {
+    Param {
+        name: Some(Id::new(x)),
+        m,
+        ty,
+    }
+}
+
+fn list(t: Type) -> Type {
+    Type::Data(Id::new("List"), vec![t])
+}
+
+/// `handler Ask { return(x) => x ; ask(u, k) => .. }`, with a clause of that name for each of `ops`.
+fn ask_handler(ops: &[&str], clause: TermKind) -> TermKind {
+    let clause = arc(clause);
+    let op = |o: &&str| OpClause {
+        op: Id::new(o),
+        x: Id::new("u"),
+        k: Id::new("k"),
+        body: clause.clone(),
+    };
+    TermKind::Handler {
+        effect: Id::new("Ask"),
+        ret: (Id::new("x"), arc(at(var("x")))),
+        ops: ops.iter().map(op).collect(),
+    }
+}
+
+fn resume() -> TermKind {
+    TermKind::Resume {
+        k: var("k"),
+        arg: int(1),
+    }
+}
+
+#[test]
+fn names_and_arities() {
+    let nil = || con("Nil", &[]);
+    for (sig, body, want) in [
+        ("(n: Int) : Int", at(var("n")), ""),
+        ("(n: Int) : Int", at(var("m")), "E-201"),
+        ("(n: Int) : Int", at(global("n")), "E-201"),
+        ("(n: Int) : Int", call(global("nope"), &[int(1)]), "E-201"),
+        (
+            "(n: Int) : Int",
+            prim(PrimOp::Named(Id::new("nope")), &[]),
+            "E-201",
+        ),
+        ("() : List Int", con("Nope", &[]), "E-202"),
+        ("() : List Int", con("Cons", &[int(1)]), "E-204"),
+        // A name of the core hides no other, and an arm ends with its variables.
+        (
+            "(n: Int) : Int",
+            let_in("n", None, at(int(1)), at(var("n"))),
+            "E-203",
+        ),
+        (
+            "(n: Int) : Int",
+            let_in(
+                "_",
+                None,
+                at(int(1)),
+                let_in("_", None, at(int(2)), at(var("n"))),
+            ),
+            "",
+        ),
+        (
+            "(xs: List Int) : Int",
+            match_on(
+                var("xs"),
+                vec![
+                    (pat("Cons", &["h", "t"]), at(var("h"))),
+                    (pat("Nil", &[]), at(var("h"))),
+                ],
+            ),
+            "E-201",
+        ),
+        // The checker guesses no type.
+        ("() : Int", let_in("xs", None, nil(), at(int(1))), "E-205"),
+        (
+            "() : Int",
+            let_in("xs", Some(list(INT)), nil(), at(int(1))),
+            "",
+        ),
+        (
+            "() : Int",
+            let_in("xs", Some(list(Type::Var(Id::new("a")))), nil(), at(int(1))),
+            "E-202",
+        ),
+        (
+            "() : Colour",
+            let_in("c", None, con("Red", &[]), at(var("c"))),
+            "",
+        ),
+        (
+            "() : Int",
+            let_in(
+                "y",
+                None,
+                let_in("z", None, at(int(1)), at(var("z"))),
+                at(var("y")),
+            ),
+            "E-205",
+        ),
+        ("() : Int", at(global("id")), "E-406"),
+        (
+            "() : Int",
+            let_in(
+                "g",
+                None,
+                inst("id", &[INT], &[]),
+                call(var("g"), &[int(1)]),
+            ),
+            "",
+        ),
+        (
+            "() : Int",
+            let_in("g", None, inst("id", &[], &[]), call(var("g"), &[int(1)])),
+            "E-204",
+        ),
+        ("() : Int", TermKind::Hole(Id::new("h")), "E-106"),
+    ] {
+        assert_eq!(codes(sig, term(body.clone())), want, "f{sig} = {body:?}");
+    }
+}
+
+#[test]
+fn types_of_applications_and_matches() {
+    let refined = |n: i64| Type::Refined {
+        x: Id::new("v"),
+        base: Arc::new(INT),
+        pred: verai_core::Pred::Cmp(
+            BinOp::Ge,
+            verai_core::PTerm::Var(Id::new("v")),
+            verai_core::PTerm::Lit(Lit::Int(n.into())),
+        ),
+    };
+    let ref_of = |t: Type| Type::RefCell(Arc::new(t));
+    let add = |a, b| prim(PrimOp::Bin(BinOp::Add), &[a, b]);
+    let eq = |a, b| prim(PrimOp::Bin(BinOp::Eq), &[a, b]);
+    let text = || Atom::Lit(Lit::Str("a".into()));
+    for (sig, body, want) in [
+        ("() : Int", call(global("plus"), &[int(1), int(2)]), ""),
+        ("() : Int", call(global("plus"), &[int(1)]), "E-402"),
+        ("() : Int", call(global("plus"), &[int(1), text()]), "E-401"),
+        ("() : Str", call(global("plus"), &[int(1), int(2)]), "E-401"),
+        ("(n: Int) : Int", call(var("n"), &[int(1)]), "E-402"),
+        ("() : Int", add(int(1), text()), "E-401"),
+        (
+            "() : Int",
+            prim(PrimOp::Bin(BinOp::Add), &[int(1)]),
+            "E-402",
+        ),
+        // `&&` and `||` are not primitives of the core.
+        (
+            "(b: Bool) : Bool",
+            prim(PrimOp::Bin(BinOp::And), &[var("b"), var("b")]),
+            "E-402",
+        ),
+        ("(n: Nat) : Bool", eq(var("n"), int(1)), ""),
+        ("() : Bool", eq(int(1), text()), "E-401"),
+        ("() : Bool", eq(global("plus"), global("plus")), "E-408"),
+        (
+            "(n: Int) : Int",
+            TermKind::If {
+                c: var("n"),
+                t: arc(at(int(1))),
+                e: arc(at(int(2))),
+            },
+            "E-401",
+        ),
+        (
+            "(c: Colour) : Int",
+            match_on(var("c"), vec![(pat("Red", &[]), at(int(1)))]),
+            "E-207",
+        ),
+        (
+            "(c: Colour) : Int",
+            match_on(
+                var("c"),
+                vec![(pat("Red", &[]), at(int(1))), (CorePat::Wild, at(int(2)))],
+            ),
+            "",
+        ),
+        (
+            "(c: Colour) : Int",
+            match_on(var("c"), vec![(pat("Nil", &[]), at(int(1)))]),
+            "E-401",
+        ),
+        (
+            "(n: Int) : Int",
+            match_on(
+                var("n"),
+                vec![(CorePat::Lit(Lit::Int(1.into())), at(int(1)))],
+            ),
+            "E-207",
+        ),
+        ("(n: Int) : Int", match_on(var("n"), Vec::new()), "E-207"),
+        (
+            "(h: FileH) : Int",
+            match_on(var("h"), vec![(pat("Red", &[]), at(int(1)))]),
+            "E-401",
+        ),
+        (
+            "(p: (Int, Str)) : Int",
+            match_on(
+                var("p"),
+                vec![(CorePat::Pair(Id::new("a"), Id::new("b")), at(var("b")))],
+            ),
+            "E-401",
+        ),
+        // References are invariant, also where one is made.
+        ("(n: Nat) : Ref Int ! <ST>", TermKind::New(var("n")), ""),
+        ("(n: Nat) : Ref Nat ! <ST>", TermKind::New(var("n")), ""),
+        (
+            "(n: Nat) : Ref Nat ! <ST>",
+            let_in("r", None, TermKind::New(var("n")), at(var("r"))),
+            "E-401",
+        ),
+        (
+            "(n: Nat) : Ref Int ! <ST>",
+            let_in(
+                "r",
+                Some(ref_of(refined(0))),
+                TermKind::New(var("n")),
+                at(var("r")),
+            ),
+            "E-401",
+        ),
+        (
+            "(r: Ref Int) : Unit ! <ST>",
+            TermKind::Put(var("r"), text()),
+            "E-401",
+        ),
+        ("(n: Int) : Int ! <ST>", TermKind::Get(var("n")), "E-401"),
+        // A type that mentions a variable that is not in scope.
+        (
+            "() : Int",
+            let_in(
+                "y",
+                Some(Type::Refined {
+                    x: Id::new("v"),
+                    base: Arc::new(INT),
+                    pred: verai_core::Pred::Cmp(
+                        BinOp::Eq,
+                        verai_core::PTerm::Var(Id::new("v")),
+                        verai_core::PTerm::Var(Id::new("z")),
+                    ),
+                }),
+                at(int(1)),
+                at(int(1)),
+            ),
+            "E-501",
+        ),
+    ] {
+        assert_eq!(codes(sig, term(body.clone())), want, "f{sig} = {body:?}");
+    }
+}
+
+#[test]
+fn rows_and_handlers() {
+    let thunk = |m: Mult, body: TermKind| TermKind::Fn {
+        params: vec![param("u2", m, Type::UNIT)],
+        body: arc(body),
+    };
+    let hnd = |ls: &[&str]| Type::Hnd {
+        effect: Id::new("Ask"),
+        arg: Arc::new(INT),
+        ret: Arc::new(INT),
+        row: row(ls),
+    };
+    let handled = |ls: &[&str], ops: &[&str], clause: TermKind| {
+        let handle = TermKind::Handle {
+            body: arc(do_ask()),
+            handler: var("h"),
+        };
+        let_in("h", Some(hnd(ls)), ask_handler(ops, clause), handle)
+    };
+    let ask_again = || let_in("n", None, do_ask(), resume());
+    for (sig, body, want) in [
+        ("() : Int ! <Ask>", do_ask(), ""),
+        ("() : Int", do_ask(), "E-403"),
+        // What a function value performs is seen where it is called, and not where it is made.
+        (
+            "() : (u: Unit) -> Int ! <Ask>",
+            thunk(Mult::Many, do_ask()),
+            "",
+        ),
+        (
+            "() : (u: Unit) -> Int",
+            thunk(Mult::Many, do_ask()),
+            "E-403",
+        ),
+        (
+            "() : Int",
+            let_in("g", None, thunk(Mult::Many, do_ask()), at(int(1))),
+            "",
+        ),
+        (
+            "() : Int",
+            let_in(
+                "g",
+                None,
+                thunk(Mult::Many, do_ask()),
+                call(var("g"), &[UNIT]),
+            ),
+            "E-403",
+        ),
+        (
+            "() : (u:1 Unit) -> Int",
+            thunk(Mult::Many, at(int(1))),
+            "E-401",
+        ),
+        ("() : (u: Unit) -> Int", thunk(Mult::One, at(int(1))), ""),
+        // Handlers.
+        ("() : Int", ask_handler(&["ask"], resume()), "E-205"),
+        ("() : Int", handled(&[], &["ask"], resume()), ""),
+        ("() : Int", handled(&[], &[], resume()), "E-405"),
+        ("() : Int", handled(&[], &["ask", "ask"], resume()), "E-405"),
+        ("() : Int", handled(&[], &["tell"], resume()), "E-405"),
+        ("() : Int", handled(&[], &["ask"], ask_again()), "E-403"),
+        (
+            "() : Int",
+            handled(&["Ask"], &["ask"], ask_again()),
+            "E-403",
+        ),
+        (
+            "() : Int ! <Ask>",
+            handled(&["Ask"], &["ask"], ask_again()),
+            "",
+        ),
+        (
+            "(n: Int) : Int",
+            TermKind::Handle {
+                body: arc(at(int(1))),
+                handler: var("n"),
+            },
+            "E-405",
+        ),
+        ("(k: Int) : Int", resume(), "E-409"),
+        // Kinds.
+        (
+            "(g: (u: Unit) -> Int ! <Many>) : Int ! <Many>",
+            let_in(
+                "h",
+                None,
+                inst("run", &[], &[row(&["Many"])]),
+                call(var("h"), &[var("g")]),
+            ),
+            "E-407",
+        ),
+        (
+            "(g: (u: Unit) -> Int ! <Ask>) : Int ! <Ask>",
+            let_in(
+                "h",
+                None,
+                inst("run", &[], &[row(&["Ask"])]),
+                call(var("h"), &[var("g")]),
+            ),
+            "",
+        ),
+        (
+            "(g: (u: Unit) -> Int ! <Ask>) : Int ! <Ask>",
+            let_in(
+                "h",
+                None,
+                inst("run", &[], &[row(&[])]),
+                call(var("h"), &[var("g")]),
+            ),
+            "E-401",
+        ),
+    ] {
+        assert_eq!(codes(sig, term(body.clone())), want, "f{sig} = {body:?}");
+    }
+}

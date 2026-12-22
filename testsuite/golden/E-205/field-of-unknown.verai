@@ -1,0 +1,8 @@
+-- Golden test of E-205 (Type annotation required here, F.5): a field of a value whose type nothing says.
+-- EXPECTED: E-205
+-- AT: 7:16
+def f() : Int =
+  match None with
+  | None => 0
+  | Some(p) => p.x
+  end

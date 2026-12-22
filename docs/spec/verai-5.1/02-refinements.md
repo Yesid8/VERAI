@@ -6,6 +6,8 @@
 
 **Definition 4.1 (refinable types).** A type is refinable if it is Int, Bool, Str or Unit; a type variable; a pair of refinable types; a datatype that is not affine, applied to refinable arguments, all of whose constructor fields are then refinable; or a refinement of a refinable type. Function types, references, capabilities, handlers, continuations and affine types are not refinable. A refinement type `{x: t | phi}` is well-formed only if t is refinable (E-206). `Nat` abbreviates `{n: Int | n >= 0}` (D20).
 
+**Repeated names.** The variable that a refinement or a `forall` binds hides, inside its predicate, a variable of the same name, and the predicate then says something else than it seems to: in `def f(x: Int) : {x: Int | x > 0}` the contract does not mention the parameter. So such a binder may not have the name of a variable in scope (E-210). There is one exception: the refinement that is the whole type of a parameter or of a `let` may bind the name of the variable that it refines, as `d: {d: Int | d != 0}` does, because both names stand for the same value. The rule is about names as they are written. A name that comes from expanding an alias does not count, and neither do the names of definitions, primitives and total functions: only variables do. A variable is not in scope in its own type.
+
 5.0 restricted subjects to base types while its own examples refined lists (RV-09). First-order datatypes are admitted because the solver's logic already contains them.
 
 **Definition 4.2 (predicate terms and predicates).**

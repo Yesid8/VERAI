@@ -79,7 +79,7 @@ impl<'a> Elab<'a> {
         let mut out = Vec::new();
         for p in ps {
             let ty = self.ty_of(Some(&p.name), &p.ty);
-            if self.scope[first..].iter().any(|(n, _)| *n == p.name.text) {
+            if self.scope.has_since(first, &p.name.text) {
                 self.duplicate("parameter", &p.name);
             }
             let x = self.bind(&p.name.text);
@@ -130,12 +130,11 @@ impl<'a> Elab<'a> {
 
     /// A binder inside a type: the name of the source, unless a variable in scope has it.
     fn ty_binder(&mut self, name: &str) -> Id {
-        let id = if self.scope.iter().any(|(_, id)| id.as_str() == name) {
-            self.unique(name)
-        } else {
-            Id::new(name)
-        };
-        self.scope.push((name.to_string(), id.clone()));
+        let mut id = Id::new(name);
+        if self.scope.has_id(&id) {
+            id = self.unique(name);
+        }
+        self.scope.push(name, id.clone());
         id
     }
 
@@ -160,7 +159,7 @@ impl<'a> Elab<'a> {
     /// Reports a binder that repeats the name of a variable in scope (E-210). `own` is the name of the
     /// variable whose type it is in, which it may repeat.
     fn repeated(&mut self, x: &Name, own: Option<&str>) {
-        let taken = self.scope.iter().any(|(n, _)| *n == x.text);
+        let taken = self.scope.get(&x.text).is_some();
         if taken && own != Some(x.text.as_str()) {
             let msg = format!(
                 "`{0}` is already the name of a variable in scope, and this contract would not be about \

@@ -786,6 +786,8 @@ impl Elab<'_> {
             } else if let Err(what) = rows::leq(&r, eps) {
                 let d = rows::not_permitted(&what, eps, at);
                 self.error(d.code(), at, d.msg());
+                // What is around it does not perform it too: it is reported once.
+                return;
             }
         }
         if let Some(rows) = self.performed.last_mut()

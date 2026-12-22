@@ -19,9 +19,10 @@ mod expr;
 mod finish;
 mod infer;
 mod matching;
+mod scope;
 mod types;
 
-use infer::{Solver, plain, plain_param, show};
+use infer::{Solver, has_unknown, plain, plain_param, show};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use verai_core as core;
@@ -32,7 +33,7 @@ use verai_core::{
 use verai_syntax::ast::{self, DeclKind, Name, TParamKind};
 use verai_syntax::{Code, Diag, FileId, Program, Span, on_stack, parse_source};
 use verai_types::rows::{leq, not_permitted};
-use verai_types::{Datas, STACK_SIZE, Scheme};
+use verai_types::{Datas, STACK_SIZE, Scheme, main_signature};
 
 /// The prelude of P.1, which every program starts with.
 pub const PRELUDE: &str = include_str!("../../../prelude/prelude.verai");
@@ -160,8 +161,7 @@ struct Pending<'a> {
 /// What belongs to one declaration.
 #[derive(Clone, Default)]
 struct Local {
-    /// The variables in scope, innermost last: the name in the source and the name in the core.
-    scope: Vec<(String, Id)>,
+    scope: scope::Scope,
     /// How many binders have been made from each source name.
     used: HashMap<String, usize>,
     /// The type variables in scope, what each stands for (itself, or an argument of an alias) and the
@@ -317,6 +317,15 @@ impl<'a> Elab<'a> {
         let mut pending = Vec::new();
         decls().for_each(|d| pending.extend(self.decl(d, &mut out)));
         self.info = Datas::new(&out.datas);
+        // Whether there has to be a `main` is not known here.
+        if let Some(main) = pending.iter().find(|p| p.def.id.as_str() == "main")
+            // A type that was reported is not wrong again.
+            && !main.def.params.iter().any(|p| has_unknown(&p.ty))
+            && !has_unknown(&main.def.ret)
+            && let Err(d) = main_signature(&main.def, &out.effects)
+        {
+            self.problems.push(Problem::Diag(d));
+        }
         for p in pending {
             let def = self.body(p);
             out.defs.push(def);
@@ -448,13 +457,12 @@ impl<'a> Elab<'a> {
 
     fn bind(&mut self, name: &str) -> Id {
         let id = self.unique(name);
-        self.scope.push((name.to_string(), id.clone()));
+        self.scope.push(name, id.clone());
         id
     }
 
     fn lookup(&self, name: &str) -> Option<&Id> {
-        let found = self.scope.iter().rev().find(|(n, _)| n == name);
-        found.map(|(_, id)| id)
+        self.scope.get(name)
     }
 
     // ---- declarations ----------------------------------------------------------------------------
@@ -588,7 +596,7 @@ impl<'a> Elab<'a> {
         let ((body, _), _) = self.collect_rows(row, |s| s.tail(&decl.body, Some(&def.ret)));
         // What is unknown in a wrong program is not another error of it.
         for d in self.solver.leftovers() {
-            if self.problems.len() == problems || d.code() == Code::E406 {
+            if self.problems.len() == problems {
                 self.problems.push(Problem::Diag(d));
             }
         }

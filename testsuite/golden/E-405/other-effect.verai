@@ -1,0 +1,7 @@
+-- Golden test of E-405 (Ill-formed handler: missing, duplicated or unknown clause, or a handler for a different effect than the one required, F.5): a handler of another effect than its type says.
+-- EXPECTED: E-405
+-- AT: 7:11
+effect Ask { ask : Unit -> Int }
+effect Get { fetch : Unit -> Int }
+def f() : Hnd(Ask, Int, Int, <>) =
+  handler Get { | return(x) => x | fetch(u, k) => resume k(1) }

@@ -1,0 +1,8 @@
+-- Golden test of E-404 (Row unification failed the occurs check, F.5): the same inside a datatype, whose arguments are invariant too.
+-- EXPECTED: E-404
+-- AT: 8:11
+def none[row r]() : Option ((u: Unit) -> Int ! r) = None
+def same[row r](a: Option ((u: Unit) -> Int ! <IO | r>), b: Option ((u: Unit) -> Int ! r)) : Int = 1
+def f() : Int =
+  let a = none() in
+  same(a, a)

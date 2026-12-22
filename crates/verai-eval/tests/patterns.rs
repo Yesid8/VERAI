@@ -164,11 +164,12 @@ fn matches(p: &Shape, v: &Shape, found: &mut Vec<String>) -> bool {
     }
 }
 
-fn result(arm: usize, parts: impl DoubleEndedIterator<Item = String>) -> String {
+/// What arm `arm` of the match `n` gives: a value of `R{n}`, which has a constructor for each arm.
+fn result(n: usize, arm: usize, parts: impl DoubleEndedIterator<Item = String>) -> String {
     let parts = parts
         .rev()
         .fold("()".to_string(), |r, p| format!("({p}, {r})"));
-    format!("({arm}, {parts})")
+    format!("A{n}_{arm}({parts})")
 }
 
 #[test]
@@ -186,20 +187,27 @@ fn compiled_patterns_choose_the_arm_and_the_parts_that_the_source_says() {
             pats.push((p, vars.unwrap_or_default()));
         }
         pats.push((Shape::Var("x1".into()), vec![t.clone()]));
-        let _ = write!(src, "def m{n}(v: {}) : Unit = match v with", ty_text(&t));
+        let ctors = pats.iter().enumerate().map(|(i, (_, vars))| {
+            let parts = vars.iter().rev().map(ty_text);
+            let parts = parts.fold("Unit".to_string(), |r, t| format!("({t}, {r})"));
+            format!("A{n}_{i}({parts})")
+        });
+        let ctors: Vec<String> = ctors.collect();
+        let _ = writeln!(src, "affine type R{n} = {}", ctors.join(" | "));
+        let _ = write!(src, "def m{n}(v: {}) : R{n} = match v with", ty_text(&t));
         for (i, (p, vars)) in pats.iter().enumerate() {
             let vars = (1..).zip(vars);
             let vars: Vec<String> = vars.map(|(n, t)| consume(&format!("x{n}"), t)).collect();
-            let body = result(i, vars.into_iter());
+            let body = result(n, i, vars.into_iter());
             let _ = write!(src, " | {} => {body}", text(p));
         }
         src.push_str(" end\n");
         for k in 0..8 {
             let v = shape(&mut r, &t, 4, &mut None);
-            let _ = writeln!(src, "def t{n}_{k}() : Unit = m{n}({})", text(&v));
+            let _ = writeln!(src, "def t{n}_{k}() : R{n} = m{n}({})", text(&v));
             let want = pats.iter().enumerate().find_map(|(i, (p, _))| {
                 let mut found = Vec::new();
-                matches(p, &v, &mut found).then(|| result(i, found.into_iter()))
+                matches(p, &v, &mut found).then(|| result(n, i, found.into_iter()))
             });
             wanted.push((format!("t{n}_{k}"), want.expect("the last arm matches")));
         }
@@ -211,7 +219,8 @@ fn compiled_patterns_choose_the_arm_and_the_parts_that_the_source_says() {
     for (def, want) in &wanted {
         let got = show(m.call(def, vec![Value::Unit]));
         assert_eq!(got, *want, "{def} of:\n{src}");
-        *arms.entry(want.as_bytes()[1]).or_insert(0) += 1;
+        let arm = want.split(['_', '(']).nth(1).expect("an arm");
+        *arms.entry(arm).or_insert(0) += 1;
     }
     // The programs would test little if one arm took almost everything.
     assert!(

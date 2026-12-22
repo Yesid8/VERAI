@@ -1,0 +1,7 @@
+-- Golden test of E-207 (Non-exhaustive match; the message gives a missing case, F.5): a match on a list without the empty one.
+-- EXPECTED: E-207
+-- AT: 5:3
+def head(xs: List Int) : Int =
+  match xs with
+  | Cons(h, t) => h
+  end

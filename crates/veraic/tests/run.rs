@@ -33,7 +33,7 @@ fn the_golden_programs_write_what_they_must() {
         .filter_map(|n| n.strip_suffix(".verai").map(String::from))
         .collect();
     names.sort();
-    assert!(names.len() >= 7, "{names:?}");
+    assert!(names.len() >= 9, "{names:?}");
     for name in names {
         let o = veraic(
             "golden/run",
@@ -92,15 +92,6 @@ fn what_run_cannot_do_yet_and_wrong_usage_exit_with_2() {
         (
             vec!["run", "--unchecked", "no-such-file.verai"],
             "cannot read",
-        ),
-        // A record needs types (I.2).
-        (
-            vec![
-                "run",
-                "--unchecked",
-                "../corpus/051-record-expressions.verai",
-            ],
-            "not supported yet",
         ),
     ] {
         let o = veraic("examples", &args);

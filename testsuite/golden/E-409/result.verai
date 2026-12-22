@@ -1,0 +1,9 @@
+-- Golden test of E-409 (`resume` applied to something that is not a continuation, F.5): the result of a resumption.
+-- EXPECTED: E-409
+-- AT: 8:50
+effect Ask { ask : Unit -> Int }
+def f() : Int =
+  handle do Ask.ask () with handler Ask {
+    | return(x) => x
+    | ask(u, k) => let n = resume k(1) in resume n(2)
+  }

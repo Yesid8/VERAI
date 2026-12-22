@@ -1,0 +1,4 @@
+-- Golden test of E-403 (Effect not permitted: the row of the expression is not contained in the expected row, F.5): the effects of an argument that the row does not include.
+-- EXPECTED: E-403
+-- AT: 4:47
+def f[row r](g: (u: Unit) -> Int ! r) : Int = g()

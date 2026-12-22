@@ -1,0 +1,4 @@
+-- Golden test of E-408 (`=` or `!=` at a type that is not an equality type (P.2), F.5): two functions.
+-- EXPECTED: E-408
+-- AT: 4:36
+def f(g: (x: Int) -> Int) : Bool = g = g

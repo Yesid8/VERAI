@@ -1,0 +1,5 @@
+-- Golden test of E-203 (Duplicate declaration; a variable bound twice in one pattern, F.5): two definitions with one name.
+-- EXPECTED: E-203
+-- AT: 5:5
+def f() : Int = 1
+def f() : Int = 2

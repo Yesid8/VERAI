@@ -9,9 +9,8 @@
 //!
 //! For a code of the lexical and syntactic group, `veraic parse FILE` must exit with 1, report only
 //! diagnostics with that code, and report the first one at LINE:COLUMN. Every code of that group
-//! except E-106 has at least three such programs (Annex I.2, stage 0; D-011). The codes of the other
-//! groups are checked by `veraic check`, which comes with stage 2; until then their directories, if
-//! any, are listed and skipped.
+//! except E-106 has at least three such programs (Annex I.2, stage 0; D-011). The other directories are
+//! for codes that the elaborator and the checker report: crates/verai-types/tests/golden.rs runs them.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -89,11 +88,7 @@ fn every_golden_test_of_a_lexical_or_syntactic_code_gives_its_code_at_its_place(
             .filter(|p| p.extension().is_some_and(|x| x == "verai"))
             .collect();
         files.sort();
-        if code.group() != Group::LexicalAndSyntactic {
-            eprintln!(
-                "skipped: the {} golden tests of {name} need `veraic check` (stage 2)",
-                files.len()
-            );
+        if code.group() != Group::LexicalAndSyntactic || code == Code::E106 {
             continue;
         }
         for path in &files {

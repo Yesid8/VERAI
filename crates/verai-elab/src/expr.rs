@@ -370,7 +370,8 @@ impl<'a> Elab<'a> {
                         self.error(Code::E205, span, msg);
                     }
                     let given = (unknown(), Some(unknown()), None);
-                    self.handler(e, given);
+                    // Nothing says which effects are permitted in it.
+                    self.collect_rows(None, |s| s.handler(e, given));
                     return Out::nothing(span).fitted(want.is_none());
                 };
                 if wanted.as_str() != effect.text {
@@ -1203,7 +1204,7 @@ impl<'a> Elab<'a> {
                 row,
             } = &t
             else {
-                self.tail(body, None);
+                self.collect_rows(None, |s| s.tail(body, None));
                 if !is_error(&t) {
                     let msg = format!(
                         "a handler is expected after `with`, and this has the type `{}`",

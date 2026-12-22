@@ -1,0 +1,7 @@
+-- Golden test of E-205 (Type annotation required here, F.5): a handler bound to a name without its type (C.2).
+-- EXPECTED: E-205
+-- AT: 6:11
+effect Ask { ask : Unit -> Int }
+def f() : Int =
+  let h = handler Ask { | return(x) => x | ask(u, k) => resume k(1) } in
+  handle do Ask.ask () with h

@@ -1,0 +1,4 @@
+-- Golden test of E-206 (Refinement of a type that is not refinable, F.5): a refined function type.
+-- EXPECTED: E-206
+-- AT: 4:10
+def f(g: {g: (x: Int) -> Int | true}) : Int = g(1)

@@ -9,8 +9,9 @@ AURA is a language for user interfaces built on VERAI. Accessibility rules, the 
 interface and once-only resources are to be decided at compile time, and one source is to produce
 React components, CSS, stories and tests.
 
-**Status.** You can parse, format and run VERAI programs. Nothing checks them before they run yet: that
-is the next stage, and the reason for the language. AURA has a specification and a tested grammar, and no compiler.
+**Status.** You can parse, format and run VERAI programs. Before it runs one, `veraic` reports errors of
+names, types and effects. That a resource is not used twice and that a contract holds, the reasons for the
+language, are not checked yet. AURA has a specification and a tested grammar, and no compiler.
 
 | | Done | Next |
 |---|---|---|
@@ -90,14 +91,14 @@ $ cargo run -q -p veraic -- doc-check
 doc-check: the mirrors of Appendices A, B and P and of F.5 equal docs/spec/verai-5.1, every reference in it resolves, and every entry of SOUNDNESS.md names a regression that exists
 ```
 
-Running is not checking: a program that uses a file twice, or adds a number to a text, starts today, and
-stops when it gets there. There are more programs to try in `testsuite/golden/run/`.
+Running is not checking: a program that adds a number to a text is refused, but one that uses a file twice
+starts today, and stops when it gets there. There are more programs to try in `testsuite/golden/run/`.
 
 ## What does not exist yet
 
 | What | Arrives in |
 |---|---|
-| Checking types, effects and once-only resources (`veraic check`) | VERAI stage 2 |
+| Checking once-only resources, and the command that checks without running (`veraic check`) | VERAI stage 2 |
 | Verifying contracts with a solver (`veraic vc`), and running only what was verified (`veraic run`) | VERAI stage 3 |
 | The protocol with models (`veraic tclp-serve`) | VERAI stage 4 |
 | Measuring whether that protocol helps | VERAI stage 5 |

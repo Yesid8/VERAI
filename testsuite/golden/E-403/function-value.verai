@@ -1,0 +1,5 @@
+-- Golden test of E-403 (Effect not permitted: the row of the expression is not contained in the expected row, F.5): a function value that performs more than it says.
+-- EXPECTED: E-403
+-- AT: 5:30
+def f(c: Cap[Console]) : (u: Unit) -> Unit ! <IO> =
+  fn(u: Unit) : Unit ! <> => print("a", c)

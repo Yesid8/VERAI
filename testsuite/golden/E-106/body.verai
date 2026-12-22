@@ -1,0 +1,4 @@
+-- Golden test of E-106 (Hole in a program checked outside a TCLP session, F.5): a definition whose body is a hole.
+-- EXPECTED: E-106
+-- AT: 4:23
+def f(x: Int) : Int = ?body

@@ -1,0 +1,4 @@
+-- Golden test of E-401 (Type mismatch: the synthesised type is not a subtype of the expected type, F.5): a function that uses its argument at most once is offered; not the other way round (F-03).
+-- EXPECTED: E-401
+-- AT: 4:48
+def f(g: (x: Int) -> Int) : (x:1 Int) -> Int = g

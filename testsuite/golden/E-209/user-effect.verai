@@ -1,0 +1,5 @@
+-- Golden test of E-209 (Invalid `main`: missing, wrong parameter or result type, undeclared or repeated permission, or a row not contained in `<IO, ST>`, F.5): `main` performs an effect that nothing handles (E.10, RV-10).
+-- EXPECTED: E-209
+-- AT: 5:5
+effect Counter { tick : Unit -> Unit }
+def main() : Unit ! <IO, Counter> = do Counter.tick ()

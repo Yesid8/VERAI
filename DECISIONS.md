@@ -654,3 +654,54 @@ Alternatives considered: a new regression RV-23 in place of PT-6 (the RV regress
 review of 5.0, and this is a property of random sessions, as PT-5); requiring that the regression of a
 `fixed` entry be green (seven of the eight need the checker, which does not exist yet).
 Spec sections affected: 1.1, 1.3, 1.7 (new), 5.2, D.5, H.1, H.8 (PT-6, RV-16), H.10, I.2 (stage 4), I.4.
+
+## D-022 (2026-12-22) — Types and effects: inferred types, invariant positions, repeated names
+Issue #53 (S2-A) and proposal P4 of #49.
+
+Approved in advance by the owner:
+1. **Invariant positions** (C.6). The refinements in the content of a `Ref`, the components of `Hnd` and
+   `Cont` and the arguments of a datatype must be equal once aliases are expanded, except for the name of
+   the bound variable, and `t` is `{v: t | true}`. Otherwise E-401. No solver is asked. This is RV-17.
+2. **Inferred instantiations** (A.7, step 6). They do not take the refinement of the argument that they are
+   found from: they use its base type, unless the expected type says otherwise.
+3. **E-210, repeated names** (4.1). The binder of a refinement or of a `forall` may not have the name of a
+   variable in scope. The refinement that is the whole type of a parameter or of a `let` may repeat the
+   name of that variable. Names that come from an alias, and those of definitions, do not count.
+
+Clarifications of the specification that the implementation needed, for the owner to approve:
+4. **The row of a handler** (C.2) is the least one that contains what its clauses perform and what the
+   handled expression performs besides the effect. The text took it from the expected row or from the
+   return clause; the first gives a handler more effects than it has, and the second can miss some.
+5. **Subsumption of rows** (B.5). "The tails unify" made `<IO> <= <IO | r>` false, which the use of `log`
+   in `logged` of E.8 needs. Now: if the first row ends in a variable, the second ends in the same one.
+6. **Unification of rows** (B.5, H.2). A one-shot variable against a row that ends in a multishot unknown
+   failed in one order of the arguments and not in the other. The unknown is narrowed to a one-shot one.
+   E-404 is also the error for two rows with different labels that end in the same variable.
+7. **An `fn` without a written row or result type** gets those of its body (A.4).
+8. **Records** (A.3). Two record types with different field names are different types, as those with
+   another order of the fields already were. A record type and the pair type that it denotes are the same.
+9. **What is not determined** (A.7, step 6) is E-406 for a definition or a primitive and E-205 for a
+   constructor. A row argument is the least row that contains what the arguments require.
+
+Choices of implementation, which do not change the language:
+10. **Who reports.** The elaborator reports the errors of names, types and effects, because it needs types
+    and knows the source. The core checker checks everything again and guesses nothing: a form without a
+    synthesis rule carries its type at the binder (A.7, step 7). If it rejects what the elaborator accepted
+    with a code of those two groups, the diagnostic is E-903. Two codes come only from the core checker:
+    E-106, and E-209 when `main` is missing.
+11. **Shapes of H.2.** The multiplicity of a `let` is no longer optional (D-017, point 2). The application of
+    a primitive has its type and row arguments. An effect that the host handles says so (H.5).
+12. **An error is reported once.** An effect that is not permitted is not reported again where it is
+    propagated, and what stays undetermined is reported only if the definition has no other error.
+13. **Limits.** A tuple or a record has at most 25,000 parts, because its type is as deep as it is long. More
+    is reported without a code of F.5, as in D-017, point 5.
+Checked by: crates/verai-types/tests/ (golden.rs, examples.rs, regressions.rs, rows.rs, checker.rs, which
+gives the checker cores that no elaborator would make, and tricky.rs, where both must agree).
+Alternatives considered: for point 1, asking the solver whether two predicates are equivalent (the verdict
+on a type would depend on it, also in mode NoRefinements); for point 4, the expected row (a handler with a
+name would need another annotation in each place that uses it); for point 7, `<>`, as for a `def` (every
+`fn` that performs an effect would need its row written); for point 8, comparing only the pairs (`{x, y}`
+would be accepted for `{width, height}`).
+Two variants of Appendix E also give E-403 besides their stated code: the first of E.10 (its row lacks the
+`ST` of `runCounter`) and the fourth of E.3 (`new` performs `ST`). The examples are not edited.
+Spec sections affected: 4.1, A.3, A.4, A.7 (steps 6 and 7), B.5, C.2, C.6, F.5 (E-210), H.2.

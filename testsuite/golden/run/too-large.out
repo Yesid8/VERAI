@@ -1,0 +1,3 @@
+--- standard error
+too-large.verai:5:13: not supported yet: this type is too large once its aliases are expanded
+--- exit status 2

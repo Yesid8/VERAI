@@ -1,0 +1,4 @@
+-- Golden test of E-209 (Invalid `main`: missing, wrong parameter or result type, undeclared or repeated permission, or a row not contained in `<IO, ST>`, F.5): `main` asks for one permission twice.
+-- EXPECTED: E-209
+-- AT: 4:5
+def main(a: Cap[FS], b: Cap[FS]) : Unit = ()

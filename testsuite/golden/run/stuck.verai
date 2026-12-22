@@ -1,4 +1,5 @@
--- A run that no rule can go on with says where and why, and has no code (B.6).
+-- At stage 1 this run got stuck at `Ask.ask`. Its effects are not those that `main` declares, so it
+-- does not start now (E-403).
 effect Ask { ask : Unit -> Int }
 
 def main(con: Cap[Console]) : Unit ! <IO> =

@@ -1,0 +1,8 @@
+-- Golden test of E-207 (Non-exhaustive match; the message gives a missing case, F.5): integers without an arm for the others.
+-- EXPECTED: E-207
+-- AT: 5:3
+def f(n: Int) : Str =
+  match n with
+  | 0 => "zero"
+  | 1 => "one"
+  end

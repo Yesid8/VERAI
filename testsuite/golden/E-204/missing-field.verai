@@ -1,0 +1,4 @@
+-- Golden test of E-204 (Wrong number of arguments to a type or constructor; record field missing, extra or duplicated, F.5): a record literal without a field of its type.
+-- EXPECTED: E-204
+-- AT: 4:30
+def f() : {x: Int, y: Int} = {x = 1}

@@ -1,0 +1,4 @@
+-- Golden test of E-204 (Wrong number of arguments to a type or constructor; record field missing, extra or duplicated, F.5): a type with too many arguments.
+-- EXPECTED: E-204
+-- AT: 4:10
+def f(x: Option Int Int) : Int = 1

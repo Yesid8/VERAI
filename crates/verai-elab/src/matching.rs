@@ -145,7 +145,7 @@ impl<'a> Elab<'a> {
             PatKind::Wildcard => P::Any,
             PatKind::Unit => self.of_type(P::Any, &Type::UNIT, ty, p.span),
             PatKind::Var(x) => {
-                if self.scope[first..].iter().any(|(n, _)| *n == x.text) {
+                if self.scope.has_since(first, &x.text) {
                     self.duplicate("pattern variable", x);
                 }
                 let x = self.bind(&x.text);

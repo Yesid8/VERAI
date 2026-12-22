@@ -1,0 +1,6 @@
+-- Golden test of E-403 (Effect not permitted: the row of the expression is not contained in the expected row, F.5): an effect that the row of the definition does not have (E.2).
+-- EXPECTED: E-403
+-- AT: 6:20
+effect Counter { read : Unit -> Int }
+def prog() : Int ! <Counter> = do Counter.read ()
+def leak() : Int = prog()

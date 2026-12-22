@@ -4,7 +4,7 @@ mod common;
 
 use common::{call_in, core, eval, example, main_in, read, show};
 use std::sync::Arc;
-use verai_core::{Atom, Id, Lit, PrimOp, Term, TermKind};
+use verai_core::{Atom, Id, Lit, Mult, PrimOp, Term, TermKind};
 use verai_eval::{Machine, NoHost, Outcome, Rehearsal};
 use verai_syntax::ast::BinOp;
 use verai_syntax::{Code, FileId, Span};
@@ -49,15 +49,25 @@ fn var(x: &str) -> Atom {
     Atom::Var(Id::new(x))
 }
 
+fn prim(op: PrimOp, args: Vec<Atom>) -> Term {
+    let (tys, rows) = (Vec::new(), Vec::new());
+    let kind = TermKind::Prim {
+        op,
+        tys,
+        rows,
+        args,
+    };
+    Term::new(kind, at())
+}
+
 fn named(p: &str, args: Vec<Atom>) -> Term {
-    let op = PrimOp::Named(Id::new(p));
-    Term::new(TermKind::Prim { op, args }, at())
+    prim(PrimOp::Named(Id::new(p)), args)
 }
 
 fn let_in(x: &str, rhs: Term, body: Term) -> Term {
     let kind = TermKind::Let {
         x: Id::new(x),
-        m: None,
+        m: Mult::Many,
         ty: None,
         rhs: Arc::new(rhs),
         body: Arc::new(body),
@@ -101,7 +111,7 @@ fn division_by_zero_traps_with_e904() {
     for op in [BinOp::Div, BinOp::Mod] {
         let args = vec![int(1), int(0)];
         let op = PrimOp::Bin(op);
-        let end = run_term(Term::new(TermKind::Prim { op, args }, at()));
+        let end = run_term(prim(op, args));
         assert!(
             matches!(&end, Outcome::Trap(d) if d.code() == Code::E904),
             "{end:?}"
