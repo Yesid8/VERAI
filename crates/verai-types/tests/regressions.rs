@@ -269,8 +269,10 @@ fn e210_is_about_the_variables_in_scope_and_not_about_definitions_or_aliases() {
 /// equality was not transitive, and the verdict on a list depended on the order of its elements.
 #[test]
 fn a_record_type_is_neither_another_record_type_nor_a_pair_type() {
-    let items = ["q", "{x = 1, y = 2}", "{a = 1, b = 2}"];
-    let result = ["(Int, Int)", "{x: Int, y: Int}", "{a: Int, b: Int}"];
+    let types = ["(Int, Int)", "{x: Int, y: Int}", "{a: Int, b: Int}"];
+    let params = "c: Bool, q: (Int, Int), r: {x: Int, y: Int}, s: {a: Int, b: Int}";
+    let values = ["q", "r", "s"];
+    let literals = ["(1, 2)", "{x = 1, y = 2}", "{a = 1, b = 2}"];
     for [i, j, k] in [
         [0, 1, 2],
         [0, 2, 1],
@@ -279,24 +281,26 @@ fn a_record_type_is_neither_another_record_type_nor_a_pair_type() {
         [2, 0, 1],
         [2, 1, 0],
     ] {
-        let list = format!(
-            "Cons({}, Cons({}, Cons({}, Nil)))",
-            items[i], items[j], items[k]
-        );
-        let written = result.map(|t| format!("def f(q: (Int, Int)) : List {t} = {list}"));
-        let free = format!("def f(q: (Int, Int)) : Unit = let xs = {list} in ()");
-        for src in written.iter().chain([&free]) {
-            // Each element that does not fit is reported.
-            let got = common::codes(&[src]);
-            assert!(
-                !got.is_empty() && got.iter().all(|c| *c == "E-401"),
-                "{got:?}"
-            );
+        let list =
+            |of: [&str; 3]| format!("Cons({}, Cons({}, Cons({}, Nil)))", of[i], of[j], of[k]);
+        let mut all: Vec<String> = types
+            .iter()
+            .map(|t| format!("def f({params}) : List {t} = {}", list(values)))
+            .collect();
+        for of in [values, literals] {
+            all.push(format!(
+                "def f({params}) : Unit = let xs = {} in ()",
+                list(of)
+            ));
+            let branches = format!("if c then {} else {}", of[i], of[j]);
+            all.push(format!("def f({params}) : Unit = let v = {branches} in ()"));
         }
-        let two = |a: &str, b: &str| {
-            format!("def f(c: Bool, q: (Int, Int)) : Unit = let v = if c then {a} else {b} in ()")
-        };
-        check(&[(&two(items[i], items[j]), &["E-401"])]);
+        for src in &all {
+            // Each element that does not fit is reported.
+            let got = codes(&[src]);
+            let ok = !got.is_empty() && got.iter().all(|c| *c == "E-401");
+            assert!(ok, "{src}: {got:?}");
+        }
     }
     let decls = "alias R = {x: Int, y: Int}\nalias T = {x: Int, y: Int, z: Int}\n\
                  def fst[a, b](p: (a, b)) : a = let (x, _y) = p in x\n";
