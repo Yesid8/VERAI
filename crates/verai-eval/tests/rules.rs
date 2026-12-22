@@ -4,8 +4,11 @@
 mod common;
 
 use common::{core, eval, main_in, show};
-use verai_eval::{Outcome, Rehearsal};
-use verai_syntax::Code;
+use std::sync::Arc;
+use verai_core::{Arm, Atom, CorePat, Id, Lit, Mult, PrimOp, Term, TermKind};
+use verai_eval::{Machine, NoHost, Outcome, Rehearsal};
+use verai_syntax::ast::BinOp;
+use verai_syntax::{Code, FileId, Span};
 
 const EFFECTS: &str = "
 effect One { op : Int -> Int }
@@ -92,71 +95,143 @@ def it() : (Int, Int) ! <ST> =
     assert_eq!(value(src), "(32, 12)");
 }
 
-/// A stuck run says at which expression and why, and has no code (B.6).
+/// A stuck run says at which expression and why, and has no code (B.6). A program that is stuck is
+/// ill-typed, so the elaborator rejects its source, and the terms are built by hand.
 #[test]
 fn a_run_with_no_rule_to_apply_says_where_and_why() {
+    let var = |x: &str| Atom::Var(Id::new(x));
+    let int = |n: i64| Atom::Lit(Lit::Int(n.into()));
+    let unbox = || Atom::Global(Id::new("unbox"));
+    let atom = |a: Atom| Arc::new(Term::atom(a, span(1)));
+    // The place that the run has to name.
+    let here = |kind: TermKind| Term::new(kind, span(9));
+    let prim = |op: BinOp, a: Atom, b: Atom| TermKind::Prim {
+        op: PrimOp::Bin(op),
+        tys: Vec::new(),
+        rows: Vec::new(),
+        args: vec![a, b],
+    };
+    let let_in = |x: &str, rhs: TermKind, body: TermKind| {
+        let kind = TermKind::Let {
+            x: Id::new(x),
+            m: Mult::Many,
+            ty: None,
+            rhs: Arc::new(Term::new(rhs, span(1))),
+            body: Arc::new(here(body)),
+        };
+        Term::new(kind, span(1))
+    };
+    let full = |args: Vec<Atom>| TermKind::Con {
+        ctor: Id::new("Full"),
+        args,
+    };
+    let arm = |pat: CorePat| Arm {
+        pat,
+        body: atom(int(0)),
+    };
     let cases = [
+        // let x = 1 in x(2)
         (
-            "let x = 1 in x(2)",
-            "x(2)",
+            let_in(
+                "x",
+                TermKind::Atom(int(1)),
+                TermKind::App {
+                    f: var("x"),
+                    args: vec![int(2)],
+                },
+            ),
             "this is applied to arguments, and it is an integer",
         ),
+        // unbox(Full(1), 2)
         (
-            "unbox(Full(1), 2)",
-            "unbox(Full(1), 2)",
+            let_in(
+                "b",
+                full(vec![int(1)]),
+                TermKind::App {
+                    f: unbox(),
+                    args: vec![var("b"), int(2)],
+                },
+            ),
             "this function takes 1 arguments, and it is given 2",
         ),
+        // 1 + "a"
         (
-            "1 + \"a\"",
-            "1 + \"a\"",
+            here(prim(BinOp::Add, int(1), Atom::Lit(Lit::Str("a".into())))),
             "`+` needs an integer, and this is a string",
         ),
+        // do One.op 1
         (
-            "do One.op 1",
-            "do One.op 1",
+            here(TermKind::Do {
+                effect: Id::new("One"),
+                op: Id::new("op"),
+                arg: int(1),
+            }),
             "no handler of `One` is around `One.op`",
         ),
+        // if 1 then 2 else 3
         (
-            "if 1 then 2 else 3",
-            "if 1 then 2 else 3",
+            here(TermKind::If {
+                c: int(1),
+                t: atom(int(2)),
+                e: atom(int(3)),
+            }),
             "a condition needs a truth value, and this is an integer",
         ),
-        ("2 + ?rest", "?rest", "the hole `?rest` is not filled yet"),
+        // ?rest
         (
-            "get(3)",
-            "get(3)",
+            here(TermKind::Hole(Id::new("rest"))),
+            "the hole `?rest` is not filled yet",
+        ),
+        // get(3)
+        (
+            here(TermKind::Get(int(3))),
             "`get` needs a reference, and this is an integer",
         ),
+        // let k = 3 in resume k(1)
         (
-            "let k = 3 in resume k(1)",
-            "resume k(1)",
+            let_in(
+                "k",
+                TermKind::Atom(int(3)),
+                TermKind::Resume {
+                    k: var("k"),
+                    arg: int(1),
+                },
+            ),
             "`resume` needs a continuation, and this is an integer",
         ),
+        // match 3 with | Full(n) => 0 | Empty => 0 end
         (
-            "match 3 with | Full(n) => n | Empty => 0 end",
-            "match 3 with | Full(n) => n | Empty => 0 end",
+            here(TermKind::Match {
+                scrut: int(3),
+                arms: vec![
+                    arm(CorePat::Con(Id::new("Full"), vec![Id::new("n")])),
+                    arm(CorePat::Con(Id::new("Empty"), Vec::new())),
+                ],
+            }),
             "no arm of this match covers `3`",
         ),
+        // unbox = unbox
         (
-            "if unbox = unbox then 1 else 2",
-            "unbox = unbox",
+            here(prim(BinOp::Eq, unbox(), unbox())),
             "`=` cannot compare a function with a function",
         ),
     ];
-    for (e, at, why) in cases {
-        let src = format!("{EFFECTS}def it() : Int = {e}");
-        let end = common::call_in(
-            &mut Rehearsal::default(),
-            &[&src],
-            "it",
-            vec![verai_eval::Value::Unit],
-        );
-        let Outcome::Stuck { span, msg } = end else {
-            panic!("{e}: {end:?}")
+    for (t, why) in cases {
+        let mut p = core(&[&format!("{EFFECTS}def it() : Int = 0")]);
+        p.defs.last_mut().expect("it").body = Arc::new(t);
+        let (mut host, mut world) = (NoHost, Rehearsal::default());
+        let mut m = Machine::new(&p, p.digest(), &mut host, &mut world).expect("not changed");
+        let end = m.call("it", vec![verai_eval::Value::Unit]);
+        let Outcome::Stuck { span: at, msg } = end else {
+            panic!("{why}: {end:?}")
         };
-        assert_eq!(msg, why, "{e}");
-        assert_eq!(&src[span.start()..span.end()], at, "{e}");
+        assert_eq!(msg, why);
+        assert_eq!(at, span(9), "{why}");
     }
+}
+
+fn span(n: usize) -> Span {
+    Span::point(FileId(2), n)
 }
 
 #[test]
@@ -187,8 +262,18 @@ fn a_main_that_cannot_be_started_is_e209() {
         "effect Counter { tick : Unit -> Unit } def main() : Unit ! <IO, Counter> = ()",
     ];
     for src in cases {
-        let end = main_in(&mut Rehearsal::default(), &[src]).map(show);
-        assert_eq!(end.map_err(|d| d.code()), Err(Code::E209), "{src}");
+        // The elaborator reports a `main` with a wrong signature, and the machine that there is none.
+        let end = match verai_elab::program("", &[src]) {
+            Err(ps) => match &ps[..] {
+                [verai_elab::Problem::Diag(d)] => d.code(),
+                _ => panic!("{src}: {ps:?}"),
+            },
+            Ok(_) => main_in(&mut Rehearsal::default(), &[src])
+                .map(show)
+                .expect_err(src)
+                .code(),
+        };
+        assert_eq!(end, Code::E209, "{src}");
     }
 }
 

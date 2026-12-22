@@ -15,5 +15,5 @@ def copyFile(cap: Cap[FS]) : Unit ! <IO> =
 -- REJECTED: closeFile(h); closeFile(h)                           -> E-301 (finding RV-03)
 -- REJECTED: let h:w = openFile("a.txt", cap) in ...              -> E-306 (annotation above the ceiling)
 -- REJECTED: let hs = Cons(h, Nil) in ...                         -> E-308 (FileH as a type argument)
--- REJECTED: let r = new(h) in ...                                -> E-308 (FileH in a reference)
+-- REJECTED: let r = new(h) in ..., with row <IO, ST>             -> E-308 (FileH in a reference)
 -- REJECTED: reading `h` again after readFile(h)                  -> E-301

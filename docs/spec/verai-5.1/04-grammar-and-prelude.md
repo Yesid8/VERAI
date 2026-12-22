@@ -81,7 +81,7 @@ row     ::= '<' '>'
           | ident                                          a row variable alone
 ```
 
-A parenthesised list followed by `->` is a parameter list; otherwise it is a pair type or a parenthesised type. After the first `ident ':' ty` inside braces, `|` makes a refinement and `,` or `}` makes a record. A record type denotes right-nested pairs of its field types in the written order; two record types with the same fields in different orders are different types. Function types are right-nested: `(a) -> (b) -> c` is a function returning a function.
+A parenthesised list followed by `->` is a parameter list; otherwise it is a pair type or a parenthesised type. After the first `ident ':' ty` inside braces, `|` makes a refinement and `,` or `}` makes a record. A record type denotes right-nested pairs of its field types in the written order; two record types with different field names, or with the same fields in different orders, are different types (E-401), although they may denote the same pairs. A record type and the pair type that it denotes are also different types: neither can be used where the other is expected, and a pair expression does not make a record. A pair pattern does take a record apart, field by field in the written order; if it has fewer components than the record has fields, its last one is the record of the fields that remain. The difference exists only in the surface language: in the core all of them are pairs. Function types are right-nested: `(a) -> (b) -> c` is a function returning a function.
 
 ## A.4 Expressions
 
@@ -124,7 +124,7 @@ primary ::= ident | intlit | strlit | 'true' | 'false'
 doarg   ::= ident suffix* | primary                      an ident takes every suffix that follows it
 ```
 
-Function parameters in `fn` always carry their types.
+Function parameters in `fn` always carry their types. If the row or the result type of an `fn` is not written, it is that of the body. This differs from a `def`, where an omitted row is `<>` (A.2): the row of a `def` is a promise to its callers, and that of an `fn` is compared with what its place expects.
 
 The argument of `do` is a `doarg`. If it begins with an identifier, it includes every call, field and type argument that follows: `do Choice.pick xs` passes `xs`, `do Choice.pick upTo(4)` passes `upTo(4)`, and `do Log.write r.body` passes `r.body`. Any other argument is a primary and ends where the primary ends, so a suffix after it applies to the result of the operation: `do Counter.tick ()` passes `()`, `do Choice.pick Cons(1, Nil)` passes the list, and `do Fetch.request (r).body` is the field `body` of the result, `(do Fetch.request (r)).body`. Parentheses give the other reading in each case: `(do E.op f)(4)`, `do Fetch.request ((r).body)`.
 
@@ -191,7 +191,8 @@ Elaboration is type-directed: it runs together with bidirectional type inference
 3. **A-normalisation.** Every operand that is not an atom is bound by a fresh `let`, in left-to-right order of the source. Operands are: arguments of applications, constructors, pairs, primitives, `do`, `resume`, `new`, `get`, `put`; the handler in `handle`; the scrutinee of `match`; the condition of `if`.
 4. **Multiplicities.** A binder without a written multiplicity gets the ceiling of its type (Definition 2.2). This applies to source binders and to the fresh binders of step 3.
 5. **Patterns.** Nested patterns are compiled to nested core matches, one constructor level at a time, left to right. A match is rejected if some value of the scrutinee type matches no arm (E-207); an arm that no value can reach is the warning W-208. Literal patterns on Int and Str need a wildcard or variable arm to be exhaustive. When the variable of an arm stands for a value of an affine datatype that the comparison with earlier arms has already consumed (B.4), the elaborator builds that value again from its constructor and its fields, and binds the variable to the result.
-6. **Instantiation.** A use of a polymorphic name without explicit arguments is given them by unification against its argument types and the expected type; if they are not determined the program is rejected (E-406).
+6. **Instantiation.** A use of a polymorphic name without explicit arguments is given them by unification against the expected type and its argument types, in that order; if they are not determined the program is rejected: E-406 for a definition or a primitive, E-205 for a constructor. An argument inferred from the expected type is that type, refinement included. One inferred from an argument is the base type, without its refinement, except inside an invariant position (C.6), where the type must be equal. The content type of `new` is inferred in the same way. So `let xs = Cons(n, Nil) in ...` with `n: Nat` gives `xs: List Int`, and `List Nat` needs an annotation. A row argument is the least row that contains what the arguments require.
+7. **Types that the core needs.** The core has no rule that synthesises a type for `let`, `if`, `match`, a handler or a constructor of a datatype with parameters. Where one of them is bound by a `let`, the elaborator writes the type that it inferred at the binder.
 
 The elaborator is total and, when it does not report an error, its output is accepted by the core checker; property test PT-1 holds it to that.
 

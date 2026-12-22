@@ -1,0 +1,9 @@
+-- Golden test of E-403 (Effect not permitted: the row of the expression is not contained in the expected row, F.5): a handler removes one label, and the clause performs it again.
+-- EXPECTED: E-403
+-- AT: 8:29
+effect Ask { ask : Unit -> Int }
+def f() : Int =
+  handle do Ask.ask () with handler Ask {
+    | return(x) => x
+    | ask(u, k) => resume k(do Ask.ask ())
+  }

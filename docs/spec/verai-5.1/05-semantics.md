@@ -123,11 +123,11 @@ unify(<L | eps1>, eps2) =
     then unify(eps1, eps2').
 ```
 
-**Kinds.** A row variable is one-shot or multishot (2.6). A label is multishot if its effect is declared so. `ms(eps)` holds iff eps contains a multishot label or its tail is a multishot variable. A binding `r := eps` is permitted iff r is multishot or `ms(eps)` does not hold; a refused binding is E-407. A fresh variable introduced by the algorithm inherits the kind of the variable it splits.
+**Kinds.** A row variable is one-shot or multishot (2.6). A label is multishot if its effect is declared so. `ms(eps)` holds iff eps contains a multishot label or its tail is a multishot variable. A binding `r := eps` is permitted iff r is multishot or `ms(eps)` does not hold; a refused binding is E-407. A fresh variable introduced by the algorithm inherits the kind of the variable it splits. If r is one-shot and eps ends in a multishot variable that the algorithm may still bind, that variable is first bound to a fresh one-shot one, so that the result does not depend on the order of the arguments.
 
-**Subsumption.** `eps1 <= eps2` iff the label occurrences of eps1 map injectively into those of eps2, respecting the order of duplicates, and the tails unify after that rewriting. Subsumption only ever adds effects to what a term is said to perform.
+**Subsumption.** `eps1 <= eps2` iff the label occurrences of eps1 map injectively into those of eps2, respecting the order of duplicates, and, if eps1 ends in a variable, eps2 ends in the same one. So `<IO> <= <IO | r>`, and `<IO | r> <= <IO>` does not hold. Where a variable may still be bound, the elaborator binds it so that this holds, by the rewriting above. Subsumption only ever adds effects to what a term is said to perform.
 
-Failure of row unification outside a kind violation is E-403 (an effect is not permitted by the expected row) or E-404 (occurs check).
+Failure of row unification outside a kind violation is E-403 (an effect is not permitted by the expected row) or E-404 (occurs check: r would be bound to a row that ends in r with more labels, which is also the case when two rows with different labels end in the same variable).
 
 ## B.6 Traps and stuck configurations
 

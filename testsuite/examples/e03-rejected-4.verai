@@ -1,9 +1,9 @@
 -- A REJECTED variant of E.3 (Appendix E), a separate test (H.8). The line of the
 -- specification it implements, then the code it must fail with from the example's stage:
--- REJECTED: let r = new(h) in ...                                -> E-308 (FileH in a reference)
+-- REJECTED: let r = new(h) in ..., with row <IO, ST>             -> E-308 (FileH in a reference)
 -- EXPECTED: E-308
 
-def good(cap: Cap[FS]) : Unit ! <IO> =
+def good(cap: Cap[FS]) : Unit ! <IO, ST> =
   let h = openFile("a.txt", cap) in
   let r = new(h) in
   closeFile(h)

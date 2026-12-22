@@ -1,0 +1,5 @@
+-- Golden test of E-204 (Wrong number of arguments to a type or constructor; record field missing, extra or duplicated, F.5): a definition that takes one type argument, given two.
+-- EXPECTED: E-204
+-- AT: 5:17
+def id[a](x: a) : a = x
+def f() : Int = id[Int, Int](1)

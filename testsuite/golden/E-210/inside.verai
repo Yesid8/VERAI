@@ -1,0 +1,6 @@
+-- Golden test of E-210 (The binder of a refinement or of a `forall` repeats the name of a variable in scope, F.5): only the refinement around the whole type may repeat the name of the variable.
+-- EXPECTED: E-210
+-- AT: 5:12
+def f(p: (Int, Int)) : Int =
+  let p: ({p: Int | p >= 0}, Int) = (1, 2) in
+  1

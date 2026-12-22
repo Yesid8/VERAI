@@ -1,0 +1,4 @@
+-- Golden test of E-402 (Application of something that is not a function, or with the wrong number of arguments, F.5): a primitive of one parameter with two arguments.
+-- EXPECTED: E-402
+-- AT: 4:17
+def f() : Int = strLen("a", "b")

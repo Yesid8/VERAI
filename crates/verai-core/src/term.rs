@@ -121,7 +121,7 @@ pub enum TermKind {
         /// The arguments, at least one.
         args: Vec<Atom>,
     },
-    /// `g[t.. ; eps..]`. Stage 1 drops instantiations, which are erased (I.2).
+    /// `g[t.. ; eps..]`
     Inst {
         /// The definition.
         def: Id,
@@ -134,6 +134,10 @@ pub enum TermKind {
     Prim {
         /// The primitive.
         op: PrimOp,
+        /// The type arguments, for a primitive with a name that has type parameters.
+        tys: Vec<Type>,
+        /// The row arguments.
+        rows: Vec<Row>,
         /// Its arguments.
         args: Vec<Atom>,
     },
@@ -141,10 +145,10 @@ pub enum TermKind {
     Let {
         /// The binder; `_` binds nothing.
         x: Id,
-        /// The multiplicity written or known. `None` stands for the ceiling of the binder's type,
-        /// which stage 2 computes (A.7, step 4).
-        m: Option<Mult>,
-        /// The type written, if any.
+        /// Its multiplicity: the one written, or the ceiling of its type.
+        m: Mult,
+        /// The type written, or the one that the elaborator writes because the bound computation does
+        /// not synthesise one (C.9).
         ty: Option<Type>,
         /// The bound computation.
         rhs: Arc<Term>,
@@ -289,7 +293,7 @@ mod tests {
             t = Term::new(
                 TermKind::Let {
                     x: Id::wildcard(),
-                    m: None,
+                    m: Mult::Many,
                     ty: None,
                     rhs: LEAF.clone(),
                     body: Arc::new(t),
@@ -300,7 +304,7 @@ mod tests {
         drop(t);
         let mut ty = Type::UNIT;
         for _ in 0..300_000 {
-            ty = Type::Pair(Box::new(Type::UNIT), Box::new(ty));
+            ty = Type::Pair(Arc::new(Type::UNIT), Arc::new(ty));
         }
         drop(ty);
     }

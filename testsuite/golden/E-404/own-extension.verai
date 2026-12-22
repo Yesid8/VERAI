@@ -1,0 +1,8 @@
+-- Golden test of E-404 (Row unification failed the occurs check, F.5): one reference cannot hold functions with a row and with that row and `IO`.
+-- EXPECTED: E-404
+-- AT: 8:11
+def mk[row r]() : Ref ((u: Unit) -> Int ! r) ! <ST> = new(fn(u: Unit) : Int => 1)
+def same[row r](a: Ref ((u: Unit) -> Int ! r), b: Ref ((u: Unit) -> Int ! <IO | r>)) : Int = 1
+def f() : Int ! <ST> =
+  let a = mk() in
+  same(a, a)

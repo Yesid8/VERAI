@@ -1,0 +1,5 @@
+-- Golden test of E-406 (Type or row arguments of a polymorphic name cannot be inferred; write them explicitly, F.5): a row parameter that is in no argument.
+-- EXPECTED: E-406
+-- AT: 5:17
+def pure[row r](x: Int) : Int = x
+def f() : Int = pure(1)

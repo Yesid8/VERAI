@@ -1,14 +1,14 @@
 def good(cap:w Cap[FS]) : Unit ! <IO> =
-  let h = openFile("a.txt", cap) in
+  let h:1 = openFile("a.txt", cap) in
   closeFile(h)
 
 def copyFile(cap:w Cap[FS]) : Unit ! <IO> =
-  let h = openFile("in.txt", cap) in
-  let $1 = readFile(h) in
+  let h:1 = openFile("in.txt", cap) in
+  let $1:1 = readFile(h) in
   match $1 with {
     (s, h2) =>
-      let out = createFile("out.txt", cap) in
-      let out2 = writeFile(out, s) in
-      let _ = closeFile(h2) in
+      let out:1 = createFile("out.txt", cap) in
+      let out2:1 = writeFile(out, s) in
+      let _:w = closeFile(h2) in
       closeFile(out2)
   }

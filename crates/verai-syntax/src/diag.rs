@@ -118,6 +118,7 @@ codes! {
     E207 = "E-207", NamesAndDeclarations, "Non-exhaustive match; the message gives a missing case";
     W208 = "W-208", NamesAndDeclarations, "Warning: unreachable match arm";
     E209 = "E-209", NamesAndDeclarations, "Invalid `main`: missing, wrong parameter or result type, undeclared or repeated permission, or a row not contained in `<IO, ST>`";
+    E210 = "E-210", NamesAndDeclarations, "The binder of a refinement or of a `forall` repeats the name of a variable in scope";
 
     E301 = "E-301", Usage, "Variable used more often than its multiplicity allows";
     E302 = "E-302", Usage, "Multiplicity-0 variable used at runtime";

@@ -1,0 +1,9 @@
+-- Golden test of E-405 (Ill-formed handler: missing, duplicated or unknown clause, or a handler for a different effect than the one required, F.5): a handler without a clause for one of the operations (E.2).
+-- EXPECTED: E-405
+-- AT: 6:42
+effect Counter { tick : Unit -> Unit ; read : Unit -> Int }
+def f() : Int =
+  handle do Counter.read () with handler Counter {
+    | return(x) => x
+    | read(u, k) => resume k(1)
+  }

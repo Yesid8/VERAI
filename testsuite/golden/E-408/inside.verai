@@ -1,0 +1,4 @@
+-- Golden test of E-408 (`=` or `!=` at a type that is not an equality type (P.2), F.5): lists of functions.
+-- EXPECTED: E-408
+-- AT: 4:44
+def f(xs: List ((x: Int) -> Int)) : Bool = xs = Nil

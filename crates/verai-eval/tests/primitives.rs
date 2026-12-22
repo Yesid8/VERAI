@@ -9,39 +9,54 @@ use verai_eval::{Computer, Rehearsal, Value, World};
 #[test]
 fn the_pure_primitives_of_p3() {
     let cases = [
-        ("(7 / 2, 7 % 2)", "(3, 1)"),
-        ("(-7 / 2, -7 % 2)", "(-4, 1)"),
-        ("(7 / -2, 7 % -2)", "(-3, 1)"),
-        ("(-7 / -2, -7 % -2)", "(4, 1)"),
-        ("9223372036854775807 + 1", "9223372036854775808"),
-        ("-9223372036854775808 / -1", "9223372036854775808"),
-        ("100000000000 * 100000000000 - 1", "9999999999999999999999"),
+        ("(Int, Int)", "(7 / 2, 7 % 2)", "(3, 1)"),
+        ("(Int, Int)", "(-7 / 2, -7 % 2)", "(-4, 1)"),
+        ("(Int, Int)", "(7 / -2, 7 % -2)", "(-3, 1)"),
+        ("(Int, Int)", "(-7 / -2, -7 % -2)", "(4, 1)"),
+        ("Int", "9223372036854775807 + 1", "9223372036854775808"),
+        ("Int", "-9223372036854775808 / -1", "9223372036854775808"),
         (
+            "Int",
+            "100000000000 * 100000000000 - 1",
+            "9999999999999999999999",
+        ),
+        (
+            "(Bool, (Bool, (Bool, Bool)))",
             "(1 < 2, (2 <= 2, (1 > 2, 2 >= 3)))",
             "(true, (true, (false, false)))",
         ),
-        ("(! true, - 5)", "(false, -5)"),
-        ("\"a\\n\" ++ \"b\"", "\"a\\nb\""),
+        ("(Bool, Int)", "(! true, - 5)", "(false, -5)"),
+        ("Str", "\"a\\n\" ++ \"b\"", "\"a\\nb\""),
         // A length counts characters.
-        ("(strLen(\"\"), strLen(\"año\"))", "(0, 3)"),
-        ("intToStr(-12) ++ intToStr(0)", "\"-120\""),
-        ("(() = (), (1, \"a\") = (1, \"b\"))", "(true, false)"),
+        ("(Int, Int)", "(strLen(\"\"), strLen(\"año\"))", "(0, 3)"),
+        ("Str", "intToStr(-12) ++ intToStr(0)", "\"-120\""),
         (
+            "(Bool, Bool)",
+            "(() = (), (1, \"a\") = (1, \"b\"))",
+            "(true, false)",
+        ),
+        (
+            "(Bool, Bool)",
             "(Some(1) != None, Cons(1, Nil) = Cons(1, Nil))",
             "(true, true)",
         ),
         // `&&` and `||` do not evaluate what they do not need (A.7).
-        ("(false && 1 / 0 = 1, true || 1 / 0 = 1)", "(false, true)"),
-        ("1 % 0", "E-904: `%` by zero"),
         (
+            "(Bool, Bool)",
+            "(false && 1 / 0 = 1, true || 1 / 0 = 1)",
+            "(false, true)",
+        ),
+        ("Int", "1 % 0", "E-904: `%` by zero"),
+        (
+            "Int",
             "absurd[Int](())",
             "E-904: this call of `absurd` was reached",
         ),
         // A primitive used as a value (D-017).
-        ("let f = strLen in f(\"abc\")", "3"),
+        ("Int", "let f = strLen in f(\"abc\")", "3"),
     ];
-    for (e, want) in cases {
-        assert_eq!(eval(&[&format!("def it() : Int = {e}")], "it"), want, "{e}");
+    for (t, e, want) in cases {
+        assert_eq!(eval(&[&format!("def it() : {t} = {e}")], "it"), want, "{e}");
     }
 }
 

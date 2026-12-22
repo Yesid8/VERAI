@@ -65,7 +65,7 @@ A declaration is well-formed when its types are, and: a datatype with a field of
             w * Gamma |- handler E { return(x) => e_r ; op_j(x_j, k_j) => e_j ... }  <=  Hnd(E, t, t', eps) ! <>
 ```
 
-In (Abs) and (Handler) the conclusion context is scaled by w: a variable the body uses must be available without restriction, so a binder of multiplicity 1 cannot be captured. The checker reports this case as E-307 rather than as a plain usage error. (Handler) is a checking rule. The elaborator supplies the expected type: t from the handled expression, t' and eps from the type and row expected of the `handle` expression or, in synthesis position, from the return clause. A handler value in any other position needs a type annotation [E-205].
+In (Abs) and (Handler) the conclusion context is scaled by w: a variable the body uses must be available without restriction, so a binder of multiplicity 1 cannot be captured. The checker reports this case as E-307 rather than as a plain usage error. (Handler) is a checking rule. The elaborator supplies the expected type: t from the handled expression; t' from the type expected of the `handle` expression or, in synthesis position, from the return clause; and eps as the least row that contains what the clauses perform and what the handled expression performs besides E. A handler value in any other position needs a type annotation [E-205].
 
 ## C.3 Computations
 
@@ -199,7 +199,7 @@ In (Handle) the handled expression is checked against a row in which E is the fi
 
 Gloss on multiplicities in (S-Fun), fixed since 5.0 (audit finding F-03): a function that uses its argument at most m times may be used where a budget of m' >= m uses is offered.
 
-**Invariance.** Datatype arguments, and the components of `Ref`, `Hnd` and `Cont`, are invariant: `D s <: D s'` requires `s <: s'` and `s' <: s`, and likewise for the others. In particular `Ref` is not covariant; 5.0's "(S-Ref) via (R-Sub)" is withdrawn (RV-17). There is no transitivity rule: the checker is syntax-directed and transitivity is a derived property.
+**Invariance.** Datatype arguments, and the components of `Ref`, `Hnd` and `Cont`, are invariant: `D s <: D s'` requires `s <: s'` and `s' <: s`, and likewise for the others. No solver is asked for this: the refinements in an invariant position must be equal once aliases are expanded, except for the name of the bound variable, and `t` is the same as `{v: t | true}`; otherwise the error is E-401. Two predicates that are equivalent and written differently are therefore different there: `Ref {v: Int | v > 0}` is not `Ref {v: Int | v >= 1}`. In particular `Ref` is not covariant; 5.0's "(S-Ref) via (R-Sub)" is withdrawn (RV-17). There is no transitivity rule: the checker is syntax-directed and transitivity is a derived property.
 
 ## C.7 Holes
 

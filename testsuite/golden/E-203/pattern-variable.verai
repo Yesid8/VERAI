@@ -1,0 +1,8 @@
+-- Golden test of E-203 (Duplicate declaration; a variable bound twice in one pattern, F.5): one variable twice in a pattern.
+-- EXPECTED: E-203
+-- AT: 7:13
+def f(xs: List Int) : Int =
+  match xs with
+  | Nil => 0
+  | Cons(h, h) => 1
+  end

@@ -1,0 +1,9 @@
+-- Golden test of W-208 (Warning: unreachable match arm, F.5): an arm that two earlier ones cover together.
+-- EXPECTED: W-208
+-- AT: 8:5
+def f(p: (Bool, Int)) : Int =
+  match p with
+  | (true, _) => 1
+  | (false, _) => 2
+  | (b, n) => n
+  end

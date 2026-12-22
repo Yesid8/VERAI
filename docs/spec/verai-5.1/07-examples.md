@@ -74,7 +74,7 @@ def copyFile(cap: Cap[FS]) : Unit ! <IO> =
 -- REJECTED: closeFile(h); closeFile(h)                           -> E-301 (finding RV-03)
 -- REJECTED: let h:w = openFile("a.txt", cap) in ...              -> E-306 (annotation above the ceiling)
 -- REJECTED: let hs = Cons(h, Nil) in ...                         -> E-308 (FileH as a type argument)
--- REJECTED: let r = new(h) in ...                                -> E-308 (FileH in a reference)
+-- REJECTED: let r = new(h) in ..., with row <IO, ST>             -> E-308 (FileH in a reference)
 -- REJECTED: reading `h` again after readFile(h)                  -> E-301
 ```
 
@@ -306,7 +306,7 @@ def main(con: Cap[Console]) : Unit ! <IO, ST> =
 
 ```
 -- ACCEPTED. Prints "ticks: 2". `main` receives its capabilities from the runtime; nothing else can create one.
--- REJECTED: main declared with row <IO, Counter>                 -> E-209 (a user effect escapes main)
+-- REJECTED: main declared with row <IO, ST, Counter>             -> E-209 (a user effect escapes main)
 -- REJECTED: print("x", con) inside a definition with no Cap[Console] parameter in scope   -> E-201 (no such variable)
 -- REJECTED: two definitions named main                           -> E-203
 ```

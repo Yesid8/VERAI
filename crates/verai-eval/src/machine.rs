@@ -13,7 +13,7 @@ use crate::world::World;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
-use verai_core::{Arm, Atom, CorePat, Id, Lit, Param, PrimOp, Program, Term, TermKind, Type};
+use verai_core::{Arm, Atom, CorePat, Id, Lit, Param, PrimOp, Program, Term, TermKind};
 use verai_syntax::ast::DeclKind;
 use verai_syntax::{Code, Diag, FileId, Span, parse_source};
 
@@ -190,7 +190,7 @@ impl<'a> Machine<'a> {
             defs: defs.collect(),
             affine: ctors.map(|c| c.id.clone()).collect(),
             multishot: multishot.map(|e| e.label.clone()).collect(),
-            entry: entry(program, &host_effects),
+            entry: entry(program),
             host_effects,
             store: Store::default(),
             tags: Tags::default(),
@@ -318,7 +318,7 @@ impl<'a> Machine<'a> {
             // (inst)
             TermKind::Inst { def, .. } => Value::Global(def.clone()),
             // (prim), (prim-trap)
-            TermKind::Prim { op, args } => self.primitive(op, &atoms(args, &env)?)?,
+            TermKind::Prim { op, args, .. } => self.primitive(op, &atoms(args, &env)?)?,
             // (let-push)
             TermKind::Let { x, rhs, body, .. } => {
                 kont.push_let(x.clone(), body.clone(), env.clone());
@@ -599,40 +599,10 @@ fn literal(l: &Lit, v: &Value) -> bool {
 
 /// The arguments of `main`: the unit value, or a capability per parameter. An error is E-209, the
 /// part of rule (Main) that says what the runtime can start.
-fn entry(program: &Program, host_effects: &HashSet<String>) -> Result<Vec<Value>, Diag> {
-    let e209 = |span, msg: String| Err(Diag::new(Code::E209, span, msg));
-    let Some(main) = program.def("main") else {
-        let start = Span::point(FileId(2), 0);
-        return e209(start, "the program has no definition named `main`".into());
-    };
-    let span = main.span;
-    if !main.ty_params.is_empty() || !main.row_params.is_empty() {
-        return e209(span, "`main` cannot have type or row parameters".into());
-    }
-    if main.ret != Type::UNIT {
-        return e209(span, "the result of `main` must be `Unit`".into());
-    }
-    let mine = |l: &&Id| !matches!(l.as_str(), "IO" | "ST") && !host_effects.contains(l.as_str());
-    if let Some(l) = main.row.labels.iter().find(mine) {
-        return e209(span, format!("nothing handles the effect `{l}` of `main`"));
-    }
-    if let [p] = &main.params[..]
-        && p.ty == Type::UNIT
-        && p.name.as_ref().is_none_or(Id::is_wildcard)
-    {
+fn entry(program: &Program) -> Result<Vec<Value>, Diag> {
+    let permissions = verai_types::main(program)?;
+    if permissions.is_empty() {
         return Ok(vec![Value::Unit]);
     }
-    let mut caps: Vec<Value> = Vec::new();
-    let mut seen = HashSet::new();
-    for p in &main.params {
-        let Type::Cap(perm) = &p.ty else {
-            let msg = "every parameter of `main` must be a capability, `Cap[p]`";
-            return e209(span, msg.into());
-        };
-        if !seen.insert(perm) {
-            return e209(span, format!("`main` asks for `Cap[{perm}]` twice"));
-        }
-        caps.push(Value::Cap(perm.clone()));
-    }
-    Ok(caps)
+    Ok(permissions.into_iter().map(Value::Cap).collect())
 }

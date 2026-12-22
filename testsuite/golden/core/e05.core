@@ -1,19 +1,19 @@
 def withFile(path:w Str, cap:w Cap[FS], body:w (h:1 FileH) -> (Int, FileH) ! <IO>) : Int ! <IO> =
-  let h = openFile(path, cap) in
-  let $1 = body(h) in
+  let h:1 = openFile(path, cap) in
+  let $1:1 = body(h) in
   match $1 with {
     (n, h2) =>
-      let _ = closeFile(h2) in
+      let _:w = closeFile(h2) in
       n
   }
 
 def size(cap:w Cap[FS]) : Int ! <IO> =
-  let $3 =
+  let $3:w (h:1 FileH) -> (Int, FileH) ! <IO> =
     fn(h:1 FileH) =>
-      let $1 = readFile(h) in
+      let $1:1 = readFile(h) in
       match $1 with {
         (s, h2) =>
-          let $2 = strLen(s) in
+          let $2:w = strLen(s) in
           ($2, h2)
       }
   in

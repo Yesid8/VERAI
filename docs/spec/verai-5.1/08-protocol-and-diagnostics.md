@@ -150,6 +150,7 @@ This is the complete table. 5.0 gave its table as a delta against a superseded d
 | E-207 | Non-exhaustive match; the message gives a missing case |
 | W-208 | Warning: unreachable match arm |
 | E-209 | Invalid `main`: missing, wrong parameter or result type, undeclared or repeated permission, or a row not contained in `<IO, ST>` |
+| E-210 | The binder of a refinement or of a `forall` repeats the name of a variable in scope |
 
 **Usage.** E-303 and E-304 are not used (E-304 was retired by 5.0).
 

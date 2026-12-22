@@ -1,4 +1,4 @@
-//! The diagnostics that elaboration finds without types, and the shape of what it makes.
+//! The diagnostics that elaboration finds, and the shape of what it makes.
 
 use std::path::PathBuf;
 use verai_core::{Atom, TermKind, print};
@@ -86,7 +86,7 @@ fn every_kind_of_name_that_is_not_declared() {
         ),
         ("def f(h: Hnd(Nope, Int, Int, <>)) : Int = 1", "E-202"),
         ("def f() : Int = (fn(u: Unit) : Nope => 1)()", "E-202"),
-        ("def f() : Int = f[Nope]()", "E-202"),
+        ("def f[a]() : Int = f[Nope]()", "E-202"),
         ("alias A = Nope", "E-202"),
     ] {
         assert_eq!(codes(src), [code], "{src}");
@@ -115,6 +115,7 @@ fn duplicates_and_wrong_numbers_of_arguments() {
         ("def f(x: Option Int Int) : Int = 1", "E-204"),
         ("def f() : Option Int = Some(1, 2)", "E-204"),
         ("def f() : List Int = Cons", "E-204"),
+        ("def f() : Int = f[Int]()", "E-204"),
         ("alias A = A", "E-202"),
         (
             "alias A = B\nalias B = (A, Int)\ndef f() : Int = 1",
@@ -156,12 +157,48 @@ fn a_handler_has_exactly_the_clauses_of_its_effect() {
 }
 
 #[test]
-fn records_say_that_they_wait_for_types() {
-    assert_eq!(codes("def f(p: {a: Int}) : Int = p.a"), ["NOT YET"]);
-    assert_eq!(codes("def f() : {a: Int} = {a = 1}"), ["NOT YET"]);
-    // A name that does not exist inside one is still reported.
-    assert_eq!(codes("def f() : {a: Int} = {a = x}"), ["NOT YET", "E-201"]);
-    assert!(message("def f(p: {a: Int}) : Int = p.a").contains("stage 2"));
+fn records_are_right_nested_pairs_in_the_order_of_their_type() {
+    for (src, core) in [
+        ("def f(p: {a: Int}) : Int = p.a", "p"),
+        ("def f() : {a: Int} = {a = 1}", "1"),
+        (
+            "def f() : {a: Int, b: Str} = {b = \"x\", a = 1}",
+            "(1, \"x\")",
+        ),
+        (
+            "def f(p: {a: Int, b: Str, c: Bool}) : Str = p.b",
+            "match p with {\n  (_, $1) =>\n    match $1 with {\n      ($2, _) => $2\n    }\n}",
+        ),
+        (
+            "def f(p: {a: Int, b: Str, c: Bool}) : Bool = p.c",
+            "match p with {\n  (_, $1) =>\n    match $1 with {\n      (_, $2) => $2\n    }\n}",
+        ),
+        // Without an expected type, the order is that of the expression.
+        (
+            "def f() : Int = {b = \"x\", a = 1}.a",
+            "let $1:w = (\"x\", 1) in\nmatch $1 with {\n  (_, $2) => $2\n}",
+        ),
+    ] {
+        assert_eq!(body(src), core, "{src}");
+    }
+    for (src, code) in [
+        ("def f() : {a: Int} = {a = x}", "E-201"),
+        ("def f(p: {a: Int}) : Int = p.b", "E-204"),
+        ("def f() : {a: Int, b: Int} = {a = 1}", "E-204"),
+        ("def f() : {a: Int} = {a = 1, b = 2}", "E-204"),
+        ("def f() : {a: Int, b: Int} = {a = 1, a = 2}", "E-204"),
+        ("def f(p: {a: Int, a: Str}) : Int = 1", "E-204"),
+        ("def f(p: (Int, Int)) : Int = p.a", "E-401"),
+        ("def f() : {a: Int} = {a = \"x\"}", "E-401"),
+        // The names of the fields are part of the type.
+        ("def f(p: {a: Int, b: Int}) : {c: Int, d: Int} = p", "E-401"),
+    ] {
+        let got = codes(src);
+        assert!(
+            !got.is_empty() && got.iter().all(|c| c == code),
+            "{src}: {got:?}"
+        );
+    }
 }
 
 #[test]
@@ -198,7 +235,7 @@ fn a_match_says_which_case_is_missing() {
     );
     assert_eq!(
         codes("def f(x: Int) : Int = match x with | None => 1 | Nil => 2 | _ => 3 end"),
-        ["E-401"]
+        ["E-401", "E-401"]
     );
 }
 
@@ -223,7 +260,7 @@ fn nested_patterns_become_nested_matches_and_keep_the_first_arm_that_matches() {
         body(
             "def f(xs: List Int) : Int = match xs with | Cons(1, t) => 1 | Cons(h, Nil) => h | ys => 0 end"
         ),
-        "match xs with {\n  Cons(h, t) =>\n    match h with {\n      1 => 1\n      _ =>\n        match t with {\n          Nil => h\n          _ =>\n            let ys = xs in\n            0\n        }\n    }\n  _ =>\n    let ys = xs in\n    0\n}"
+        "match xs with {\n  Cons(h, t) =>\n    match h with {\n      1 => 1\n      _ =>\n        match t with {\n          Nil => h\n          _ =>\n            let ys:w = xs in\n            0\n        }\n    }\n  _ =>\n    let ys:w = xs in\n    0\n}"
     );
     assert_eq!(
         body("def f(p: (Bool, Unit)) : Int = match p with | (true, ()) => 1 | (b, u) => 2 end"),
@@ -235,7 +272,7 @@ fn nested_patterns_become_nested_matches_and_keep_the_first_arm_that_matches() {
 fn every_binder_has_a_name_of_its_own() {
     assert_eq!(
         body("def f(x: Int) : Int = let x = x + 1 in let x = x * 2 in (fn(x: Int) => x)(x)"),
-        "let x$2 = x + 1 in\nlet x$3 = x$2 * 2 in\nlet $1 = fn(x$4:w Int) => x$4 in\n$1(x$3)"
+        "let x$2:w = x + 1 in\nlet x$3:w = x$2 * 2 in\nlet $1:w (x$4:w Int) -> Int ! <> = fn(x$4:w Int) => x$4 in\n$1(x$3)"
     );
     // A variable with the name of a definition hides it in the source, and not in the core.
     assert_eq!(body("def g() : Int = 1\ndef f(g: Int) : Int = g"), "g$2");
@@ -250,26 +287,26 @@ fn sugar() {
         ),
         (
             "def f(a: Bool, b: Bool) : Bool = !a || b",
-            "let $1 = !(a) in\nif $1 then true else b",
+            "let $1:w = !(a) in\nif $1 then true else b",
         ),
         (
             "def f(x: Int) : (Int, Int, Int) = (x, -x, 3)",
-            "let $1 = -(x) in\nlet $2 = ($1, 3) in\n(x, $2)",
+            "let $1:w = -(x) in\nlet $2:w = ($1, 3) in\n(x, $2)",
         ),
         ("def f() : Int = f()", "f(())"),
-        ("def f(x: Int) : Int = x; 2", "let _ = x in\n2"),
+        ("def f(x: Int) : Int = x; 2", "let _:w = x in\n2"),
         (
             "def f(p: (Int, Int)) : Int = let (a, b) = p in b",
             "match p with {\n  (a, b) => b\n}",
         ),
-        ("def f() : Unit = absurd[Unit](())", "absurd(())"),
+        ("def f() : Unit = absurd[Unit](())", "absurd[Unit](())"),
         (
             "def f() : Int = let g = strLen in g(\"a\")",
-            "let g = fn(s:w Str) => strLen(s) in\ng(\"a\")",
+            "let g:w (s:w Str) -> {n: Int | n >= 0} ! <> = fn(s:w Str) => strLen(s) in\ng(\"a\")",
         ),
         (
-            "def f(x: Int) : Int = let h:1 = x in let k: FileH = x in x",
-            "let h:1 = x in\nlet k:1 FileH = x in\nx",
+            "def f(x: Int, y: FileH) : Int = let h:1 = x in let k: FileH = y in x",
+            "let h:1 = x in\nlet k:1 FileH = y in\nx",
         ),
     ] {
         assert_eq!(body(src), core, "{src}");
@@ -309,8 +346,10 @@ fn long_and_growing_programs_do_not_bring_the_elaborator_down() {
     let n = 20_000;
     let args = "g(1), ".repeat(n) + "1";
     let src = format!(
-        "def g(x: Int) : Int = x\ndef f(t: ({}Int)) : Int = f({args}); f(({args}))",
-        "Int, ".repeat(n)
+        "def g(x: Int) : Int = x\ndef f(t: ({}Int)) : Int = f(({args}))\n\
+         def h({}z: Int) : Int = h({args})",
+        "Int, ".repeat(n),
+        (0..n).map(|i| format!("x{i}: Int, ")).collect::<String>()
     );
     let p = program("", &[&src]).expect("elaborates").program;
     assert!(print::program(&p).len() > n);

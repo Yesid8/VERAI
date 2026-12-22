@@ -85,7 +85,7 @@ pub enum Term {                                   // A-normal form (2.1)
     Handler { effect: Label, ret: (Var, Box<Term>), ops: Vec<OpClause> },   // OpClause { op, x, k, body }
     App { f: Atom, args: Vec<Atom> },
     Inst { def: DefId, tys: Vec<Type>, rows: Vec<Row> },
-    Prim { op: PrimId, args: Vec<Atom> },
+    Prim { op: PrimId, tys: Vec<Type>, rows: Vec<Row>, args: Vec<Atom> },   // tys, rows: as in Inst
     Let { x: Var, m: Mult, ty: Option<Type>, rhs: Box<Term>, body: Box<Term> },
     If { c: Atom, t: Box<Term>, e: Box<Term> },
     Match { scrut: Atom, arms: Vec<Arm> },        // Arm { pat: CorePat, body }

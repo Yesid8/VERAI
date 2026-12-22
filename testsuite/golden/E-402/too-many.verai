@@ -1,0 +1,5 @@
+-- Golden test of E-402 (Application of something that is not a function, or with the wrong number of arguments, F.5): two arguments for a function of one.
+-- EXPECTED: E-402
+-- AT: 5:17
+def g(x: Int) : Int = x
+def f() : Int = g(1, 2)

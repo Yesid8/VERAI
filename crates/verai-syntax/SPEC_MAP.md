@@ -33,6 +33,7 @@ Each public item and the part of VERAI 5.1 it implements (H.9).
 | `parser::SyntaxExt`, `parser::Plain` | H.3 (extra keywords and three hooks: declarations, primary expressions, type atoms) |
 | `parser::parse_source`, `parse_source_with`, `parse_fragment` | A.1 to A.6 on text; the depth check of A.6 |
 | `parser::MAX_NESTING`, `parser::PARSE_STACK_SIZE` | A.6, "Nesting limit" (1024, E-107, the first fault from left to right); D-007, D-009 |
+| `parser::on_deep_stack`, `parser::on_stack` | A.6, "Nesting limit": run a recursive pass on a stack large enough for it |
 | `Parser::with_nesting_limit` (hidden) | A.6, "Nesting limit", at small limits, for tests only; D-009 |
 | `printer::print_program`, `print_program_with`, `print_expr` | H.3: the pretty-printer, the inverse of the parser up to layout (the stage 0 fixpoint, RV-06) |
 | `printer::format_source`, `format_source_with` | H.1 `veraic fmt`: parse and print, keeping every comment; D-010 |

@@ -1,0 +1,4 @@
+-- Golden test of E-409 (`resume` applied to something that is not a continuation, F.5): a function, which is applied and not resumed.
+-- EXPECTED: E-409
+-- AT: 4:42
+def f(g: (x: Int) -> Int) : Int = resume g(1)

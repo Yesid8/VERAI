@@ -5,19 +5,15 @@ total def sorted(xs:w List Int) : Bool ! <> =
       match t with {
         Nil => true
         Cons(h2, t2) =>
-          let $1 = h <= h2 in
+          let $1:w = h <= h2 in
           if $1 then sorted(t) else false
       }
   }
 
 def pair2(x:w Int, y:w {v: Int | x <= v}) : {l: List Int | sorted(l)} ! <> =
-  let l =
-    let $2 =
-      let $1 = Nil in
-      Cons(y, $1)
-    in
-    Cons(x, $2)
-  in
-  let _ = unfold sorted(l) in
-  let _ = unfold sorted(Cons(y, Nil)) in
+  let $1:w List Int = Nil in
+  let $2:w List Int = Cons(y, $1) in
+  let l:w List Int = Cons(x, $2) in
+  let _:w = unfold sorted(l) in
+  let _:w = unfold sorted(Cons(y, Nil)) in
   l

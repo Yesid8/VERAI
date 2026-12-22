@@ -1,0 +1,8 @@
+-- Golden test of E-207 (Non-exhaustive match; the message gives a missing case, F.5): a case missing inside another.
+-- EXPECTED: E-207
+-- AT: 5:3
+def f(x: Option (Option Int)) : Int =
+  match x with
+  | None => 0
+  | Some(Some(n)) => n
+  end

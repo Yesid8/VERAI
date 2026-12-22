@@ -1,0 +1,4 @@
+-- Golden test of E-402 (Application of something that is not a function, or with the wrong number of arguments, F.5): an integer applied to an argument.
+-- EXPECTED: E-402
+-- AT: 4:23
+def f(x: Int) : Int = x(1)

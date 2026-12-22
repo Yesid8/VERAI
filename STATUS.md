@@ -1,19 +1,26 @@
 # STATUS.md -- updated whenever an exit criterion changes state (VERAI 5.1 Annex I.4, AURA 3.2 Annex I.7)
 
 ## Current stage
-- VERAI: **stage 2 (Check)** -- not started. Stages 0 and 1 are closed.
+- VERAI: **stage 2 (Check)** -- in progress. Stages 0 and 1 are closed.
 - AURA: **Stage S (standalone)** -- not started; it may start, because VERAI stage 0 is closed. Stage P is
   done.
 
 ## VERAI stage 2 exit criteria (VERAI 5.1 Annex I.2)
-- [ ] E.2, E.3, E.4, E.5, E.8 and E.10 give every stated verdict
+- [ ] E.2, E.3, E.4, E.5, E.8 and E.10 give every stated verdict (those on types and effects do:
+  [examples.rs](crates/verai-types/tests/examples.rs))
 - [ ] Every other example is accepted in mode NoRefinements
-- [ ] Each code of the name, usage and type groups of F.5, and E-106, has three golden tests
-- [ ] Audit regressions F-01, F-02, F-03, F-04, F-06 and F-08 green
+- [ ] Each code of the name, usage and type groups of F.5, and E-106, has three golden tests (all but the usage
+  group: [golden.rs](crates/verai-types/tests/golden.rs))
+- [ ] Audit regressions F-01, F-02, F-03, F-04, F-06 and F-08 green (F-02, F-03, F-06 and F-08 are:
+  [regressions.rs](crates/verai-types/tests/regressions.rs))
 - [ ] Review regressions RV-01, RV-02, RV-03, RV-04, RV-05, RV-07, RV-10, RV-12, RV-17 and RV-18 green
+  (RV-12 and RV-17 are)
 - [ ] PT-1, PT-2, PT-3, PT-4 and DT-2 green
+- [ ] The adversarial audit ends with a round without findings (#49, #55)
 
-The issues of the stage are not written yet. #49 holds three proposals for the specification that belong to it.
+Tasks: #53 (types and effects; D-022), #54 (use of resources and `veraic check`) and #55 (evidence and the
+audit). Until #55 closes, a verdict of the checker is not evidence of anything: it has not been tested
+against an independent one.
 
 ## VERAI stage 1 (Run): closed on 2026-12-21
 Tasks: #41 (pull request #44) and #42 (pull request #45); decisions D-017 and D-018. Tests, unless
@@ -49,14 +56,13 @@ R-19). What it changed: D-015 and D-016. Components: [pilot/](pilot/README.md).
 - [ ] UC-1 models and baseline tool versions
 
 ## Counts
-- Tests: 35 golden by code (E-101..E-105, E-107, E-201, E-202), 11 printed cores and 8 programs with their
-  output / 0 property (PT) / 0 differential (DT) / 1 audit regression (F-09) and half of F-06 /
-  2 review regressions (RV-06, RV-16)
-- DECISIONS delta since last update: D-019, D-020, D-021
-- Soundness defects ([SOUNDNESS.md](SOUNDNESS.md)): 8, none open. The regressions of 7 of them wait for the
-  checker or for TCLP; that of S-08 is green
-- Open specification changes: #49 (repeated names in contracts, resources never consumed, adversarial audit;
-  stage 2), #50 (cache of obligations, empty contracts, diagnostics and assumptions; stage 3), #51 (probe for
+- Tests: 102 golden by code (E-101..E-107, E-201..E-207, W-208, E-209, E-210, E-401..E-409), 11 printed
+  cores and 10 programs with their output / 0 property (PT) / 0 differential (DT) / 5 audit regressions
+  (F-02, F-03, F-06, F-08, F-09) / 4 review regressions (RV-06, RV-12, RV-16, RV-17)
+- DECISIONS delta since last update: D-022
+- Soundness defects ([SOUNDNESS.md](SOUNDNESS.md)): 8, none open. The regressions of S-04, S-06 and S-08 are
+  green; the others wait for the rest of the checker or for TCLP
+- Open specification changes: #49 (resources never consumed, adversarial audit; stage 2), #50 (cache of obligations, empty contracts, diagnostics and assumptions; stage 3), #51 (probe for
   weak contracts; stage 4)
 - Open specification defects: #33 (AURA: no style variants for selected or checked nodes), #38 (AURA: an
   expanded combobox whose list is not rendered)

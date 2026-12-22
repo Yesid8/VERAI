@@ -1,24 +1,20 @@
 def prog(_:w Unit) : Int ! <Counter> =
-  let _ = do Counter.tick () in
-  let _ = do Counter.tick () in
+  let _:w = do Counter.tick () in
+  let _:w = do Counter.tick () in
   do Counter.read ()
 
 def runCounter(_:w Unit) : Int ! <ST> =
-  let c = new 0 in
-  let $4 =
+  let c:w = new 0 in
+  let $4:w Hnd(Counter, Int, Int, <ST>) =
     handler Counter {
       return(x) => x
       tick(u, k) =>
-        let _ =
-          let $2 =
-            let $1 = get c in
-            $1 + 1
-          in
-          put c $2
-        in
+        let $1:w = get c in
+        let $2:w = $1 + 1 in
+        let _:w = put c $2 in
         resume k ()
       read(u$2, k$2) =>
-        let $3 = get c in
+        let $3:w = get c in
         resume k$2 $3
     }
   in

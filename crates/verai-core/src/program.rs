@@ -45,6 +45,8 @@ pub struct EffectDecl {
     pub label: Id,
     /// Declared `multishot`.
     pub multishot: bool,
+    /// Declared by the host, which handles its operations (H.5).
+    pub host: bool,
     /// Its operations.
     pub ops: Vec<OpDecl>,
 }

@@ -1,0 +1,85 @@
+//! The context Gamma (C.1, H.2) and the goals of holes.
+
+use std::collections::{BTreeMap, HashMap};
+use verai_core::{Id, Mult, Row, RowKind, Type};
+
+/// A context: the variables in scope with their multiplicities and types, and the type and row
+/// parameters of the definition. The hypotheses of 4.2 join it at stage 3.
+#[derive(Clone, Debug, Default)]
+pub struct Ctx {
+    /// The type parameters.
+    pub ty_vars: Vec<Id>,
+    /// The row parameters with their kinds.
+    pub row_vars: Vec<(Id, RowKind)>,
+    bindings: Vec<(Id, Mult, Type)>,
+    /// Where each variable is in `bindings`.
+    index: HashMap<Id, usize>,
+}
+
+impl Ctx {
+    /// A context with these type and row parameters and no variable.
+    pub fn new(ty_vars: &[Id], row_vars: &[(Id, RowKind)]) -> Ctx {
+        Ctx {
+            ty_vars: ty_vars.to_vec(),
+            row_vars: row_vars.to_vec(),
+            ..Ctx::default()
+        }
+    }
+
+    /// Adds the binder `x:m t`; `_` binds nothing. False if `x` is already in scope: no name of the
+    /// core hides another, so that a name in a type means one thing.
+    #[must_use]
+    pub fn push(&mut self, x: &Id, m: Mult, t: Type) -> bool {
+        if !x.is_wildcard() {
+            if self.index.contains_key(x) {
+                return false;
+            }
+            self.index.insert(x.clone(), self.bindings.len());
+        }
+        self.bindings.push((x.clone(), m, t));
+        true
+    }
+
+    /// How many binders there are.
+    pub fn len(&self) -> usize {
+        self.bindings.len()
+    }
+
+    /// True if there is no binder.
+    pub fn is_empty(&self) -> bool {
+        self.bindings.is_empty()
+    }
+
+    /// Removes the binders after the first `n`.
+    pub fn truncate(&mut self, n: usize) {
+        for (x, ..) in self.bindings.drain(n.min(self.bindings.len())..) {
+            self.index.remove(&x);
+        }
+    }
+
+    /// The binder of `x`.
+    pub fn get(&self, x: &Id) -> Option<(Mult, &Type)> {
+        let (_, m, t) = self.bindings.get(*self.index.get(x)?)?;
+        Some((*m, t))
+    }
+
+    /// The binders, outermost first.
+    pub fn bindings(&self) -> &[(Id, Mult, Type)] {
+        &self.bindings
+    }
+}
+
+/// What a hole has to be filled with (Definition 5.1).
+#[derive(Clone, Debug)]
+pub struct Goal {
+    /// The context at the hole.
+    pub ctx: Ctx,
+    /// The type expected.
+    pub ty: Type,
+    /// The row expected.
+    pub row: Row,
+}
+
+/// The goals of the holes of a program. Outside a TCLP session it is empty, and every hole is E-106.
+#[derive(Clone, Debug, Default)]
+pub struct Delta(pub BTreeMap<Id, Goal>);

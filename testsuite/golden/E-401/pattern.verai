@@ -1,0 +1,8 @@
+-- Golden test of E-401 (Type mismatch: the synthesised type is not a subtype of the expected type, F.5): a pattern of another datatype.
+-- EXPECTED: E-401
+-- AT: 6:5
+def f(x: Option Int) : Int =
+  match x with
+  | Nil => 0
+  | _ => 1
+  end

@@ -50,6 +50,7 @@ version = "0.0.0"
 dependencies = [
  "verai-core",
  "verai-syntax",
+ "verai-types",
 ]
 
 [[package]]
@@ -59,6 +60,7 @@ dependencies = [
  "verai-core",
  "verai-elab",
  "verai-syntax",
+ "verai-types",
 ]
 
 [[package]]
@@ -76,6 +78,11 @@ version = "0.0.0"
 [[package]]
 name = "verai-types"
 version = "0.0.0"
+dependencies = [
+ "verai-core",
+ "verai-elab",
+ "verai-syntax",
+]
 
 [[package]]
 name = "veraic"

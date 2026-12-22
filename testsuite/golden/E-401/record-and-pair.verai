@@ -1,0 +1,4 @@
+-- Golden test of E-401 (Type mismatch: the synthesised type is not a subtype of the expected type, F.5): a record type is not the pair type that it denotes.
+-- EXPECTED: E-401
+-- AT: 4:45
+def f(p: {x: Int, y: Int}) : (Int, Int) =   p

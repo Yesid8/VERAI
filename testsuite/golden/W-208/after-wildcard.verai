@@ -1,0 +1,8 @@
+-- Golden test of W-208 (Warning: unreachable match arm, F.5): an arm after one that takes everything.
+-- EXPECTED: W-208
+-- AT: 7:5
+def f(xs: List Int) : Int =
+  match xs with
+  | _ => 1
+  | Nil => 2
+  end

@@ -64,12 +64,17 @@ fn too_deep(span: Span, limit: usize) -> Diag {
 /// can be started.
 ///
 /// Every pass that recurses on a tree of the accepted depth (A.6) needs such a stack: the parser, the
-/// printer, and the later crates.
+/// printer, and most passes of the later crates.
 pub fn on_deep_stack<T: Send>(f: impl Fn() -> T + Sync) -> T {
+    on_stack(PARSE_STACK_SIZE, f)
+}
+
+/// [`on_deep_stack`] with a stack of `size` bytes, for the passes that need more.
+pub fn on_stack<T: Send>(size: usize, f: impl Fn() -> T + Sync) -> T {
     std::thread::scope(|scope| {
         let spawned = std::thread::Builder::new()
             .name("verai-parse".into())
-            .stack_size(PARSE_STACK_SIZE)
+            .stack_size(size)
             .spawn_scoped(scope, &f);
         match spawned {
             Ok(handle) => match handle.join() {

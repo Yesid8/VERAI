@@ -1,0 +1,4 @@
+-- Golden test of E-409 (`resume` applied to something that is not a continuation, F.5): an integer.
+-- EXPECTED: E-409
+-- AT: 4:30
+def f(k: Int) : Int = resume k(1)

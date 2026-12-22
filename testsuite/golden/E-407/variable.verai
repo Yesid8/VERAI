@@ -1,0 +1,6 @@
+-- Golden test of E-407 (Row kind violation: a one-shot row variable instantiated with a row that contains a multishot label or variable, F.5): a multishot row variable for a one-shot one.
+-- EXPECTED: E-407
+-- AT: 6:74
+multishot effect Choice { pick : List Int -> Int }
+def twice[a, row r](f: (u: Unit) -> a ! r) : (a, a) ! r = (f(), f())
+def f[multishot row s](g: (u: Unit) -> Int ! s) : (Int, Int) ! s = twice(g)

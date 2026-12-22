@@ -1,0 +1,10 @@
+-- Golden test of E-405 (Ill-formed handler: missing, duplicated or unknown clause, or a handler for a different effect than the one required, F.5): two clauses for one operation.
+-- EXPECTED: E-405
+-- AT: 9:7
+effect Ask { ask : Unit -> Int }
+def f() : Int =
+  handle do Ask.ask () with handler Ask {
+    | return(x) => x
+    | ask(u, k) => resume k(1)
+    | ask(u, k) => resume k(2)
+  }

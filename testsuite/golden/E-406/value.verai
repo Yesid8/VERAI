@@ -1,0 +1,7 @@
+-- Golden test of E-406 (Type or row arguments of a polymorphic name cannot be inferred; write them explicitly, F.5): a polymorphic definition as a value, with nothing to say at which type.
+-- EXPECTED: E-406
+-- AT: 6:11
+def id[a](x: a) : a = x
+def f() : Int =
+  let g = id in
+  1

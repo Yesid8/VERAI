@@ -1,0 +1,4 @@
+-- Golden test of E-204 (Wrong number of arguments to a type or constructor; record field missing, extra or duplicated, F.5): a constructor without one of its fields.
+-- EXPECTED: E-204
+-- AT: 4:22
+def f() : List Int = Cons(1)

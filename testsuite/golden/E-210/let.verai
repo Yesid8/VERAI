@@ -1,0 +1,6 @@
+-- Golden test of E-210 (The binder of a refinement or of a `forall` repeats the name of a variable in scope, F.5): the type of a `let` refines with the name of a variable of the definition.
+-- EXPECTED: E-210
+-- AT: 5:11
+def f(x: Int) : Int =
+  let y: {x: Int | x > 0} = 1 in
+  y

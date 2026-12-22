@@ -1,4 +1,3 @@
-before
 --- standard error
-stuck.verai:6:18: the run is stuck: no handler of `Ask` is around `Ask.ask`
+stuck.verai:7:18: error E-403: this performs `Ask`, which the row `<IO>` expected here does not permit
 --- exit status 1

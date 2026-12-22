@@ -1,0 +1,9 @@
+-- Golden test of W-208 (Warning: unreachable match arm, F.5): a literal that an earlier arm has.
+-- EXPECTED: W-208
+-- AT: 7:5
+def f(n: Int) : Int =
+  match n with
+  | 0 => 1
+  | 0 => 2
+  | _ => 3
+  end

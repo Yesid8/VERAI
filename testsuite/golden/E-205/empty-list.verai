@@ -1,0 +1,6 @@
+-- Golden test of E-205 (Type annotation required here, F.5): nothing says of what type the elements of a list are.
+-- EXPECTED: E-205
+-- AT: 5:12
+def f() : Int =
+  let xs = Nil in
+  1

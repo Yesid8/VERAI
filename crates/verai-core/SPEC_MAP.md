@@ -11,5 +11,6 @@ Each public item and the part of VERAI 5.1 it implements (H.9).
 | `Program`, `DataDecl`, `CtorDecl`, `EffectDecl`, `OpDecl`, `PrimDecl`, `Def` | the declarations of A.2 in the core; C.8 |
 | `print` | the notation of 2.1 ("named printing", H.1) |
 | `Program::digest` | F-09 |
+| `Subst` | H.1: substitution of variables, type variables and row variables, without capture |
+| `Type::same`, `Row::same`, `Pred::is_true`, `Type::unrefined`, `Type::free_vars` | C.6: equality in invariant positions; B.5: equal rows |
 
-Not here yet: substitution (H.1), which the checker of stage 2 needs in types.
