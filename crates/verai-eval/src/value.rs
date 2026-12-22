@@ -29,11 +29,14 @@ impl Tag {
 
 /// Creates and consumes tags. Only a machine makes one, so a host cannot put another in its place.
 #[derive(Debug)]
-pub struct Tags(());
+pub struct Tags {
+    /// Some tag was consumed a second time.
+    twice: bool,
+}
 
 impl Tags {
     pub(crate) fn new() -> Tags {
-        Tags(())
+        Tags { twice: false }
     }
 
     /// A new tag, live.
@@ -41,10 +44,18 @@ impl Tags {
         Tag(Rc::new(Cell::new(true)))
     }
 
-    /// Consumes a tag. False if it was consumed before, which is the trap E-902.
+    /// Consumes a tag. False if it was consumed before, which is the trap E-902. If a host does it, the
+    /// machine traps after the primitive or the operation, whatever the host answers.
     #[must_use]
     pub fn consume(&mut self, t: &Tag) -> bool {
-        t.0.replace(false)
+        let live = t.0.replace(false);
+        self.twice |= !live;
+        live
+    }
+
+    /// True if some tag was consumed a second time since the last call.
+    pub(crate) fn take_twice(&mut self) -> bool {
+        std::mem::take(&mut self.twice)
     }
 }
 

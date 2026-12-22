@@ -478,8 +478,10 @@ fn s19_a_pure_primitive_ends_and_the_store_holds_no_ticket() {
             primitive pure(n: Int) : Int
             primitive hide(t: Ticket, r: Ref Int) : Bool ! <ST>",
         prim: |id: &str, args: &[Value], st: &mut Store, tags: &mut Tags| match args {
+            // The host goes on although it was refused, and the machine does not.
             [t, r] if id == "hide" => {
                 let refused = !st.put(r, t.clone()) && st.new_location(ticket(tags)).is_none();
+                assert!(refused);
                 PrimResult::Value(Value::Bool(refused))
             }
             _ if id == "mint" => PrimResult::Value(ticket(tags)),
@@ -498,6 +500,127 @@ fn s19_a_pure_primitive_ends_and_the_store_holds_no_ticket() {
         let Outcome::Done(t) = m.call("made", vec![Value::Unit]) else {
             panic!("no ticket")
         };
-        assert_eq!(show(m.call("try", vec![t])), "true");
+        broke(
+            &show(m.call("try", vec![t])),
+            "a once-only value in the store",
+        );
+    });
+}
+
+/// Runs a program in a machine of its own, whose host puts the store of the outer one in its place.
+struct Inner<'a>(&'a mut Store);
+struct Outer;
+const SWAP: &str = "primitive swap() : Unit ! <ST>";
+
+impl Host for Inner<'_> {
+    fn prelude_extension(&self) -> &str {
+        SWAP
+    }
+
+    fn prim(&mut self, _: &Id, _: &[Value], st: &mut Store, _: &mut Tags) -> PrimResult {
+        std::mem::swap(self.0, st);
+        PrimResult::Value(Value::Unit)
+    }
+
+    fn handle(&mut self, _: &Id, _: &Id, _: Value, _: Suspended, _: &mut Tags) -> HostAction {
+        HostAction::Trap(Code::E903)
+    }
+}
+
+impl Host for Outer {
+    fn prelude_extension(&self) -> &str {
+        SWAP
+    }
+
+    fn prim(&mut self, _: &Id, _: &[Value], st: &mut Store, _: &mut Tags) -> PrimResult {
+        let src = "def main() : Unit ! <ST> = let r = new(\"text\") in swap()";
+        broke(
+            &main_of(&mut Inner(st), src),
+            "the store of another machine",
+        );
+        PrimResult::Value(Value::Unit)
+    }
+
+    fn handle(&mut self, _: &Id, _: &Id, _: Value, _: Suspended, _: &mut Tags) -> HostAction {
+        HostAction::Trap(Code::E903)
+    }
+}
+
+/// S-25: a machine goes on only with its own store. The program read a text where it had put a number.
+#[test]
+fn s25_a_store_is_that_of_its_machine() {
+    let src = "def main() : Unit ! <ST> = let r = new(1) in swap(); let n = get(r) + 1 in ()";
+    broke(&main_of(&mut Outer, src), "the store of another machine");
+}
+
+/// S-25: what the machine checks of the other ways in which a host gives something.
+#[test]
+fn s25_a_host_gives_calls_traps_and_functions_that_exist() {
+    let ext = "affine type Ticket
+        primitive mint() : Ticket
+        primitive hide(r: Ref Int) : Unit ! <ST>
+        primitive fails() : Int
+        primitive twice() : (Int) -> Int";
+    let run = |src: &str, answer: PrimResult| {
+        let mut answer = Some(answer);
+        let mut host = Made {
+            ext,
+            prim: |id: &str, args: &[Value], st: &mut Store, tags: &mut Tags| {
+                if let ("hide", [r]) = (id, args) {
+                    let deep = Value::pair(ticket(tags), Value::Unit);
+                    let _ = st.put(r, Value::pair(Value::Unit, Value::pair(deep, Value::Unit)));
+                }
+                answer.take().expect("one call")
+            },
+            handle: no_handle,
+        };
+        main_of(&mut host, src)
+    };
+    // A ticket inside a pair inside a pair.
+    let src = "def main() : Unit ! <ST> = hide(new(1))";
+    let unit = PrimResult::Value(Value::Unit);
+    broke(&run(src, unit), "a once-only value in the store");
+    // A code that is not one of a trap.
+    let src = "def main() : Unit = let n = fails() in ()";
+    let end = run(src, PrimResult::Trap(Code::E301));
+    broke(&end, "answered E-301 for the primitive `fails`");
+    // E-902 and E-903 are for the machine to say.
+    for code in [Code::E902, Code::E903] {
+        let end = run(src, PrimResult::Trap(code));
+        broke(&end, "a host fails only with E-901 or E-904");
+    }
+    let end = run(src, PrimResult::Trap(Code::E904));
+    assert!(end.starts_with("E-904"), "{end}");
+    // A function that does not exist, or that takes other arguments.
+    let src = "def one(a: Int) : Int = a
+        def two(a: Int, b: Int) : Int = a
+        def main() : Unit = let f = twice() in let n = f(1) in ()";
+    for (name, good) in [("one", true), ("two", false), ("nowhere", false)] {
+        let end = run(src, PrimResult::Value(Value::Global(Id::new(name))));
+        match good {
+            true => assert_eq!(end, "()"),
+            false => broke(&end, "gave, for the primitive `twice`,"),
+        }
+    }
+
+    let mut host = Made {
+        ext,
+        prim: |_: &str, _: &[Value], _: &mut Store, tags: &mut Tags| {
+            PrimResult::Value(ticket(tags))
+        },
+        handle: no_handle,
+    };
+    let src = "def made() : Ticket = mint()
+        def both(a: Ticket, b: Ticket) : Unit = ()
+        def main() : Unit = ()";
+    accepted(&mut host, src, |m| {
+        let Outcome::Done(t) = m.call("made", vec![Value::Unit]) else {
+            panic!("no ticket")
+        };
+        let end = show(m.call("both", vec![t.clone(), t.clone()]));
+        broke(&end, "one once-only value twice");
+        broke(&show(m.call("both", vec![t])), "takes 2 arguments, with 1");
+        let end = show(m.call("nowhere", vec![]));
+        broke(&end, "is not a definition");
     });
 }

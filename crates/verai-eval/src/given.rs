@@ -3,7 +3,7 @@
 
 use crate::value::{Tag, Value};
 use std::collections::HashMap;
-use verai_core::{Id, Kappa, Program, Type, print};
+use verai_core::{Id, Kappa, Program, TermKind, Type, print};
 use verai_syntax::ast::BaseTy;
 
 /// A datatype or abstract type, as the check needs it.
@@ -20,6 +20,8 @@ pub(crate) struct Declared {
     prims: HashMap<Id, (Type, bool)>,
     /// The result type of each operation, by effect.
     ops: HashMap<Id, HashMap<Id, Type>>,
+    /// The number of parameters of each definition.
+    defs: HashMap<Id, usize>,
 }
 
 impl Declared {
@@ -44,6 +46,11 @@ impl Declared {
             datas: p.datas.iter().map(data).collect(),
             prims: p.prims.iter().map(prim).collect(),
             ops: p.effects.iter().map(effect).collect(),
+            defs: p
+                .defs
+                .iter()
+                .map(|d| (d.id.clone(), d.params.len()))
+                .collect(),
         }
     }
 
@@ -62,11 +69,18 @@ impl Declared {
         self.ops.get(effect)?.get(op)
     }
 
-    /// Checks that `v` has the outermost form of `t`, the components of pairs included, and that the
-    /// tags in that form are live and different. `locations` is the number of locations of the store.
-    pub(crate) fn check(&self, v: &Value, t: &Type, locations: usize) -> Result<(), String> {
+    /// Checks that each value has the outermost form of its type, the components of pairs included, and
+    /// that the tags in those forms are live and different. `locations` is the number of locations of
+    /// the store.
+    pub(crate) fn check<'v>(
+        &self,
+        vs: impl IntoIterator<Item = (&'v Value, &'v Type)>,
+        locations: usize,
+    ) -> Result<(), String> {
         let mut tags = Vec::new();
-        self.form(v, t, locations, &mut tags)?;
+        for (v, t) in vs {
+            self.form(v, t, locations, &mut tags)?;
+        }
         for (i, a) in tags.iter().enumerate() {
             if !a.is_live() {
                 return Err("a once-only value that was consumed before".into());
@@ -96,7 +110,17 @@ impl Declared {
             ),
             // The type is that of the call, which the machine does not know. It has the ceiling w.
             (Type::Var(_), v) => outer_tag(v).is_none(),
-            (Type::Fun { .. }, v) => matches!(v, Value::Fn(_) | Value::Global(_)),
+            (Type::Fun { params, .. }, v) => {
+                let takes = match v {
+                    Value::Fn(c) => match &c.term.kind {
+                        TermKind::Fn { params, .. } => Some(params.len()),
+                        _ => None,
+                    },
+                    Value::Global(g) => self.defs.get(g).copied(),
+                    _ => None,
+                };
+                takes == Some(params.len())
+            }
             (Type::Pair(a, b), Value::Pair(p)) => {
                 self.form(&p.0, a, locations, tags)?;
                 self.form(&p.1, b, locations, tags)?;
@@ -153,10 +177,11 @@ fn outer_tag(v: &Value) -> Option<&Tag> {
     }
 }
 
-/// True if `v`, or a component of the pair that it is, has a tag. Such a value cannot be in the store.
+/// True if `v`, or a component of the pairs that it is made of, has a tag. Such a value cannot be in the
+/// store.
 pub(crate) fn once_only(v: &Value) -> bool {
     match v {
-        Value::Pair(p) => outer_tag(&p.0).or(outer_tag(&p.1)).is_some(),
+        Value::Pair(p) => once_only(&p.0) || once_only(&p.1),
         v => outer_tag(v).is_some(),
     }
 }
