@@ -189,7 +189,7 @@ This is the complete table. 5.0 gave its table as a delta against a superseded d
 | E-504 | `unfold` of a definition that is not total or not reflectable |
 | E-505 | Obligation refuted; a counter-model is attached |
 | E-506 | Bounded quantifier whose bounds are not integer literals or exceed the expansion limit |
-| E-507 | Totality check failed: effectful, higher-order, calls a non-total definition, mutually recursive, or no structural descent and no `decreases` |
+| E-507 | Totality check failed: effectful, higher-order, calls a non-total definition, a cycle of calls and `unfold`s (4.4), or no structural descent and no `decreases` |
 | E-508 | `decreases` measure not proved to decrease and stay non-negative at a recursive call |
 
 **Protocol.**

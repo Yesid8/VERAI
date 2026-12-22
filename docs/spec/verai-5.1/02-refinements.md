@@ -68,11 +68,14 @@ A definition marked `total` is checked for termination, and only total functions
 1. **Purity.** Its row is `<>`, and its body contains no `do`, `handle`, `resume`, `new`, `get` or `put`.
 2. **First order.** No parameter has a function, handler or continuation type. A function parameter could be instantiated with a pure function that diverges.
 3. **Callees.** It calls only total definitions and primitives marked pure in Appendix P.
-4. **Recursion.** Self-recursion only; mutual recursion between total functions is rejected in 5.1. Either
+4. **Order.** A total definition *depends on* each definition that its body calls, instantiates or unfolds: `unfold g(..)` counts as much as a call of g. The dependencies between total definitions have no cycle, except that a definition may call itself (condition 5). So mutual recursion is rejected in 5.1, and so is `unfold g(..)` in the body of g.
+5. **Recursion.** If it calls itself, either
    - *structural descent:* there is a parameter position i such that every recursive call passes, at position i, a variable bound by a pattern in a match on parameter i or on a variable so bound (a strict subterm); or
    - *a measure:* the definition carries `decreases q`, with q an Int-sorted predicate term over the parameters, and at every recursive call the obligation `0 <= q[args] && q[args] < q[params]` holds under the hypotheses at the call (E-508 when it is refuted).
 
 A total function terminates on every argument tuple that satisfies its parameter types.
+
+The order is what keeps the argument from being circular. The equation that `unfold g(..)` gives is true because g ends, so what proves that g ends may not use it. Without condition 4, a lemma could unfold a function f that never ends, take `false` from `f(n) = f(n) + 1`, and be called in the body of f to prove that its measure decreases. Only the body counts: a predicate that mentions g says nothing of its equation, because g is an uninterpreted symbol there.
 
 **Reflection.** A total function whose parameter and result types are refinable may be applied in predicates. To the solver it is an *uninterpreted* function symbol: nothing about its body is assumed. Its declared result refinement is available at each call by H1, and the call itself is named by H2.
 
@@ -99,7 +102,7 @@ A total function is **reflectable** if its parameter and result types are refina
 {u: Unit | g(q1, ..., qn) = [[body of g]] [q1..qn / x1..xn]}
 ```
 
-with row `<>`; it evaluates to the unit value. It requires g to be reflectable (E-504) and the terms q1..qn to satisfy the parameter types of g, as obligations (rule (Unfold)). The second requirement is not a formality: termination of g was established only for arguments that satisfy its parameter types, and an instance of the defining equation outside that domain can be inconsistent.
+with row `<>`; it evaluates to the unit value. It requires g to be reflectable (E-504), and each of q1..qn to have the parameter type of g, by the same rules as an argument of a call (rule (Unfold)). The second requirement is not a formality: termination of g was established only for arguments that satisfy its parameter types, and an instance of the defining equation outside that domain can be inconsistent. And the refinement that matters may be inside the type: `W(0 - 1)` has the sort of `type W = W(Nat)` and is not a value of it, and neither is a `List Int` one of `List Nat`.
 
 Because every equation enters as a ground instance requested by the program, obligations stay quantifier-free. The price is that the programmer, or the model, writes the unfolds. This is the deliberate trade of D5 and D19: predictable, decidable checking instead of solver heuristics for recursive definitions.
 

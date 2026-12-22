@@ -185,7 +185,7 @@ The standalone `veraic` binary has the empty host: P is `<IO, ST>` and the primi
 
 One obligation is one query: logic and declarations as in 4.7, named assertions, a time limit of 2 seconds and a memory limit by default (both configuration), results cached by obligation hash. The solver process may be kept alive between queries; each query is isolated by push and pop. UNKNOWN, timeout and crash are E-502 and never acceptance; fuzz test FT-2 kills the solver mid-query and asserts E-502. Counter-models are mapped back to source variables for E-505. The solver's version and binary hash are pinned in `verai.lock`, and certificates are stored under `target/vc/` when produced.
 
-The totality check is the algorithm of 4.4: purity and first-order conditions by inspection, callees by lookup, structural descent by tracking which variables are strict subterms of which parameter, measures by one obligation per recursive call. It is small on purpose. Do not be clever: a wrongly accepted total function is a soundness bug, a wrongly rejected one is an inconvenience.
+The totality check is the algorithm of 4.4: purity and first-order conditions by inspection, callees by lookup, the order by a search for cycles in the graph of what each total body calls, instantiates and unfolds, structural descent by tracking which variables are strict subterms of which parameter, measures by one obligation per recursive call. It is small on purpose. Do not be clever: a wrongly accepted total function is a soundness bug, a wrongly rejected one is an inconvenience.
 
 ## H.7 verai-tclp: server
 

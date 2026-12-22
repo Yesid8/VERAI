@@ -157,9 +157,8 @@ regressions, F-01 to F-10 of H.8.
   could unfold f, which does not end, take `false` from `f(n) = f(n) + 1`, and be called in the body of f to
   prove that its measure decreases. Every rule accepted it, and with `false` proved every obligation holds,
   so a program with `1 / 0` was accepted. Found by an external review.
-- State: open in the specification and in the code: the repair of 4.4 and D.4 is approved, and is the next pull request
-  after this entry. The code that checks totality is of stage 3; until then no program is accepted for its
-  refinements
+- State: fixed in the specification (4.4, D.4) by D-026. The code that checks totality is of stage 3; until then no
+  program is accepted for its refinements
 - Regression: crates/verai-eval/tests/soundness.rs::s17_what_proves_that_a_function_ends_may_not_unfold_it
 
 ## S-18 (2026-12-22) — `unfold` took arguments outside the type of the parameter
@@ -168,7 +167,7 @@ regressions, F-01 to F-10 of H.8.
   its type. With `type W = W(Nat)`, `unfold g(W(0 - 1))` had nothing to prove, and nor had a `List Int` for a
   parameter `List Nat`. A function that ends on the values of its parameter type need not end there, and its
   equation can be `x = 1 + x`, which proves `false`. Found by an external review.
-- State: open in the specification and in the code, as S-17: the repair of 4.4, C.3 and D.4 is in the same pull request
+- State: fixed in the specification (4.4, C.3, D.4) by D-026. The code is of stage 3, as for S-17
 - Regression: crates/verai-eval/tests/soundness.rs::s18_unfold_takes_only_arguments_of_the_parameter_types
 
 ## S-19 (2026-12-22) — A host that did all that was asked of it could break an accepted program

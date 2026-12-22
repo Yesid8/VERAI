@@ -145,7 +145,7 @@ codes! {
     E504 = "E-504", RefinementsAndTotality, "`unfold` of a definition that is not total or not reflectable";
     E505 = "E-505", RefinementsAndTotality, "Obligation refuted; a counter-model is attached";
     E506 = "E-506", RefinementsAndTotality, "Bounded quantifier whose bounds are not integer literals or exceed the expansion limit";
-    E507 = "E-507", RefinementsAndTotality, "Totality check failed: effectful, higher-order, calls a non-total definition, mutually recursive, or no structural descent and no `decreases`";
+    E507 = "E-507", RefinementsAndTotality, "Totality check failed: effectful, higher-order, calls a non-total definition, a cycle of calls and `unfold`s (4.4), or no structural descent and no `decreases`";
     E508 = "E-508", RefinementsAndTotality, "`decreases` measure not proved to decrease and stay non-negative at a recursive call";
 
     E701 = "E-701", Protocol, "Unknown or ended session";

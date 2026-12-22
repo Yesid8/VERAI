@@ -997,3 +997,23 @@ code each found a defect that needs a host (S-34), which by point 34 is repaired
 
 What the round noted beside that, a caller of the library that changes the prelude's declarations inside a core program, is point 7 of
 issue #65. The other minor findings are in issues #64 and #65.
+
+## D-026 (2026-12-22) — Total functions and `unfold`: two ways to prove `false`
+
+An external review of the specification found them (findings C1 and C2). Both programs were run without checking:
+they compute 1 / 0 after a lemma that promises `false`. By the rules, the checker of stage 3 would have accepted
+them. The repair is of the specification only; the code belongs to stage 3.
+
+1. **The order of total definitions** (4.4, condition 4). A total definition depends on what its body calls,
+   instantiates **or unfolds**, and these dependencies have no cycle, apart from a definition that calls itself.
+   `unfold g(..)` in the body of g is E-507 too. *Rejected:* forbidding `unfold` in total definitions, because lemmas
+   are total and `unfold` is all they do; and forbidding it only when the measure needs a solver, because the rule
+   would then depend on how the obligation is proved. *Cost:* a function cannot use a lemma about itself in its own
+   body, even when it would be sound. Such a proof goes in a lemma that is stated after the function.
+2. **The arguments of `unfold`** (rule (Unfold)). Each one must have the type of the parameter, by the ordinary rules
+   and at any depth, as if it were the argument of a call. Its uses are not counted, because nothing evaluates it.
+   `W(0 - 1)` is E-505 at the field, and a `List Int` for a `List Nat` is E-401. *Rejected:* asking for the refinements
+   inside the type with a new relation, because the typing rules already say what a value of a type is. *Cost:* a
+   list that holds only naturals, and whose type is `List Int`, cannot be unfolded with.
+3. The examples E.6, E.7 and E.9 keep their verdicts: their lemmas unfold other functions, and their arguments have
+   the type of the parameter, down to the parts.
