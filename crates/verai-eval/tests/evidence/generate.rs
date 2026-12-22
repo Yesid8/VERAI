@@ -916,7 +916,7 @@ impl Gen<'_> {
                 let v = g.leaf(b)?;
                 let last = g.env.iter().position(|v| v.name == j)?;
                 g.take(last);
-                return Some(format!("let {j} = {k} in resume {j}({v})"));
+                Some(format!("let {j} = {k} in resume {j}({v})"))
             })?;
             clauses.push(format!("{op}({u}, {k}) => {clause}"));
         }

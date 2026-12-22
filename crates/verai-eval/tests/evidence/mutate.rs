@@ -54,14 +54,12 @@ fn children(t: &Term) -> Vec<&Arc<Term>> {
     }
 }
 
+/// What gives the new term, from the old one and the variables in scope there.
+type Change<'a> = dyn FnMut(&Arc<Term>, &[Id]) -> Arc<Term> + 'a;
+
 /// `t` with the term number `at`, counted from the outside in, replaced by what `f` gives for it and
 /// the variables in scope there.
-fn at_term(
-    t: &Arc<Term>,
-    at: &mut usize,
-    scope: &mut Vec<Id>,
-    f: &mut dyn FnMut(&Arc<Term>, &[Id]) -> Arc<Term>,
-) -> Arc<Term> {
+fn at_term(t: &Arc<Term>, at: &mut usize, scope: &mut Vec<Id>, f: &mut Change) -> Arc<Term> {
     if *at == 0 {
         *at = usize::MAX;
         return f(t, scope);

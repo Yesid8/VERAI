@@ -220,7 +220,13 @@ pub fn main_signature(d: &Def, effects: &[EffectDecl]) -> Result<Vec<Id>, Diag> 
     // `<IO, ST>` and the effects that the host handles (H.5), each of them once.
     let mut labels = vec![Id::new("IO"), Id::new("ST")];
     labels.extend(effects.iter().filter(|e| e.host).map(|e| e.label.clone()));
-    match rows::leq(&d.row, &Row { labels: labels.clone(), tail: None }) {
+    match rows::leq(
+        &d.row,
+        &Row {
+            labels: labels.clone(),
+            tail: None,
+        },
+    ) {
         Err(l) if labels.contains(&l) => e209(
             d.span,
             format!("the row of `main` has the effect `{l}` more than once"),
