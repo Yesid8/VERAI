@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""The test of the tests (VERAI 5.1, stage 2; DECISIONS.md, D-025).
+
+Switches off the safety rules of the core checker one at a time and runs the evidence tests
+(crates/verai-eval/tests/evidence). Each time, DT-2 or PT-4 must fail: a rule that can be off without
+any failure is a rule that nothing tests.
+
+The rules are switched off in a copy of the workspace, under target/, by replacing a piece of the
+source. The checker itself has no switch. If a piece is not found exactly once, the script stops, so a
+change to the checker cannot leave a rule untested without a word.
+
+usage: python3 tools/rules_off.py [RULE ...]
+Exit status: 0 if every rule is tested, 1 if one is not, 2 if the script cannot run.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+COPY = ROOT / "target" / "rules-off"
+CHECK = "crates/verai-types/src/check.rs"
+USAGE = "crates/verai-types/src/usage.rs"
+WF = "crates/verai-types/src/wf.rs"
+
+# What is switched off, and how: (file, piece, replacement) with each piece once in its file.
+RULES = {
+    "ceilings": [  # (Let): m <= ceil(t)
+        (CHECK, "if !m.leq(self.env.datas.ceil(&t)) {", "if false && !m.leq(self.env.datas.ceil(&t)) {"),
+    ],
+    "ceilings-of-parameters": [  # C.1: m <= ceil(t) in definitions, primitives and function types (S-10)
+        (CHECK, "if !p.m.leq(self.env.datas.ceil(&p.ty)) {", "if false {"),
+        (WF, "if !p.m.leq(self.env.datas.ceil(&p.ty)) {", "if false {"),
+    ],
+    "once-only-type-arguments": [  # C.1, (Inst), (New): ceil(t) = w
+        (WF, "if self.env.datas.ceil(t) == Mult::Many {", "if true {"),
+    ],
+    "sum-of-uses": [  # Gamma1 + Gamma2
+        (USAGE, "m: self.m.add(o.m),", "m: Mult::One,"),
+    ],
+    "multishot-gate": [  # (Let): the factor c
+        (CHECK, "let gate = self.ms(&r).then(", "let gate = (false && self.ms(&r)).then("),
+    ],
+    "capture-by-functions": [  # (Abs): the factor w
+        (CHECK, "Ok((s.ty, pure, used.scale_for(Mult::Many, &FUNCTION)))", "Ok((s.ty, pure, used))"),
+        (CHECK, "Ok((pure, used.scale_for(Mult::Many, &FUNCTION)))", "Ok((pure, used))"),
+    ],
+    "capture-by-handlers": [  # (Handler): the factor w
+        (CHECK, 'Ok(used.scale_for(Mult::Many, &Why::Capture("handler")))', "Ok(used)"),
+    ],
+    "row-of-handlers": [  # (Handler): the clauses perform eps (S-04)
+        (CHECK, "let (_, u) = self.check(&c.body, result, Some(row))?;",
+         "let (_, u) = self.check(&c.body, result, None)?;"),
+    ],
+    "row-of-handle": [  # (Handle): the result performs what the clauses do
+        (CHECK, "let row = self.perform(row.clone(), eps, at)?;\n                Ok(((**ret).clone(), row, used.add(one(handler))))",
+         "Ok(((**ret).clone(), Row::default(), used.add(one(handler))))"),
+    ],
+    "invariance": [  # C.6: Ref and the arguments of datatypes (S-06)
+        (CHECK, "        (a, b) => a.same(b),",
+         "        (Type::RefCell(a), Type::RefCell(b)) => is_subtype(a, b, fresh),\n"
+         "        (Type::Data(d, s), Type::Data(e, t)) => {\n"
+         "            d == e && s.iter().zip(t).all(|(a, b)| is_subtype(a, b, fresh))\n"
+         "        }\n"
+         "        (a, b) => a.same(b),"),
+    ],
+    "erased-uses-nothing-once-only": [  # (Let) with m = 0: free variables of ceiling 1 (S-09)
+        (CHECK, "let spent = used.uses().find(|(x, _)| {", "let spent = used.uses().filter(|_| false).find(|(x, _)| {"),
+    ],
+    "erased-is-a-value-or-total": [  # (Let) with m = 0: what may be bound (S-07)
+        (CHECK, "        if !ok {\n            let msg = \"what is bound", "        if false && !ok {\n            let msg = \"what is bound"),
+    ],
+    "erased-at-runtime": [  # (Var): m >= 1
+        (CHECK, "                && !u.m.leq(m)", "                && m != Mult::Zero\n                && !u.m.leq(m)"),
+    ],
+    "arguments-are-scaled": [  # (App): m_i * Gamma_i
+        (CHECK, "Usage::of(a, at).scale(p.m)", "Usage::of(a, at)"),
+    ],
+    "resumption-is-a-use": [  # (Resume): the continuation is used
+        (CHECK, "Ok(((**ret).clone(), row, one(k).add(one(arg))))", "Ok(((**ret).clone(), row, one(arg)))"),
+    ],
+    "kinds-of-row-variables": [  # (Inst): E-407
+        (CHECK, "if *kind == RowKind::OneShot && self.ms(eps) {", "if false {"),
+    ],
+}
+
+TESTS = {
+    "pt1_pt2_pt4_generated_programs": "PT-4",
+    "pt4_rv05_double_uses_are_rejected": "PT-4",
+    "dt2_every_small_term": "DT-2",
+    "dt2_rv18_random_changes": "DT-2",
+}
+
+
+def fail(msg):
+    print(f"rules_off: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def copy_workspace():
+    """Copies what cargo needs, and leaves alone the files that did not change, for a quick build."""
+    for name in ("crates", "prelude", "testsuite", "Cargo.toml", "Cargo.lock"):
+        src = ROOT / name
+        files = [src] if src.is_file() else [p for p in src.rglob("*") if p.is_file()]
+        for p in files:
+            to = COPY / p.relative_to(ROOT)
+            data = p.read_bytes()
+            if not to.exists() or to.read_bytes() != data:
+                to.parent.mkdir(parents=True, exist_ok=True)
+                to.write_bytes(data)
+    for old in (COPY / "crates").rglob("*.rs"):
+        if not (ROOT / old.relative_to(COPY)).exists():
+            old.unlink()
+
+
+def switched_off(changes):
+    """The files with the pieces replaced, by path."""
+    out = {}
+    for path, piece, instead in changes:
+        text = out.get(path) or (ROOT / path).read_text(encoding="utf-8").replace("\r\n", "\n")
+        if text.count(piece) != 1:
+            fail(f"{path} has {text.count(piece)} times, and not once: {piece!r}")
+        out[path] = text.replace(piece, instead)
+    return out
+
+
+def run_tests():
+    """The names of the evidence tests that fail, or None if they do not compile."""
+    env = dict(os.environ, CARGO_TARGET_DIR=str(COPY / "target"), CARGO_PROFILE_DEV_OPT_LEVEL="1",
+               CARGO_PROFILE_DEV_DEBUG="0")
+    env.pop("VERAI_EVIDENCE", None)
+    cmd = ["cargo", "test", "--locked", "-p", "verai-eval", "--test", "evidence", "--no-fail-fast"]
+    try:
+        r = subprocess.run(cmd, cwd=COPY, env=env, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=900)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        fail(f"cannot run cargo: {e}")
+    results = dict(re.findall(r"^test (\w+) \.\.\. (ok|FAILED)$", r.stdout, re.M))
+    if set(results) < set(TESTS):
+        print(r.stderr[-3000:], r.stdout[-1000:], sep="\n", file=sys.stderr)
+        return None
+    return {t for t, v in results.items() if v == "FAILED"}
+
+
+def main():
+    names = sys.argv[1:] or list(RULES)
+    for n in names:
+        if n not in RULES:
+            fail(f"there is no rule `{n}`; there are: {', '.join(RULES)}")
+    changed = {n: switched_off(RULES[n]) for n in names}  # every piece is looked for before any build
+    if shutil.which("cargo") is None:
+        fail("cargo is not installed")
+    copy_workspace()
+    failed = run_tests()
+    if failed is None or failed:
+        fail(f"with every rule on, the tests must pass, and these fail: {failed}")
+    untested = []
+    for n in names:
+        start = time.time()
+        for path, text in changed[n].items():
+            (COPY / path).write_text(text, encoding="utf-8", newline="\n")
+        failed = run_tests()
+        for path in changed[n]:
+            (COPY / path).write_bytes((ROOT / path).read_bytes())
+        if failed is None:
+            fail(f"without `{n}`, the checker does not compile")
+        by = sorted({TESTS[t] for t in failed if t in TESTS})
+        print(f"{n:32} {'fails ' + ' and '.join(by) if by else 'NOTHING FAILS':24} {time.time() - start:4.0f} s",
+              flush=True)
+        if not by:
+            untested.append(n)
+    if untested:
+        print(f"rules_off: nothing tests {', '.join(untested)}", file=sys.stderr)
+        sys.exit(1)
+    print(f"rules_off: each of the {len(names)} rules is tested")
+
+
+if __name__ == "__main__":
+    main()

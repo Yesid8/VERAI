@@ -74,7 +74,7 @@ pub enum Outcome {
         /// Why no rule applies to it.
         msg: String,
     },
-    /// The run needed more memory than its limit.
+    /// The run needed more memory, or more steps, than its limit.
     Exhausted {
         /// The expression that was being evaluated.
         span: Span,
@@ -149,6 +149,7 @@ pub struct Machine<'a> {
     host: &'a mut dyn Host,
     world: &'a mut dyn World,
     limit: usize,
+    steps: u64,
 }
 
 impl<'a> Machine<'a> {
@@ -197,12 +198,18 @@ impl<'a> Machine<'a> {
             host,
             world,
             limit: DEFAULT_LIMIT,
+            steps: u64::MAX,
         })
     }
 
     /// Sets how many bytes the run may keep, more or less.
     pub fn limit(&mut self, bytes: usize) {
         self.limit = bytes;
+    }
+
+    /// Sets how many steps the machine may take from now on. There is no limit unless this is called.
+    pub fn steps(&mut self, n: u64) {
+        self.steps = n;
     }
 
     /// The store.
@@ -250,6 +257,11 @@ impl<'a> Machine<'a> {
                            end, or that is too deep";
                 return halted(Halt::Exhausted(msg.into()), span);
             }
+            if self.steps == 0 {
+                let msg = "the program took the number of steps that it was given";
+                return halted(Halt::Exhausted(msg.into()), span);
+            }
+            self.steps -= 1;
             let next = match control {
                 Control::Eval(t, env) => {
                     span = t.span;

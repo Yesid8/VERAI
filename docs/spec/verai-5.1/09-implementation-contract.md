@@ -210,6 +210,14 @@ A session is a persistent checker state: the program text, its elaborated core, 
 | FT-1 | Accepted programs are run on random inputs with every hypothesis of 4.2 and every discharged obligation asserted at runtime; no assertion fails. |
 | FT-2 | The solver killed mid-query yields E-502. |
 
+**A test of the tests.** With any one safety rule of the checker switched off --- a premise on multiplicities, ceilings, capture, the gate, the row of a handler or invariance --- DT-2 or PT-4 fails. The generator reports how many of its programs are accepted and how many use each construct, and fails below a stated minimum. A test that cannot fail is not evidence.
+
+**Adversarial audit.**
+
+| ID | Statement |
+|---|---|
+| AT-1 | Auditors who did not write the checker try to make it accept a program that reaches `trap(E-902)`, gets stuck, performs an effect that its row does not list or, from stage 3 on, breaks its contract. A stage that has this audit among its exit criteria closes only after a round that finds nothing. Every finding is an entry of `SOUNDNESS.md` with its regression (I.4), and the report is in DECISIONS.md. |
+
 DT-1 of 5.0 compared two evaluators and is retired with the big-step evaluator (D24).
 
 **Audit regressions** (findings of the June 2026 audit of VERAI 4.1). 5.0 named ten and described three; all ten are defined here.

@@ -1,0 +1,1577 @@
+//! The slow checker of `evidence/slow.rs` against Appendix E and against terms built by hand from the
+//! rules of Appendix C.
+
+#[path = "evidence/slow.rs"]
+mod slow;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+use verai_core::{
+    Arm, Atom, CorePat, Id, Kappa, Lit, Mult, OpClause, PTerm, Param, PrimOp, Program, Row, Term,
+    TermKind, Type,
+};
+use verai_syntax::ast::BinOp;
+use verai_syntax::{FileId, Span};
+
+// ---------------------------------------------------------------------------------------------
+// Appendix E
+
+fn example(name: &str) -> String {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testsuite/examples");
+    std::fs::read_to_string(root.join(name)).expect("an example")
+}
+
+/// The core of the ten examples, with `variant` in place of example `nn`; `None` if the elaborator
+/// does not accept them.
+fn examples(variant: Option<(usize, &str)>) -> Option<Program> {
+    let mut files: Vec<String> = (1..=10)
+        .map(|n| example(&format!("e{n:02}.verai")))
+        .collect();
+    if let Some((nn, name)) = variant {
+        files[nn - 1] = example(name);
+    }
+    if !files.iter().any(|f| f.contains("def main(")) {
+        files.push("def main() : Unit = ()".into());
+    }
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    verai_elab::program("", &files).ok().map(|e| e.program)
+}
+
+#[test]
+fn the_ten_examples_are_accepted() {
+    let p = examples(None).expect("the examples elaborate");
+    assert_eq!(slow::check(&p), Ok(()));
+}
+
+#[test]
+fn the_variants_have_the_stated_verdicts() {
+    let mut wrong = vec![];
+    let (mut same, mut out_of_scope, mut never_here) = (0, 0, vec![]);
+    for nn in 1..=10 {
+        for k in 1..=9 {
+            let name = format!("e{nn:02}-rejected-{k}.verai");
+            let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testsuite/examples");
+            if !root.join(&name).exists() {
+                continue;
+            }
+            let text = example(&name);
+            let code = text
+                .split("-- EXPECTED: ")
+                .nth(1)
+                .expect("an expected code");
+            let code = code.split_whitespace().next().expect("an expected code");
+            let Some(p) = examples(Some((nn, &name))) else {
+                never_here.push(name);
+                continue;
+            };
+            let got = slow::check(&p);
+            let ok = if code.starts_with("E-5") {
+                out_of_scope += 1;
+                got.is_ok()
+            } else {
+                same += 1;
+                got.as_ref().is_err_and(|r| r.code == code)
+            };
+            if !ok {
+                wrong.push(format!("{name}: {code} expected, {got:?}"));
+            }
+        }
+    }
+    println!("{same} rejected as stated, {out_of_scope} accepted because their code is E-5xx");
+    println!(
+        "{} that the elaborator rejects: {never_here:?}",
+        never_here.len()
+    );
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(same > 0 && out_of_scope > 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Terms by hand
+
+const DECLS: &str = "
+effect Tick { tick : Unit -> Unit }
+multishot effect Choice { pick : Unit -> Int }
+effect Give { give : FileH -> FileH }
+affine type Box = Box(FileH, Int)
+type Pt = Pt(Int, Int)
+total def tot(n: Int) : Int = n
+def part(n: Int) : Int = n
+total def erase(n:0 Int) : Int = 1
+def zero(h:0 FileH, n: Int) : Int = n
+def two(h: FileH, k: FileH) : Unit ! <IO> = closeFile(h); closeFile(k)
+def once(n:1 Int) : Int = n
+def poly[a, row r](f: (u: Unit) -> a ! r) : a ! r = f()
+def polyM[a, multishot row r](f: (u: Unit) -> a ! r) : a ! r = f()
+def many(f: (n: Int) -> Int) : Int = f(1)
+def single(f: (n:1 Int) -> Int) : Int = f(1)
+def nat(n: Nat) : Int = n
+";
+const MAIN: &str = "def main() : Unit = ()";
+
+/// The core of `DECLS` and `src`, made once for each `src`.
+fn elab(src: &str) -> Program {
+    static MADE: Mutex<BTreeMap<String, Program>> = Mutex::new(BTreeMap::new());
+    if let Some(p) = MADE.lock().ok().and_then(|m| m.get(src).cloned()) {
+        return p;
+    }
+    match verai_elab::program("", &[DECLS, src]) {
+        Ok(e) => {
+            if let Ok(mut m) = MADE.lock() {
+                m.insert(src.into(), e.program.clone());
+            }
+            e.program
+        }
+        Err(e) => panic!("{src}\n{e:?}"),
+    }
+}
+
+/// The type written `s`; `a` and the row variables `r` and `m` are in scope in it.
+fn ty(s: &str) -> Type {
+    let p = elab(&format!(
+        "def ty[a, row r, multishot row m](x: {s}) : Unit = ()\n{MAIN}"
+    ));
+    p.def("ty").expect("ty").params[0].ty.clone()
+}
+
+/// The program in which `t`, with the signature `sig`, has the body `body`.
+fn program(sig: &str, body: Term) -> Program {
+    // Any body will do for the elaborator, and one that calls itself has every type.
+    let args = sig.split_once('(').expect("parameters").1;
+    let mut depth = 0;
+    let mut names = vec![];
+    let mut word = String::new();
+    for c in args.chars() {
+        match c {
+            ')' | '}' | ']' if depth == 0 => break,
+            '(' | '{' | '[' => depth += 1,
+            ')' | '}' | ']' => depth -= 1,
+            ':' if depth == 0 => names.push(word.trim().to_string()),
+            ',' if depth == 0 => word.clear(),
+            c => word.push(c),
+        }
+        if c == ':' && depth == 0 {
+            word.clear();
+        }
+    }
+    let mut p = elab(&format!("def t{sig} = t({})\n{MAIN}", names.join(", ")));
+    p.defs
+        .iter_mut()
+        .find(|d| d.id.as_str() == "t")
+        .expect("t")
+        .body = Arc::new(body);
+    p
+}
+
+fn term(kind: TermKind) -> Term {
+    Term::new(kind, Span::point(FileId(0), 0))
+}
+
+fn id(x: &str) -> Id {
+    Id::new(x)
+}
+
+/// `()`, a number, `true`, `false`, `"text"`, `@g` for a definition, or a variable.
+fn at(s: &str) -> Atom {
+    match s {
+        "()" => Atom::Lit(Lit::Unit),
+        "true" | "false" => Atom::Lit(Lit::Bool(s == "true")),
+        _ if s.starts_with('"') => Atom::Lit(Lit::Str(s.trim_matches('"').into())),
+        _ if s.starts_with('@') => Atom::Global(id(&s[1..])),
+        _ => s
+            .parse::<i64>()
+            .map_or_else(|_| Atom::Var(id(s)), |n| Atom::Lit(Lit::Int(n.into()))),
+    }
+}
+
+fn ats(s: &[&str]) -> Vec<Atom> {
+    s.iter().map(|s| at(s)).collect()
+}
+
+fn a(s: &str) -> Term {
+    term(TermKind::Atom(at(s)))
+}
+
+fn app(f: &str, args: &[&str]) -> Term {
+    term(TermKind::App {
+        f: at(f),
+        args: ats(args),
+    })
+}
+
+fn prim(p: &str, args: &[&str]) -> Term {
+    let op = PrimOp::Named(id(p));
+    term(TermKind::Prim {
+        op,
+        tys: vec![],
+        rows: vec![],
+        args: ats(args),
+    })
+}
+
+fn bin(op: BinOp, x: &str, y: &str) -> Term {
+    term(TermKind::Prim {
+        op: PrimOp::Bin(op),
+        tys: vec![],
+        rows: vec![],
+        args: ats(&[x, y]),
+    })
+}
+
+fn add(x: &str, y: &str) -> Term {
+    bin(BinOp::Add, x, y)
+}
+
+fn close(h: &str) -> Term {
+    prim("closeFile", &[h])
+}
+
+fn let_t(x: &str, m: Mult, t: Option<Type>, e1: Term, e2: Term) -> Term {
+    term(TermKind::Let {
+        x: id(x),
+        m,
+        ty: t,
+        rhs: Arc::new(e1),
+        body: Arc::new(e2),
+    })
+}
+
+fn let_(x: &str, m: Mult, e1: Term, e2: Term) -> Term {
+    let_t(x, m, None, e1, e2)
+}
+
+fn then(e1: Term, e2: Term) -> Term {
+    let_("_", W, e1, e2)
+}
+
+fn if_(c: &str, t: Term, e: Term) -> Term {
+    term(TermKind::If {
+        c: at(c),
+        t: Arc::new(t),
+        e: Arc::new(e),
+    })
+}
+
+fn fun(params: &[(&str, Mult, &str)], body: Term) -> Term {
+    let param = |(x, m, t): &(&str, Mult, &str)| Param {
+        name: Some(id(x)),
+        m: *m,
+        ty: ty(t),
+    };
+    term(TermKind::Fn {
+        params: params.iter().map(param).collect(),
+        body: Arc::new(body),
+    })
+}
+
+fn con(c: &str, args: &[&str]) -> Term {
+    term(TermKind::Con {
+        ctor: id(c),
+        args: ats(args),
+    })
+}
+
+fn pair(x: &str, y: &str) -> Term {
+    term(TermKind::Pair(at(x), at(y)))
+}
+
+fn match_(s: &str, arms: Vec<(CorePat, Term)>) -> Term {
+    let arm = |(pat, body)| Arm {
+        pat,
+        body: Arc::new(body),
+    };
+    term(TermKind::Match {
+        scrut: at(s),
+        arms: arms.into_iter().map(arm).collect(),
+    })
+}
+
+fn pc(c: &str, xs: &[&str]) -> CorePat {
+    CorePat::Con(id(c), xs.iter().map(|x| id(x)).collect())
+}
+
+fn pp(x: &str, y: &str) -> CorePat {
+    CorePat::Pair(id(x), id(y))
+}
+
+fn pl(s: &str) -> CorePat {
+    match at(s) {
+        Atom::Lit(l) => CorePat::Lit(l),
+        _ => panic!("{s} is not a literal"),
+    }
+}
+
+fn do_(e: &str, op: &str, arg: &str) -> Term {
+    term(TermKind::Do {
+        effect: id(e),
+        op: id(op),
+        arg: at(arg),
+    })
+}
+
+fn pick() -> Term {
+    do_("Choice", "pick", "()")
+}
+
+fn handler(e: &str, ret: (&str, Term), ops: Vec<(&str, &str, &str, Term)>) -> Term {
+    let clause = |(op, x, k, body): (&str, &str, &str, Term)| OpClause {
+        op: id(op),
+        x: id(x),
+        k: id(k),
+        body: Arc::new(body),
+    };
+    let ret = (id(ret.0), Arc::new(ret.1));
+    term(TermKind::Handler {
+        effect: id(e),
+        ret,
+        ops: ops.into_iter().map(clause).collect(),
+    })
+}
+
+fn handle(e: Term, h: &str) -> Term {
+    term(TermKind::Handle {
+        body: Arc::new(e),
+        handler: at(h),
+    })
+}
+
+fn resume(k: &str, v: &str) -> Term {
+    term(TermKind::Resume {
+        k: at(k),
+        arg: at(v),
+    })
+}
+
+fn new(x: &str) -> Term {
+    term(TermKind::New(at(x)))
+}
+
+fn get(x: &str) -> Term {
+    term(TermKind::Get(at(x)))
+}
+
+fn put(x: &str, y: &str) -> Term {
+    term(TermKind::Put(at(x), at(y)))
+}
+
+fn inst(g: &str, tys: &[&str], rows: &[Row]) -> Term {
+    let tys = tys.iter().map(|t| ty(t)).collect();
+    term(TermKind::Inst {
+        def: id(g),
+        tys,
+        rows: rows.to_vec(),
+    })
+}
+
+fn row(labels: &[&str], tail: Option<&str>) -> Row {
+    Row {
+        labels: labels.iter().map(|l| id(l)).collect(),
+        tail: tail.map(id),
+    }
+}
+
+const O: Mult = Mult::Zero;
+const I: Mult = Mult::One;
+const W: Mult = Mult::Many;
+
+const OK: &str = "";
+
+/// Checks each case: the signature of `t`, its body, and the code, or [`OK`].
+fn cases(rule: &str, all: Vec<(&str, Term, &str)>) {
+    let mut wrong = vec![];
+    for (i, (sig, body, code)) in all.into_iter().enumerate() {
+        let p = program(sig, body);
+        let got = slow::check(&p);
+        if got.as_ref().map_or_else(|r| r.code, |()| OK) != code {
+            let t = verai_core::print::def(p.def("t").expect("t"));
+            wrong.push(format!("{rule} {i}: {code:?} expected, {got:?}\n{t}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn var_lit_global_inst_weaken() {
+    let r = |ls: &[&str]| vec![row(ls, None)];
+    let f = "(f: (u: Unit) -> Int ! <Tick>) : Int ! <Tick>";
+    cases(
+        "(Var)",
+        vec![
+            ("(x: Int) : Int", a("x"), OK),
+            ("(x:1 Int) : Int", a("x"), OK),
+            ("(x:0 Int) : Int", a("x"), "E-302"),
+            ("(x: Int) : Int", a("y"), "E-201"),
+            // (Weaken): an unused once-only variable.
+            ("(h: FileH) : Int", a("1"), OK),
+        ],
+    );
+    cases(
+        "(Lit)",
+        vec![
+            ("(x: Int) : Bool", a("true"), OK),
+            ("(x: Int) : Bool", a("1"), "E-401"),
+        ],
+    );
+    cases(
+        "(Global)",
+        vec![
+            ("(x: Int) : (n: Int) -> Int", a("@tot"), OK),
+            ("(x: Int) : (n: Int) -> Int", a("@none"), "E-201"),
+            (
+                "(x: Int) : (f: (u: Unit) -> Int) -> Int",
+                a("@poly"),
+                "E-406",
+            ),
+        ],
+    );
+    let use_ = |g: Term| let_("g", W, g, app("g", &["f"]));
+    cases(
+        "(Inst)",
+        vec![
+            (f, use_(inst("poly", &["Int"], &r(&["Tick"]))), OK),
+            (f, use_(inst("poly", &["Int"], &r(&[]))), "E-401"),
+            (f, use_(inst("poly", &[], &r(&["Tick"]))), "E-204"),
+            (f, use_(inst("poly", &["Int"], &r(&["Choice"]))), "E-407"),
+            (f, use_(inst("poly", &["FileH"], &r(&["Tick"]))), "E-308"),
+            (f, use_(inst("poly", &["Int"], &r(&["Nope"]))), "E-202"),
+            (f, use_(inst("nope", &["Int"], &r(&["Tick"]))), "E-201"),
+            (
+                "(f: Unit -w-> Int ! <Choice>) : Int ! <Choice>",
+                use_(inst("polyM", &["Int"], &r(&["Choice"]))),
+                OK,
+            ),
+            // A multishot variable for a one-shot one.
+            (
+                "[multishot row r](f: Unit -w-> Int ! r) : Int ! r",
+                use_(inst("poly", &["Int"], &[row(&[], Some("r"))])),
+                "E-407",
+            ),
+            (
+                "[row r](f: Unit -w-> Int ! r) : Int ! r",
+                use_(inst("poly", &["Int"], &[row(&[], Some("r"))])),
+                OK,
+            ),
+        ],
+    );
+}
+
+#[test]
+fn abs_con_pair() {
+    let f = |b| fun(&[("u", W, "Unit")], b);
+    cases(
+        "(Abs)",
+        vec![
+            ("(x: Int) : Unit -w-> Int", f(a("x")), OK),
+            ("(x:1 Int) : Unit -w-> Int", f(a("x")), "E-307"),
+            ("(x:0 Int) : Unit -w-> Int", f(a("x")), "E-302"),
+            ("(h: FileH) : Unit -w-> Unit ! <IO>", f(close("h")), "E-307"),
+            (
+                "(x: Int) : (h: FileH) -> Unit ! <IO>",
+                fun(&[("h", I, "FileH")], close("h")),
+                OK,
+            ),
+            (
+                "(x: Int) : (h: FileH) -> Unit ! <IO>",
+                fun(&[("h", W, "FileH")], close("h")),
+                "E-306",
+            ),
+            (
+                "(x: Int) : (h: FileH) -> Unit ! <IO>",
+                fun(&[("h", I, "FileH")], then(close("h"), close("h"))),
+                "E-301",
+            ),
+            (
+                "(x: Int) : (h: FileH) -> Unit",
+                fun(&[("h", I, "FileH")], close("h")),
+                "E-403",
+            ),
+            (
+                "(x: Int) : (h: FileH, n: Int) -> Unit",
+                fun(&[("h", I, "FileH")], a("()")),
+                "E-401",
+            ),
+            ("(x: Int) : Int", f(a("x")), "E-401"),
+            // The factor 0 of an erased argument hides the capture.
+            (
+                "(h: FileH) : Unit -w-> Int",
+                f(app("@zero", &["h", "1"])),
+                OK,
+            ),
+            // The body may give a more precise type, and use its parameter less.
+            (
+                "(x: Int) : (n: Int) -> Nat",
+                fun(&[("n", O, "Int")], a("x")),
+                OK,
+            ),
+            // In synthesis position the type of the body is its least one.
+            (
+                "(x: Bool) : Int",
+                let_("g", W, f(if_("x", a("1"), a("2"))), app("g", &["()"])),
+                OK,
+            ),
+            (
+                "(x: Bool) : Int",
+                let_(
+                    "g",
+                    W,
+                    f(let_("y", W, add("1", "2"), add("y", "y"))),
+                    app("g", &["()"]),
+                ),
+                OK,
+            ),
+            (
+                "(x: Bool) : Int",
+                let_("g", W, f(if_("x", a("1"), a("()"))), app("g", &["()"])),
+                "E-401",
+            ),
+            // The least row of a function value has what both branches do.
+            (
+                "(x: Bool) : Int ! <Tick>",
+                let_(
+                    "g",
+                    W,
+                    f(if_("x", then(do_("Tick", "tick", "()"), a("1")), a("2"))),
+                    app("g", &["()"]),
+                ),
+                OK,
+            ),
+            (
+                "(x: Bool) : Int",
+                let_(
+                    "g",
+                    W,
+                    f(if_("x", then(do_("Tick", "tick", "()"), a("1")), a("2"))),
+                    app("g", &["()"]),
+                ),
+                "E-403",
+            ),
+        ],
+    );
+    cases(
+        "(Con)",
+        vec![
+            ("(x: Int) : Pt", con("Pt", &["x", "x"]), OK),
+            ("(x:1 Int) : Pt", con("Pt", &["x", "x"]), "E-301"),
+            ("(x: Int) : Pt", con("Pt", &["x"]), "E-204"),
+            ("(x: Int) : Pt", con("Pt", &["x", "()"]), "E-401"),
+            ("(x: Int) : Pt", con("Nope", &["x"]), "E-202"),
+            ("(h: FileH) : Box", con("Box", &["h", "1"]), OK),
+            ("(x: Int) : List Int", con("Nil", &[]), OK),
+            ("(x: Int) : List Int", con("Some", &["x"]), "E-401"),
+            (
+                "(x: Int) : Unit",
+                let_("l", W, con("Nil", &[]), a("()")),
+                "E-205",
+            ),
+            (
+                "(x: Int) : Unit",
+                let_t("l", W, Some(ty("List Int")), con("Nil", &[]), a("()")),
+                OK,
+            ),
+            (
+                "(x: Nat, l: List Int) : List Int",
+                con("Cons", &["x", "l"]),
+                OK,
+            ),
+        ],
+    );
+    cases(
+        "(Pair)",
+        vec![
+            ("(h: FileH) : (FileH, Int)", pair("h", "1"), OK),
+            ("(h: FileH) : (FileH, FileH)", pair("h", "h"), "E-301"),
+            ("(h: FileH, k: FileH) : (FileH, FileH)", pair("h", "k"), OK),
+            ("(h: FileH) : (FileH, FileH)", pair("h", "1"), "E-401"),
+        ],
+    );
+}
+
+#[test]
+fn app_prim() {
+    cases(
+        "(App)",
+        vec![
+            ("(x: Int) : Int", app("@tot", &["x"]), OK),
+            ("(x: Int) : Int", app("x", &["x"]), "E-402"),
+            ("(x: Int) : Int", app("@tot", &["x", "x"]), "E-402"),
+            ("(x: Int) : Int", app("@tot", &["()"]), "E-401"),
+            // m_i * Gamma_i
+            ("(x:1 Int) : Int", app("@tot", &["x"]), "E-301"),
+            ("(x:1 Int) : Int", app("@once", &["x"]), OK),
+            ("(x:0 Int) : Int", app("@once", &["x"]), "E-302"),
+            ("(x:0 Int) : Int", app("@erase", &["x"]), OK),
+            (
+                "(h: FileH) : Unit ! <IO>",
+                app("@two", &["h", "h"]),
+                "E-301",
+            ),
+            (
+                "(h: FileH, k: FileH) : Unit ! <IO>",
+                app("@two", &["h", "k"]),
+                OK,
+            ),
+            (
+                "(h: FileH) : Unit ! <IO>",
+                let_("n", W, app("@zero", &["h", "1"]), close("h")),
+                OK,
+            ),
+            (
+                "(h: FileH, k: FileH) : Unit",
+                app("@two", &["h", "k"]),
+                "E-403",
+            ),
+            // The earlier arguments in the later types, seen in an invariant position.
+            (
+                "(n: Int, f: (k: Int, r: Ref {v: Int | v > k}) -> Int, r: Ref {v: Int | v > n}) : Int",
+                app("f", &["n", "r"]),
+                OK,
+            ),
+            (
+                "(n: Int, f: (k: Int, r: Ref {v: Int | v > k}) -> Int, r: Ref {v: Int | v > n}) : Int",
+                app("f", &["3", "r"]),
+                "E-401",
+            ),
+            (
+                "(n: Int, f: (k: Int) -> Ref {v: Int | v > k}) : Ref {v: Int | v > n}",
+                app("f", &["n"]),
+                OK,
+            ),
+            (
+                "(n: Int, f: (k: Int) -> Ref {v: Int | v > k}) : Ref {v: Int | v > n}",
+                app("f", &["1"]),
+                "E-401",
+            ),
+        ],
+    );
+    cases(
+        "(Prim)",
+        vec![
+            ("(x: Int) : Int", add("x", "x"), OK),
+            ("(x: Nat) : Int", add("x", "1"), OK),
+            ("(x: Int) : Int", add("x", "()"), "E-401"),
+            // The parameters of an operator have multiplicity w.
+            ("(x:1 Int) : Int", add("x", "1"), "E-301"),
+            ("(x: Int) : Int", prim("nope", &["x"]), "E-201"),
+            (
+                "(x: Int) : Int",
+                prim("strLen", &["\"a\"", "\"b\""]),
+                "E-402",
+            ),
+            ("(x: Int) : Bool", bin(BinOp::Eq, "x", "3"), OK),
+            ("(x: Nat) : Bool", bin(BinOp::Eq, "3", "x"), OK),
+            ("(x: Int) : Bool", bin(BinOp::Eq, "x", "()"), "E-401"),
+            ("(x: Option Int) : Bool", bin(BinOp::Eq, "x", "x"), OK),
+            (
+                "(x: Unit -w-> Int) : Bool",
+                bin(BinOp::Eq, "x", "x"),
+                "E-408",
+            ),
+            ("[a](x: a) : Bool", bin(BinOp::Eq, "x", "x"), "E-408"),
+            (
+                "(x: Option (Unit -w-> Int)) : Bool",
+                bin(BinOp::Ne, "x", "x"),
+                "E-408",
+            ),
+            ("(h: FileH) : Unit ! <IO>", close("h"), OK),
+            ("(h: FileH) : Unit", close("h"), "E-403"),
+        ],
+    );
+}
+
+#[test]
+fn let_and_the_gate() {
+    let sig = "(h: FileH) : Unit ! <IO, Choice, Tick>";
+    let sig2 = "(h: FileH, k: FileH) : Unit ! <IO, Choice, Tick>";
+    let tick = || do_("Tick", "tick", "()");
+    cases(
+        "(Let)",
+        vec![
+            (
+                "(x: Int) : Int",
+                let_("y", W, add("x", "1"), add("x", "y")),
+                OK,
+            ),
+            ("(x: Int) : Int", let_("y", I, add("x", "1"), a("y")), OK),
+            (
+                "(x: Int) : Int",
+                let_("y", I, add("x", "1"), add("y", "y")),
+                "E-301",
+            ),
+            ("(h: FileH) : FileH", let_("k", I, a("h"), a("k")), OK),
+            ("(h: FileH) : FileH", let_("k", W, a("h"), a("k")), "E-306"),
+            // e1 is evaluated once, whatever m is.
+            ("(x:1 Int) : Int", let_("y", W, a("x"), add("y", "y")), OK),
+            (sig, then(close("h"), close("h")), "E-301"),
+            (sig, then(close("h"), a("()")), OK),
+            // Both variables occur in both premises, and one split is right: h is erased in the first
+            // and k in the second.
+            (
+                sig2,
+                let_t(
+                    "u",
+                    W,
+                    Some(Type::UNIT),
+                    then(app("@zero", &["h", "1"]), close("k")),
+                    then(app("@zero", &["k", "1"]), close("h")),
+                ),
+                OK,
+            ),
+            (sig2, then(close("k"), close("h")), OK),
+            (
+                sig2,
+                let_t(
+                    "u",
+                    W,
+                    Some(Type::UNIT),
+                    then(close("k"), close("h")),
+                    close("h"),
+                ),
+                "E-301",
+            ),
+            // An annotation: e1 is checked against it.
+            (
+                "(x: Int) : Int",
+                let_t("y", W, Some(ty("Nat")), a("x"), a("y")),
+                OK,
+            ),
+            (
+                "(x: Int) : Int",
+                let_t("y", W, Some(ty("Unit")), a("x"), a("x")),
+                "E-401",
+            ),
+            (
+                "(x: Int) : Int",
+                let_t("y", W, Some(ty("List Int")), con("Nil", &[]), a("x")),
+                OK,
+            ),
+            (
+                "(x: Int) : Int",
+                let_("y", W, let_("z", W, a("x"), a("z")), a("y")),
+                "E-205",
+            ),
+            // Shadowing.
+            (
+                "(x: Int) : Bool",
+                let_("x", W, bin(BinOp::Lt, "x", "1"), a("x")),
+                OK,
+            ),
+            (
+                "(h: FileH) : Unit ! <IO>",
+                let_("h", I, prim("writeFile", &["h", "\"\""]), close("h")),
+                OK,
+            ),
+        ],
+    );
+    cases(
+        "(Let), m = 0",
+        vec![
+            (
+                "(x: Int) : Int",
+                let_("y", O, app("@tot", &["x"]), a("x")),
+                OK,
+            ),
+            (
+                "(x: Int) : Int",
+                let_("y", O, app("@part", &["x"]), a("x")),
+                "E-309",
+            ),
+            (
+                "(x: Int) : Int",
+                let_("y", O, app("@tot", &["x"]), a("y")),
+                "E-302",
+            ),
+            (
+                "(x: Int) : Int",
+                let_("y", O, add("x", "1"), a("x")),
+                "E-309",
+            ),
+            ("(x: Int) : Int", let_("y", O, a("3"), a("x")), OK),
+            ("(x: Int) : Int", let_("y", O, pair("x", "x"), a("x")), OK),
+            // 0 * Gamma1: a variable of multiplicity 0 may occur, and one of multiplicity 1 is not spent.
+            (
+                "(x:0 Int) : Int",
+                let_("y", O, app("@tot", &["x"]), a("1")),
+                OK,
+            ),
+            (
+                "(x:1 Int) : Int",
+                let_("y", O, app("@tot", &["x"]), a("x")),
+                OK,
+            ),
+            // But no variable of a once-only type, whatever its multiplicity.
+            ("(h: FileH) : Int", let_("y", O, a("h"), a("1")), "E-309"),
+            (
+                "(h:0 FileH) : Int",
+                let_("y", O, pair("h", "1"), a("1")),
+                "E-309",
+            ),
+            (
+                "(h: FileH) : Int",
+                let_(
+                    "y",
+                    O,
+                    fun(&[("u", W, "Unit")], app("@zero", &["h", "1"])),
+                    a("1"),
+                ),
+                "E-309",
+            ),
+            (
+                "(x: Int) : Int",
+                let_("y", O, fun(&[("h", I, "FileH")], close("h")), a("1")),
+                OK,
+            ),
+            ("(x: Int) : Int", let_("y", O, get("x"), a("1")), "E-401"),
+        ],
+    );
+    cases(
+        "the gate",
+        vec![
+            (sig, let_("n", W, pick(), close("h")), "E-305"),
+            (sig, let_("n", W, pick(), a("()")), OK),
+            (sig, then(tick(), close("h")), OK),
+            // Before the operation.
+            (sig, then(close("h"), then(pick(), a("()"))), OK),
+            (
+                sig,
+                let_t("n", W, Some(ty("Int")), then(close("h"), pick()), a("()")),
+                OK,
+            ),
+            // An ordinary variable of multiplicity 1 is not used after it either.
+            (
+                "(x:1 Int) : Int ! <Choice>",
+                let_("n", W, pick(), a("x")),
+                "E-305",
+            ),
+            (
+                "(x: Int) : Int ! <Choice>",
+                let_("n", W, pick(), a("x")),
+                OK,
+            ),
+            // The binder of the let itself is outside the factor.
+            (
+                "(x: Int) : Int ! <Choice>",
+                let_("n", I, pick(), a("n")),
+                OK,
+            ),
+            // A call that may be multishot.
+            (
+                "[multishot row r](h: FileH, f: Unit -w-> Unit ! r) : Unit ! <IO | r>",
+                then(app("f", &["()"]), close("h")),
+                "E-305",
+            ),
+            (
+                "[row r](h: FileH, f: Unit -w-> Unit ! r) : Unit ! <IO | r>",
+                then(app("f", &["()"]), close("h")),
+                OK,
+            ),
+            // One branch of the bound computation is enough.
+            (
+                "(h: FileH, b: Bool) : Unit ! <IO, Choice>",
+                let_t(
+                    "n",
+                    W,
+                    Some(ty("Int")),
+                    if_("b", pick(), a("1")),
+                    close("h"),
+                ),
+                "E-305",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn if_and_match() {
+    use CorePat::Wild;
+    let sig = "(b: Bool, h: FileH) : Unit ! <IO>";
+    cases(
+        "(If)",
+        vec![
+            // A maximum, not a sum.
+            (sig, if_("b", close("h"), close("h")), OK),
+            (sig, if_("b", close("h"), a("()")), OK),
+            (
+                sig,
+                let_t(
+                    "u",
+                    W,
+                    Some(Type::UNIT),
+                    if_("b", close("h"), a("()")),
+                    close("h"),
+                ),
+                "E-301",
+            ),
+            ("(b: Int) : Int", if_("b", a("1"), a("2")), "E-401"),
+            ("(b:1 Bool) : Bool", if_("b", a("b"), a("true")), "E-301"),
+            ("(b: Bool) : Int", if_("b", a("1"), a("()")), "E-401"),
+        ],
+    );
+    let l = "(l: List Int) : Int";
+    let bx = "(b: Box) : Unit ! <IO>";
+    cases(
+        "(Match)",
+        vec![
+            (
+                l,
+                match_(
+                    "l",
+                    vec![
+                        (pc("Nil", &[]), a("0")),
+                        (pc("Cons", &["x", "t"]), add("x", "x")),
+                    ],
+                ),
+                OK,
+            ),
+            (
+                l,
+                match_("l", vec![(pc("Cons", &["x", "t"]), a("x"))]),
+                "E-207",
+            ),
+            (
+                l,
+                match_("l", vec![(pc("Nil", &[]), a("0")), (Wild, a("1"))]),
+                OK,
+            ),
+            (
+                l,
+                match_(
+                    "l",
+                    vec![(pc("Nil", &[]), a("0")), (pc("Cons", &["x"]), a("x"))],
+                ),
+                "E-204",
+            ),
+            (
+                l,
+                match_("l", vec![(pc("None", &[]), a("0")), (Wild, a("1"))]),
+                "E-401",
+            ),
+            (
+                l,
+                match_("l", vec![(pc("Nope", &[]), a("0")), (Wild, a("1"))]),
+                "E-202",
+            ),
+            (
+                l,
+                match_(
+                    "l",
+                    vec![(pc("Nil", &[]), a("0")), (pc("Cons", &["x", "x"]), a("x"))],
+                ),
+                "E-203",
+            ),
+            // The fields at their ceiling.
+            (
+                bx,
+                match_("b", vec![(pc("Box", &["h", "n"]), close("h"))]),
+                OK,
+            ),
+            (
+                bx,
+                match_(
+                    "b",
+                    vec![(pc("Box", &["h", "n"]), then(close("h"), close("h")))],
+                ),
+                "E-301",
+            ),
+            (
+                bx,
+                match_(
+                    "b",
+                    vec![(
+                        pc("Box", &["h", "n"]),
+                        then(close("h"), match_("b", vec![(Wild, a("()"))])),
+                    )],
+                ),
+                "E-301",
+            ),
+            // An abstract type.
+            ("(h: FileH) : Int", match_("h", vec![(Wild, a("1"))]), OK),
+            ("(h: FileH) : Int", match_("h", vec![]), "E-207"),
+            (
+                "(f: Unit -w-> Int) : Int",
+                match_("f", vec![(Wild, a("1"))]),
+                "E-401",
+            ),
+            // `Option (Unit -> Int)`: the type of the field has its argument.
+            (
+                "(o: Option (Unit -w-> Int)) : Int",
+                match_(
+                    "o",
+                    vec![
+                        (pc("None", &[]), a("0")),
+                        (pc("Some", &["f"]), app("f", &["()"])),
+                    ],
+                ),
+                OK,
+            ),
+        ],
+    );
+    let p = "(p: (FileH, Int)) : Unit ! <IO>";
+    cases(
+        "(MatchPair)",
+        vec![
+            (p, match_("p", vec![(pp("h", "n"), close("h"))]), OK),
+            (
+                p,
+                match_("p", vec![(pp("h", "n"), then(close("h"), close("h")))]),
+                "E-301",
+            ),
+            (p, match_("p", vec![(pp("h", "h"), a("()"))]), "E-203"),
+            (p, match_("p", vec![(Wild, a("()"))]), "E-401"),
+            (
+                "(p: (Int, Int)) : Int",
+                match_("p", vec![(pp("x", "y"), add("x", "x"))]),
+                OK,
+            ),
+        ],
+    );
+    let n = "(n: Int) : Int";
+    cases(
+        "(MatchLit)",
+        vec![
+            (n, match_("n", vec![(pl("1"), a("2")), (Wild, a("n"))]), OK),
+            (n, match_("n", vec![(pl("1"), a("2"))]), "E-207"),
+            (
+                n,
+                match_("n", vec![(Wild, a("2")), (pl("1"), a("2"))]),
+                "E-207",
+            ),
+            (
+                n,
+                match_("n", vec![(pl("true"), a("2")), (Wild, a("n"))]),
+                "E-401",
+            ),
+            (
+                "(b: Bool) : Int",
+                match_("b", vec![(pl("true"), a("2")), (pl("false"), a("1"))]),
+                "E-207",
+            ),
+            (
+                "(n: Int, h: FileH) : Unit ! <IO>",
+                match_("n", vec![(pl("1"), close("h")), (Wild, close("h"))]),
+                OK,
+            ),
+        ],
+    );
+}
+
+#[test]
+fn effects() {
+    let ht = || Some(ty("Hnd(Tick, Int, Int, <>)"));
+    let ret = || ("x", a("x"));
+    let ok = || handler("Tick", ret(), vec![("tick", "u", "k", resume("k", "()"))]);
+    let body = || then(do_("Tick", "tick", "()"), a("1"));
+    let run = |h: Term| let_t("h", W, ht(), h, handle(body(), "h"));
+    cases(
+        "(Do)",
+        vec![
+            ("(x: Int) : Unit ! <Tick>", do_("Tick", "tick", "()"), OK),
+            ("(x: Int) : Unit", do_("Tick", "tick", "()"), "E-403"),
+            (
+                "(x: Int) : Unit ! <Tick>",
+                do_("Tick", "tick", "x"),
+                "E-401",
+            ),
+            (
+                "(x: Int) : Unit ! <Tick>",
+                do_("Tick", "tock", "x"),
+                "E-202",
+            ),
+            ("(h: FileH) : FileH ! <Give>", do_("Give", "give", "h"), OK),
+            (
+                "(h: FileH) : FileH ! <Give, Give>",
+                let_("k", I, do_("Give", "give", "h"), do_("Give", "give", "h")),
+                "E-301",
+            ),
+        ],
+    );
+    let int = "(n: Int) : Int";
+    let clause = |b| handler("Tick", ret(), vec![("tick", "u", "k", b)]);
+    cases(
+        "(Handler)",
+        vec![
+            (int, run(ok()), OK),
+            (int, run(handler("Tick", ret(), vec![])), "E-405"),
+            (
+                int,
+                run(handler(
+                    "Tick",
+                    ret(),
+                    vec![("tick", "u", "k", a("1")), ("tick", "u", "k", a("1"))],
+                )),
+                "E-405",
+            ),
+            (
+                int,
+                run(handler("Tick", ret(), vec![("tock", "u", "k", a("1"))])),
+                "E-405",
+            ),
+            (
+                int,
+                run(handler("Choice", ret(), vec![("pick", "u", "k", a("1"))])),
+                "E-405",
+            ),
+            (int, run(clause(a("7"))), OK),
+            (int, run(clause(a("()"))), "E-401"),
+            (
+                int,
+                run(clause(let_("y", W, resume("k", "()"), resume("k", "()")))),
+                "E-301",
+            ),
+            (
+                int,
+                run(clause(then(do_("Tick", "tick", "()"), a("1")))),
+                "E-403",
+            ),
+            ("(n:1 Int) : Int", run(clause(a("n"))), "E-307"),
+            (
+                "(n:1 Int) : Int",
+                run(handler(
+                    "Tick",
+                    ("x", a("n")),
+                    vec![("tick", "u", "k", a("1"))],
+                )),
+                "E-307",
+            ),
+            // A one-shot continuation is once-only: it cannot be closed over.
+            (
+                int,
+                run(clause(let_(
+                    "f",
+                    W,
+                    fun(&[("u", W, "Unit")], resume("k", "()")),
+                    app("f", &["()"]),
+                ))),
+                "E-307",
+            ),
+            (int, let_("h", W, ok(), handle(body(), "h")), "E-205"),
+        ],
+    );
+    // A multishot continuation has ceiling w.
+    let ch = || Some(ty("Hnd(Choice, Int, Int, <>)"));
+    let both = handler(
+        "Choice",
+        ret(),
+        vec![(
+            "pick",
+            "u",
+            "k",
+            let_(
+                "x",
+                W,
+                resume("k", "1"),
+                let_("y", W, resume("k", "2"), add("x", "y")),
+            ),
+        )],
+    );
+    cases(
+        "(Handler), multishot",
+        vec![(int, let_t("h", W, ch(), both, handle(add_picks(), "h")), OK)],
+    );
+    let hnd = |r: &str| format!("(h: Hnd(Tick, Int, Bool, {r})) : Bool ! {r}");
+    cases(
+        "(Handle)",
+        vec![
+            (&hnd("<>"), handle(body(), "h"), OK),
+            (&hnd("<ST>"), handle(body(), "h"), OK),
+            (
+                &hnd("<>"),
+                handle(then(do_("Give", "give", "()"), a("1")), "h"),
+                "E-401",
+            ),
+            (
+                &hnd("<>"),
+                handle(let_("n", W, pick(), a("n")), "h"),
+                "E-403",
+            ),
+            // What e does besides E must be in the row of the handler type.
+            (
+                &hnd("<Choice>"),
+                handle(let_("n", W, pick(), a("n")), "h"),
+                OK,
+            ),
+            (&hnd("<>"), handle(a("true"), "h"), "E-401"),
+            (
+                "(h: Hnd(Tick, Int, Bool, <ST>)) : Bool",
+                handle(body(), "h"),
+                "E-403",
+            ),
+            ("(h: Int) : Bool", handle(body(), "h"), "E-405"),
+            // Outside the handler the effect is gone, and the gate does not close.
+            (
+                "(h: Hnd(Choice, Int, Int, <>), f: FileH) : Unit ! <IO>",
+                let_("n", W, handle(pick(), "h"), close("f")),
+                OK,
+            ),
+            (
+                "(h: Hnd(Tick, Int, Int, <Choice>), f: FileH) : Unit ! <IO, Choice>",
+                let_("n", W, handle(body(), "h"), close("f")),
+                "E-305",
+            ),
+            // The computation that is handled may use a once-only variable, once.
+            (
+                "(h: Hnd(Tick, Int, Int, <IO>), f: FileH) : Unit ! <IO>",
+                let_("n", W, handle(then(close("f"), a("1")), "h"), a("()")),
+                OK,
+            ),
+            (
+                "(h: Hnd(Tick, Int, Int, <IO>), f: FileH) : Unit ! <IO>",
+                let_("n", W, handle(then(close("f"), a("1")), "h"), close("f")),
+                "E-301",
+            ),
+        ],
+    );
+    cases(
+        "(Resume)",
+        vec![
+            (
+                "(k: Cont[1](Int, Bool, <Tick>)) : Bool ! <Tick>",
+                resume("k", "1"),
+                OK,
+            ),
+            (
+                "(k: Cont[1](Int, Bool, <Tick>)) : Bool",
+                resume("k", "1"),
+                "E-403",
+            ),
+            (
+                "(k: Cont[1](Int, Bool, <>)) : Bool",
+                resume("k", "()"),
+                "E-401",
+            ),
+            ("(k: Int) : Bool", resume("k", "()"), "E-409"),
+            (
+                "(k: Cont[1](Int, Bool, <>)) : Bool",
+                then(resume("k", "1"), resume("k", "1")),
+                "E-301",
+            ),
+            (
+                "(k: Cont[w](Int, Bool, <>)) : Bool",
+                then(resume("k", "1"), resume("k", "1")),
+                OK,
+            ),
+            // It is used after a multishot operation.
+            (
+                "(k: Cont[1](Int, Bool, <>)) : Bool ! <Choice>",
+                let_("n", W, pick(), resume("k", "n")),
+                "E-305",
+            ),
+        ],
+    );
+}
+
+fn add_picks() -> Term {
+    let_("x", W, pick(), let_("y", W, pick(), add("x", "y")))
+}
+
+#[test]
+fn references_and_holes() {
+    cases(
+        "(New)",
+        vec![
+            ("(x: Int) : Ref Int ! <ST>", new("x"), OK),
+            ("(x: Int) : Ref Int", new("x"), "E-403"),
+            (
+                "(h: FileH) : Unit ! <ST>",
+                let_("r", W, new("h"), a("()")),
+                "E-308",
+            ),
+            // A refinement is forgotten (R-Elim) or kept, as the place needs.
+            ("(x: Nat) : Ref Int ! <ST>", new("x"), OK),
+            ("(x: Nat) : Ref Nat ! <ST>", new("x"), OK),
+            (
+                "(x: Nat) : Ref Nat ! <ST>",
+                let_("r", W, new("x"), a("r")),
+                OK,
+            ),
+            (
+                "(x: Nat) : Ref Int ! <ST>",
+                let_("r", W, new("x"), a("r")),
+                OK,
+            ),
+            // (New) synthesises the content type: an Int is not a Nat there.
+            ("(x: Int) : Ref Nat ! <ST>", new("x"), "E-401"),
+            // (Exact)
+            ("(x: Int) : Ref {v: Int | v = x} ! <ST>", new("x"), OK),
+            (
+                "(x: Int) : Ref {v: Int | v = x + 1} ! <ST>",
+                let_("y", W, add("x", "1"), new("y")),
+                OK,
+            ),
+            (
+                "(x: Int) : Ref {v: Int | v = x + 2} ! <ST>",
+                let_("y", W, add("x", "1"), new("y")),
+                "E-401",
+            ),
+        ],
+    );
+    cases(
+        "(Get), (Put)",
+        vec![
+            ("(r: Ref Int) : Int ! <ST>", get("r"), OK),
+            ("(r: Int) : Int ! <ST>", get("r"), "E-401"),
+            ("(r: Ref Int) : Unit ! <ST>", put("r", "1"), OK),
+            ("(r: Ref Nat) : Unit ! <ST>", put("r", "1"), OK),
+            ("(r: Ref Int) : Unit ! <ST>", put("r", "()"), "E-401"),
+            ("(r: Int) : Unit ! <ST>", put("r", "1"), "E-401"),
+            ("(r: Ref Int) : Unit", put("r", "1"), "E-403"),
+        ],
+    );
+    let unfold = |g: &str, q: &str| {
+        term(TermKind::Unfold {
+            def: id(g),
+            args: vec![PTerm::Var(id(q))],
+        })
+    };
+    cases(
+        "(Unfold), (Hole)",
+        vec![
+            ("(x: Int) : Unit", unfold("tot", "x"), OK),
+            ("(x:0 Int) : Unit", unfold("tot", "x"), OK),
+            ("(x: Int) : Unit", unfold("nope", "x"), "E-201"),
+            ("(x: Int) : Unit", term(TermKind::Hole(id("h"))), "E-106"),
+        ],
+    );
+}
+
+#[test]
+fn subtyping_and_invariance() {
+    let pass = |from: &str, to: &str, code| {
+        let sig = format!("(x: {from}) : {to}");
+        cases("C.6", vec![(sig.as_str(), a("x"), code)]);
+    };
+    for (from, to) in [
+        ("Nat", "Int"),
+        ("Int", "Nat"),
+        ("(Nat, Int)", "(Int, Nat)"),
+        // F-03
+        ("(n:1 Int) -> Int", "(n: Int) -> Int"),
+        ("(n: Int) -> Int", "(n: Int) -> Int ! <Tick>"),
+        ("(n: Int) -> Nat", "(m: Nat) -> Int"),
+        (
+            "(n: Int, r: Ref {v: Int | v > n}) -> Int",
+            "(m: Int, r: Ref {w1: Int | w1 > m}) -> Int",
+        ),
+        ("Ref {v: Int | true}", "Ref Int"),
+        ("Ref {v: Int | v > 0}", "Ref {u: Int | u > 0}"),
+        ("Unit -w-> Int ! <Tick, ST>", "Unit -w-> Int ! <ST, Tick>"),
+        (
+            "Cont[w](Int, Int, <Tick, ST>)",
+            "Cont[w](Int, Int, <ST, Tick>)",
+        ),
+    ] {
+        pass(from, to, OK);
+    }
+    for (from, to) in [
+        ("(n: Int) -> Int", "(n:1 Int) -> Int"),
+        ("(n: Int) -> Int ! <Tick>", "(n: Int) -> Int"),
+        ("(n: Int) -> Int", "(n: Unit) -> Int"),
+        ("(n: Int) -> Int ! <Tick, Tick>", "(n: Int) -> Int ! <Tick>"),
+        // RV-17, and the example of C.6
+        ("Ref {v: Int | v > 0}", "Ref {v: Int | v >= 0}"),
+        ("Ref {v: Int | v > 0}", "Ref {v: Int | v >= 1}"),
+        ("Ref Nat", "Ref Int"),
+        ("Ref Int", "Ref Nat"),
+        ("List Nat", "List Int"),
+        ("Option (List Nat)", "Option (List Int)"),
+        ("Ref ((n:1 Int) -> Int)", "Ref ((n: Int) -> Int)"),
+        ("Cont[w](Int, Int, <>)", "Cont[1](Int, Int, <>)"),
+        ("Cont[1](Int, Int, <>)", "Cont[1](Int, Int, <Tick>)"),
+        ("Hnd(Tick, Int, Int, <>)", "Hnd(Tick, Int, Int, <ST>)"),
+        ("Hnd(Tick, Nat, Int, <>)", "Hnd(Tick, Int, Int, <>)"),
+        ("Hnd(Tick, Int, Int, <>)", "Hnd(Give, Int, Int, <>)"),
+        ("Cap[FS]", "Cap[Console]"),
+    ] {
+        pass(from, to, "E-401");
+    }
+    cases(
+        "(S-Fun) at an argument",
+        vec![
+            ("(f: (n:1 Int) -> Int) : Int", app("@many", &["f"]), OK),
+            (
+                "(f: (n: Int) -> Int) : Int",
+                app("@single", &["f"]),
+                "E-401",
+            ),
+            ("(n: Int) : Int", app("@nat", &["n"]), OK),
+        ],
+    );
+}
+
+#[test]
+fn declarations_and_main() {
+    let mut wrong = vec![];
+    let mut case = |what: &str, code: &str, change: &dyn Fn(&mut Program)| {
+        let mut p = program("(x: Int) : Int", a("x"));
+        change(&mut p);
+        let got = slow::check(&p);
+        if got.as_ref().map_or_else(|r| r.code, |()| OK) != code {
+            wrong.push(format!("{what}: {code:?} expected, {got:?}"));
+        }
+    };
+    let t = |p: &mut Program, f: &dyn Fn(&mut verai_core::Def), name: &str| {
+        f(p.defs
+            .iter_mut()
+            .find(|d| d.id.as_str() == name)
+            .expect("a definition"));
+    };
+    let file = || Type::Data(id("FileH"), vec![]);
+    let of = |d: &str, s: Type| Type::Data(id(d), vec![s]);
+    case("as it is", OK, &|_| {});
+    case("a parameter above its ceiling", "E-306", &|p| {
+        t(
+            p,
+            &|d| {
+                d.params.push(Param {
+                    name: Some(id("h")),
+                    m: W,
+                    ty: file(),
+                })
+            },
+            "t",
+        );
+    });
+    case("a primitive above the ceiling", "E-306", &|p| {
+        p.prims.last_mut().unwrap().params[0].m = W
+    });
+    case("a parameter of a function type", "E-306", &|p| {
+        let params = vec![Param {
+            name: None,
+            m: W,
+            ty: file(),
+        }];
+        let f = Type::Fun {
+            params,
+            ret: Arc::new(Type::UNIT),
+            row: Row::default(),
+        };
+        t(p, &|d| d.params[0].ty = f.clone(), "zero");
+    });
+    case("a list of files", "E-308", &|p| {
+        t(p, &|d| d.params[0].ty = of("List", file()), "t")
+    });
+    case("a reference to a file", "E-308", &|p| {
+        t(
+            p,
+            &|d| d.params[0].ty = Type::RefCell(Arc::new(file())),
+            "t",
+        );
+    });
+    case("a list of one-shot continuations", "E-308", &|p| {
+        let unit = || Arc::new(Type::UNIT);
+        let k = Type::Cont {
+            kappa: Kappa::One,
+            arg: unit(),
+            ret: unit(),
+            row: Row::default(),
+        };
+        t(p, &|d| d.params[0].ty = of("List", k.clone()), "t");
+    });
+    case("too many arguments", "E-204", &|p| {
+        t(
+            p,
+            &|d| d.params[0].ty = Type::Data(id("List"), vec![Type::UNIT; 2]),
+            "t",
+        );
+    });
+    case("an unknown type", "E-202", &|p| {
+        t(p, &|d| d.params[0].ty = of("Nope", file()), "t")
+    });
+    case("a type variable", "E-202", &|p| {
+        t(p, &|d| d.params[0].ty = Type::Var(id("a")), "t")
+    });
+    case("an unknown label", "E-202", &|p| {
+        t(p, &|d| d.row = row(&["Nope"], None), "t")
+    });
+    case("a row variable", "E-202", &|p| {
+        t(p, &|d| d.row = row(&[], Some("r")), "t")
+    });
+    case("a refined file", "E-206", &|p| {
+        let pred = verai_core::Pred::Term(PTerm::Lit(Lit::Bool(true)));
+        let r = Type::Refined {
+            x: id("v"),
+            base: Arc::new(file()),
+            pred,
+        };
+        t(p, &|d| d.params[0].ty = r.clone(), "t");
+    });
+    case("two parameters a", "E-203", &|p| {
+        t(
+            p,
+            &|d| {
+                (d.ty_params, d.row_params) =
+                    (vec![id("a")], vec![(id("a"), verai_core::RowKind::OneShot)])
+            },
+            "t",
+        );
+    });
+    case("a once-only field", "E-308", &|p| {
+        p.datas
+            .iter_mut()
+            .find(|d| d.id.as_str() == "Box")
+            .unwrap()
+            .affine = false;
+    });
+    case("an operation that is not monomorphic", "E-202", &|p| {
+        p.effects[0].ops[0].arg = Type::Var(id("a"));
+    });
+    case("two definitions t", "E-203", &|p| {
+        p.defs.push(p.def("t").unwrap().clone())
+    });
+    case("no main", "E-209", &|p| {
+        p.defs.retain(|d| d.id.as_str() != "main")
+    });
+    let cap = |c: &str| Param {
+        name: Some(id("c")),
+        m: W,
+        ty: Type::Cap(id(c)),
+    };
+    case("capabilities", OK, &|p| {
+        t(p, &|d| d.params = vec![cap("FS"), cap("Console")], "main")
+    });
+    case("the same twice", "E-209", &|p| {
+        t(p, &|d| d.params = vec![cap("FS"), cap("FS")], "main")
+    });
+    case("a number", "E-209", &|p| {
+        t(p, &|d| d.params[0].ty = ty("Int"), "main")
+    });
+    case("main ! <IO, ST>", OK, &|p| {
+        t(p, &|d| d.row = row(&["ST", "IO"], None), "main")
+    });
+    case("main ! <Tick>", "E-209", &|p| {
+        t(p, &|d| d.row = row(&["Tick"], None), "main")
+    });
+    case("main ! <Tick>, by the host", OK, &|p| {
+        p.effects[0].host = true;
+        t(p, &|d| d.row = row(&["Tick"], None), "main");
+    });
+    case("a result", "E-209", &|p| {
+        t(
+            p,
+            &|d| (d.ret, d.body) = (ty("Int"), Arc::new(a("1"))),
+            "main",
+        );
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The search is over splits, and there are 2^k of them for k variables in both premises of a `let`.
+#[test]
+fn the_search_ends_soon() {
+    let sig = "(h: FileH, i: FileH, j: FileH, x:1 Int) : Unit ! <IO>";
+    let step = |v: &str, e: Term| then(app("@zero", &[v, "1"]), e);
+    // Every variable occurs in every bound computation, erased, and is used at the end.
+    let chain = |n: usize, last: Term| (0..n).fold(last, |e, _| step("h", step("i", step("j", e))));
+    let last = || then(close("h"), then(close("i"), then(close("j"), a("()"))));
+    for (n, limit) in [(4, 2_000), (100, 30_000)] {
+        let p = program(sig, chain(n, last()));
+        let q = program(sig, chain(n, then(close("h"), last())));
+        let start = Instant::now();
+        assert_eq!(slow::check(&p), Ok(()));
+        assert_eq!(slow::check(&q).map_err(|r| r.code), Err("E-301"));
+        let ms = start.elapsed().as_millis();
+        println!("{} lets, accepted and rejected: {ms} ms", 3 * n + 3);
+        assert!(ms < limit, "{ms} ms for {n} rounds");
+    }
+}

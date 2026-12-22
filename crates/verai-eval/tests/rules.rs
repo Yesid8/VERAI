@@ -260,6 +260,9 @@ fn a_main_that_cannot_be_started_is_e209() {
         "def main[a]() : Unit = ()",
         "def main[row r]() : Unit ! <IO | r> = ()",
         "effect Counter { tick : Unit -> Unit } def main() : Unit ! <IO, Counter> = ()",
+        // Rows are multisets, and `<IO, IO>` is not within `<IO, ST>` (found by DT-2).
+        "def main() : Unit ! <IO, IO> = ()",
+        "def main() : Unit ! <ST, IO, ST> = ()",
     ];
     for src in cases {
         // The elaborator reports a `main` with a wrong signature, and the machine that there is none.

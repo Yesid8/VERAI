@@ -3,6 +3,7 @@
 use crate::check::Checker;
 use crate::ctx::{Ctx, Delta};
 use crate::env::{Env, Scheme, is_primitive};
+use crate::rows;
 use crate::wf::Scope;
 use std::collections::{BTreeMap, HashSet};
 use verai_core::{Def, EffectDecl, Id, Program, Row, Type, print};
@@ -216,12 +217,18 @@ pub fn main_signature(d: &Def, effects: &[EffectDecl]) -> Result<Vec<Id>, Diag> 
         );
         return e209(d.span, msg);
     }
-    let handled = |l: &Id| is_primitive(l) || effects.iter().any(|e| e.host && e.label == *l);
-    match d.row.labels.iter().find(|l| !handled(l)) {
-        Some(l) => e209(
+    // `<IO, ST>` and the effects that the host handles (H.5), each of them once.
+    let mut labels = vec![Id::new("IO"), Id::new("ST")];
+    labels.extend(effects.iter().filter(|e| e.host).map(|e| e.label.clone()));
+    match rows::leq(&d.row, &Row { labels: labels.clone(), tail: None }) {
+        Err(l) if labels.contains(&l) => e209(
+            d.span,
+            format!("the row of `main` has the effect `{l}` more than once"),
+        ),
+        Err(l) => e209(
             d.span,
             format!("nothing handles the effect `{l}` of `main`"),
         ),
-        None => Ok(permissions),
+        Ok(()) => Ok(permissions),
     }
 }
