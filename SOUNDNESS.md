@@ -204,3 +204,61 @@ regressions, F-01 to F-10 of H.8.
 - State: fixed in the specification (C.1, F.5) by D-025, point 33. The code was right, but for a predicate that
   mentions `_`, which is now E-501
 - Regression: crates/verai-types/tests/checker.rs::s21_a_binder_does_not_hide_a_variable
+
+## S-22 (2026-12-22) — An alias captured what its arguments mention
+- Claim: V1, V3
+- Defect: with `alias P a = (n: Int) -> a ! <ST>`, the type `P (Ref {v: Int | v = n})` in the scope of a variable `n` was
+  read with the `n` of the alias. So `def pick(n: Int) : P (Ref {v: Int | v = n}) = make`, where `make(z)` gives a
+  reference to z, was accepted, and `pick(5)(7)` gave a reference to 7. With another name in the alias it was
+  E-401. The checker checked a contract that is not the one written. Found by three of the auditors of AT-1, round 4.
+- State: fixed in the code by D-025, point 35; A.3 now says it too
+- Regression: crates/verai-types/tests/regressions.rs::s22_an_alias_does_not_capture_what_its_arguments_mention
+
+## S-23 (2026-12-22) — The rules let a parameter of a function type take the place of a variable
+- Claim: V3
+- Defect: S-21 was repaired for what a term binds, and not for what a rule takes from a type. (S-Fun) puts the
+  parameters of the two function types in the context, and nothing said that they are new there. By the letter, with
+  `x = 5` known of a variable `x`, a function `(x: Int) -> {v: Int | v = x}` was one that always gives 5, and a program
+  that divides by zero had all its obligations proved. The same could be read of two binders `_`. Found by
+  three of the auditors of AT-1, round 4.
+- State: fixed in the specification (C.1, C.6) by D-025, point 36. The code was right
+- Regression: crates/verai-types/tests/regressions.rs::s23_a_parameter_of_a_function_type_is_not_the_variable_of_that_name
+
+## S-24 (2026-12-22) — (Con) could give a type that is not well-formed
+- Claim: V3
+- Defect: S-14 was repaired for (Inst) and (Prim), and (Con) has the same gap: with `type Box a = Box({y: a | true})`, `Box(r)`
+  for a reference r had by the letter the type `Box (Ref Int)`, whose field has a refinement that the solver has no
+  sort for. Found by the audit AT-1, round 4.
+- State: fixed in the specification (C.3) by D-025, point 37. The code was right
+- Regression: crates/verai-types/tests/regressions.rs::s24_a_constructor_does_not_give_a_type_that_is_not_well_formed
+
+## S-25 (2026-12-22) — The general rule for hosts let a consumed tag, and more, go to a program
+- Claim: V1, V2, V5
+- Defect: D.6 spoke of live tags only, so a host could give back a box after it consumed the ticket inside, and the
+  program reached E-902. The interface let a host put the store of another machine in the place of this one,
+  which H.5 said it could not. Two file handles could have one number. And a host could answer E-902, or a code that
+  is not a trap, for an accepted program. `veraic`, whose host is empty, was not concerned. Found by the audit
+  AT-1, round 4, and by an external review.
+- State: fixed in the specification (D.6, H.5, B.6), and in the code for what the interpreter can check at a constant
+  cost, by D-025, point 38
+- Regression: crates/verai-eval/tests/host.rs::s25_a_store_is_that_of_its_machine, crates/verai-eval/tests/host.rs::s25_a_host_gives_calls_traps_and_functions_that_exist
+
+## S-26 (2026-12-22) — A variable of a core program could have a name that the checker makes
+- Claim: V1, V3
+- Defect: to compare two types, the checker calls their parameters `parameter 1`, `$`, and, since S-20, `_ 1`. It took a
+  variable of the program with one of these names for a parameter: a variable of type
+  `{v: Int | v > parameter 1}`, which was 100, held 6. No name of the source has a space or is `$`, and the elaborator makes
+  none of them, so only a core term built by hand is concerned. Found by an external review, in its audit of the
+  core checker, and by the audit AT-1, round 4.
+- State: fixed in the code by D-025, point 39; C.1 now says it too
+- Regression: crates/verai-types/tests/checker.rs::s26_the_names_that_the_checker_makes_are_its_own
+
+## S-27 (2026-12-22) — Two different programs had the same digest
+- Claim: V1 (F-09)
+- Defect: the digest that ties the program that runs to the one that was checked was that of the printed form, where a
+  variable and a definition of the same name look alike, and so do an abstract type and a datatype without
+  constructors. The machine took a program that is rejected for the one that was accepted, and got stuck. `veraic`
+  checks and runs one program, so only an embedding that changes it in between is concerned. Found by the
+  same review.
+- State: fixed in the code by D-025, point 40: the digest is that of the program itself
+- Regression: crates/verai-types/tests/checker.rs::s27_a_digest_tells_a_variable_from_a_definition

@@ -52,9 +52,9 @@ param      ::= ident ':' mult? ty
 
 - A `type` declaration introduces a datatype. The identifiers after the name are its type parameters. Without a constructor list the type is abstract; abstract types can be declared only in the prelude (Appendix P). A type with a field of ceiling 1 must be `affine` (E-308).
 - A `primitive` declaration gives the type of an operation implemented by the interpreter or by a host (H.5). It has a signature and no body. Like abstract types, primitives can be declared only in the prelude and in a host's prelude extension; elsewhere the declaration is rejected (E-103).
-- An `alias` is a transparent abbreviation, expanded before checking. Record types are written through aliases or inline.
+- An `alias` is a transparent abbreviation, expanded before checking. Its arguments keep their meaning: when what the alias stands for binds a name that an argument mentions, the binder is renamed. Record types are written through aliases or inline.
 - A `def` carries its full signature. The result type is mandatory; an omitted row is `<>`. An empty parameter list stands for a single parameter `_: Unit`, and a call with an empty argument list passes the unit value.
-- Declarations may appear in any order and are mutually visible. Names are unique per kind (E-203).
+- Declarations may appear in any order and are mutually visible. Names are unique per kind (E-203): definitions and primitives are one kind, since a call does not say which of them it names; types, constructors, effects, the operations of one effect, and permissions are one kind each.
 
 ## A.3 Types and rows
 

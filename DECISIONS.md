@@ -923,3 +923,36 @@ function value in a clause performs now counts for the handler of the clause, al
 handler that takes the effect away. So a few correct programs that were accepted are now E-403 (4 of 27,000
 random ones, where 150 others are now accepted); to write the type of the function avoids it. The minor findings
 are in issues #61, #64 and #65, and #66 is for AURA.
+
+The audit AT-1, round 4 (five other new subagents, on 2026-12-22): hosts; the code changed since round 2; the rules by
+their letter; the core checker; the elaborator and the surface language. An external review sent its own audit of
+the core checker on the same day, and it counts as part of this round. The auditor of the surface language found
+nothing that AT-1 names, in 54,000 changed programs. The others found S-22 to S-27.
+35. **An alias keeps the meaning of its arguments** (A.3, S-22): when what it stands for binds a name that is in scope
+    where the alias is used, the binder is renamed. *Rejected:* an error in that case, because the author of the
+    program does not see the names inside an alias.
+36. **A name that a rule takes from a type is new in Gamma** (C.1, (S-Fun), S-23), types that differ only in what they
+    bind are one type, and each `_` is a variable of its own. *Rejected:* E-203 for a function type that binds
+    a name in scope, because it is common and harmless in the source.
+37. **(Con) asks that its result is well-formed** (S-24), as (Inst) and (Prim) do. And in (New), when nothing is expected, the
+    content has no refinement around it: the rule had two results and the two checkers took different ones. *Rejected:*
+    to keep the refinements, because `Ref` is invariant and a `Ref Nat` would not be a `Ref Int`.
+38. **Hosts** (D.6, H.5, S-25). No consumed tag occurs in a configuration; two live tokens of a kind have different numbers;
+    a host fails only with E-901 or E-904, and E-902 is said by the machine, when a host consumes a tag twice; a run that
+    trapped is over; `prelude_extension` is always one text. The interpreter now also checks that the
+    store is its own, that `Machine::call` names a definition and gives all its arguments, that no two of them
+    share a tag, that a function given exists and takes as many arguments, that nothing once-only goes to the
+    store inside pairs, that the effects of the host are those of the check, and the codes of its traps.
+    *Rejected:* to give `Store` by value or behind a handle, which changes the interface for one check of a pointer.
+39. **The names that the checker makes are its own** (C.1, S-26): a variable that has one is E-203. *Rejected:* to look for a
+    name that is not in use at each comparison, which costs more and has to be right in more places.
+40. **The digest is that of the program and not of its printed form** (F-09, S-27). *Rejected:* a mark on definitions in the
+    printed form, which would leave the next two things that print alike.
+41. **DT-2 has a test about names in types**, from the program that came with the review: types with binders from a small pool
+    of names, which repeat, hide and capture. Each program is also compared with itself after every binder got a
+    name of its own, so a fault that both checkers share shows. The generator now covers datatypes whose fields
+    bind names, and multiplicities; four of five programs are accepted, where one of five was. Five rules about names are
+    in `tools/rules_off.py`, which has 27.
+
+Repaired in the code after round 4, without a change of the rules: a `match` on the field of a record with one field was
+E-401 or E-903. The minor findings are in issue #64.
