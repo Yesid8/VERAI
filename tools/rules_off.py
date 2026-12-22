@@ -87,6 +87,9 @@ RULES = {
     "arguments-are-scaled": [  # (App): m_i * Gamma_i
         (CHECK, "Usage::of(a, at).scale(p.m)", "Usage::of(a, at)"),
     ],
+    "operands-are-scaled": [  # (Prim) for an operator: the parameters of P.3 are at w
+        (CHECK, "sum(args, at).scale(Mult::Many)", "sum(args, at)"),
+    ],
     "resumption-is-a-use": [  # (Resume): the continuation is used
         (CHECK, "Ok(((**ret).clone(), row, one(k).add(one(arg))))", "Ok(((**ret).clone(), row, one(arg)))"),
     ],
@@ -187,11 +190,12 @@ def main():
     untested = []
     for n in names:
         start = time.time()
+        whole = {path: (COPY / path).read_bytes() for path in changed[n]}
         for path, text in changed[n].items():
             (COPY / path).write_text(text, encoding="utf-8", newline="\n")
         failed = run_tests()
-        for path in changed[n]:
-            (COPY / path).write_bytes((ROOT / path).read_bytes())
+        for path, data in whole.items():
+            (COPY / path).write_bytes(data)
         if failed is None:
             fail(f"without `{n}`, the checker does not compile")
         by = sorted({TESTS[t] for t in failed if t in TESTS})

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use verai_core::{
     Arm, Atom, CorePat, Id, Lit, Mult, OpClause, Param, PrimOp, Row, Term, TermKind, Type,
 };
-use verai_syntax::ast::{BaseTy, BinOp};
+use verai_syntax::ast::{BaseTy, BinOp, UnOp};
 use verai_syntax::{FileId, Span};
 use verai_types::check_program;
 
@@ -600,6 +600,22 @@ fn uses_and_multiplicities() {
             "(x:1 Int) : Int ! <Many>",
             bind("b", Mult::Many, flip(), at(var("x"))),
             "E-305",
+        ),
+        // The parameters of an operator are at w, as those of any primitive (P.3; found by DT-2).
+        (
+            "(x:1 Int) : Int",
+            prim(PrimOp::Un(UnOp::Neg), &[var("x")]),
+            "E-301",
+        ),
+        (
+            "(x:1 Int) : Int",
+            prim(PrimOp::Bin(BinOp::Add), &[var("x"), int(1)]),
+            "E-301",
+        ),
+        (
+            "(x:1 Int) : Bool",
+            prim(PrimOp::Bin(BinOp::Eq), &[var("x"), int(1)]),
+            "E-301",
         ),
         // Capture.
         (

@@ -236,7 +236,7 @@ A host that embeds the interpreter may add declarations to the prelude: abstract
 
 ## P.3 Pure primitives
 
-All have row `<>` and are callable from total functions. "Reflection" is the predicate term used for H2 (4.2); UF means an uninterpreted function symbol of that name.
+All have row `<>` and are callable from total functions. Their parameters have the ceiling of their types, which is w (A.7, step 4), those of an operator too: with `x:1 Int`, `x + 1` is E-301. "Reflection" is the predicate term used for H2 (4.2); UF means an uninterpreted function symbol of that name.
 
 | Surface | Type | Reflection | Runtime precondition |
 |---|---|---|---|

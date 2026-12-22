@@ -1,11 +1,13 @@
 //! Every term of a small language up to a size (DT-2). The language has one of each thing that the
-//! rules on use, effects and capture look at: a once-only value, a function that spends it, a one-shot
+//! rules on use, effects and capture look at: a once-only value, a function that spends it, an operator, a one-shot
 //! and a multishot operation, a function value with an effect, and a binder of each multiplicity.
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
-use verai_core::{Arm, Atom, CorePat, Id, Lit, Mult, Param, Program, Row, Term, TermKind, Type};
-use verai_syntax::ast::BaseTy;
+use verai_core::{
+    Arm, Atom, CorePat, Id, Lit, Mult, Param, PrimOp, Program, Row, Term, TermKind, Type,
+};
+use verai_syntax::ast::{BaseTy, UnOp};
 use verai_syntax::{FileId, Span};
 
 /// The size of the largest terms, in nodes (DECISIONS.md, D-025).
@@ -119,6 +121,17 @@ fn terms(n: usize, want: Kind, scope: &[Kind], memo: &mut Memo) -> Arc<Vec<Arc<T
                 }
             }
         }
+        if loose || want == Kind::Int {
+            // An operator, whose operands are used like the arguments of a parameter at w.
+            for x in vars(Kind::Int) {
+                out.push(arc(TermKind::Prim {
+                    op: PrimOp::Un(UnOp::Neg),
+                    tys: Vec::new(),
+                    rows: Vec::new(),
+                    args: vec![x],
+                }));
+            }
+        }
         if want == Kind::Token {
             let (ctor, args) = (Id::new("Token"), vec![Atom::Lit(Lit::Int(0.into()))]);
             out.push(arc(TermKind::Con { ctor, args }));
@@ -190,6 +203,7 @@ fn terms(n: usize, want: Kind, scope: &[Kind], memo: &mut Memo) -> Arc<Vec<Arc<T
                         r.kind,
                         TermKind::Atom(_)
                             | TermKind::App { .. }
+                            | TermKind::Prim { .. }
                             | TermKind::Fn { .. }
                             | TermKind::Con { .. }
                     );

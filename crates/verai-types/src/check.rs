@@ -600,7 +600,7 @@ impl<'a> Checker<'a> {
             for (t, a) in params.iter().zip(args) {
                 self.atom_against(a, t, at)?;
             }
-            return Ok((ret, Row::default(), sum(args, at)));
+            return Ok((ret, Row::default(), operands(args, at)));
         }
         // `=` and `!=`, at one equality type (P.2)
         let (PrimOp::Bin(BinOp::Eq | BinOp::Ne), [a, b]) = (op, args) else {
@@ -613,7 +613,7 @@ impl<'a> Checker<'a> {
         if !b.same(&a) {
             return Err(mismatch(&b, &a, at));
         }
-        Ok((BOOL, Row::default(), sum(args, at)))
+        Ok((BOOL, Row::default(), operands(args, at)))
     }
 
     fn ctor(
@@ -994,6 +994,11 @@ impl<'a> Checker<'a> {
 }
 
 const FUNCTION: Why = Why::Capture("function value");
+
+/// The usage of the operands of an operator: its parameters have the multiplicity w (P.3; A.7, step 4).
+fn operands(args: &[Atom], at: Span) -> Usage {
+    sum(args, at).scale(Mult::Many)
+}
 
 /// The usage of atoms, one after the other.
 fn sum(args: &[Atom], at: Span) -> Usage {
