@@ -386,7 +386,7 @@ impl<'a> Elab<'a> {
                     }
                     let given = (unknown(), Some(unknown()), None);
                     // Nothing says which effects are permitted in it.
-                    self.collect_rows(None, |s| s.handler(e, given, false));
+                    self.collect_rows(None, |s| s.handler(e, given));
                     return Out::nothing(span).fitted(want.is_none());
                 };
                 if wanted.as_str() != effect.text {
@@ -397,7 +397,7 @@ impl<'a> Elab<'a> {
                     self.error(Code::E405, effect.span, msg);
                 }
                 let given = ((**arg).clone(), Some((**ret).clone()), Some(row.clone()));
-                let kind = self.handler(e, given, false).kind;
+                let kind = self.handler(e, given).kind;
                 Out::new(kind, want.cloned().unwrap_or_else(unknown), span).fitted(true)
             }
             ExprKind::Hole(h) => {
@@ -1184,13 +1184,16 @@ impl<'a> Elab<'a> {
             (None, None) => None,
         };
         let any = allowed.is_none();
-        let around = std::mem::take(&mut self.clause_rows);
         let ((body, found), performed) =
             self.collect_rows(allowed, |s| s.tail(body, result.as_ref()));
-        self.clause_rows = around;
         let row = match &written_row {
             Some(r) => r.clone(),
-            None => self.total(performed, None, any.then_some(span)),
+            None => {
+                if let Err(d) = self.settle_clauses(&performed, span) {
+                    self.error(d.code(), span, d.msg());
+                }
+                self.total(performed, None, any.then_some(span))
+            }
         };
         if let Some((_, want)) = &expected {
             self.solver.rows.at = span;
@@ -1254,7 +1257,7 @@ impl<'a> Elab<'a> {
         let inside = self.allowed.as_ref().map(|r| rows::with(&label, r));
         let ((body, t), performed) = self.collect_rows(inside, |s| s.tail(body, None));
         let any = self.allowed.is_none().then_some(span);
-        let h = self.handler(literal, (t.clone(), want.cloned(), None), true);
+        let h = self.handler(literal, (t.clone(), want.cloned(), None));
         // The effects of the handler are the least row that contains those of its clauses and what the
         // handled expression performs besides the effect (D-022).
         let mut all = h.performed;
@@ -1305,13 +1308,11 @@ impl<'a> Elab<'a> {
     }
 
     /// The handler `e` for computations of the type `arg`. If its result type is not given it is that
-    /// of the return clause; if its row is not given, it is an unknown one. `now` says that the place where
-    /// it is handles with it, and so performs what its clauses perform.
+    /// of the return clause; if its row is not given, it is an unknown one.
     fn handler(
         &mut self,
         e: &'a Expr,
         (arg, result, row): (Type, Option<Type>, Option<Row>),
-        now: bool,
     ) -> Handler {
         let ExprKind::Handler {
             effect,
@@ -1337,10 +1338,6 @@ impl<'a> Elab<'a> {
             None if given.is_some() => None,
             None => self.allowed.clone(),
         };
-        let around = self.clause_rows.clone();
-        if !now {
-            self.clause_rows.clear();
-        }
         self.clause_rows.push(eps.clone());
         let depth = self.scope.len();
         let mark = self.order;
@@ -1375,10 +1372,12 @@ impl<'a> Elab<'a> {
             }
             ((x, body), ops, result)
         });
-        self.clause_rows = around;
+        self.clause_rows.pop();
         // A handler in a place that expects one with a row that is not known yet.
         if let (None, Some(given)) = (&known, &given) {
-            let bound = self.handler_row(&eps, performed.clone(), Some(e.span), e.span);
+            let settled = self.settle_clauses(&performed, e.span);
+            let bound = settled
+                .and_then(|()| self.handler_row(&eps, performed.clone(), Some(e.span), e.span));
             let same = bound.and_then(|()| rows::row_unify(given, &eps, &mut self.solver.rows));
             if let Err(d) = same {
                 self.error(d.code(), e.span, d.msg());

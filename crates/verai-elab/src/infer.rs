@@ -895,6 +895,10 @@ impl Elab<'_> {
 
     /// The least row that contains `rows`, without the unknown `own`, which is that row itself.
     /// `report` is a place to report that no row contains them all; without it, that was reported.
+    ///
+    /// Two of the unknowns can be the rows of handlers whose clauses are around: `resume j(..); resume
+    /// k(..)` has one of each. The row of the inner handler contains that of the outer one, which this
+    /// notes for the inner clause, so the result ends in the inner one alone.
     pub(crate) fn total(&mut self, rows: Vec<Row>, own: Option<&Id>, report: Option<Span>) -> Row {
         let mut out = Row::default();
         for r in rows {
@@ -905,7 +909,28 @@ impl Elab<'_> {
             out = match rows::join(&out, &r) {
                 Ok(row) => row,
                 Err(v) => {
-                    if let Some(at) = report {
+                    let depth = |s: &Self, t: &Option<Id>| {
+                        let rows = s.clause_rows.iter().map(|r| s.solver.rows.apply(r));
+                        let ends = |r: Row| r.tail.is_some() && r.tail == *t;
+                        rows.map(ends).rposition(|x| x)
+                    };
+                    let (one, other) = (depth(self, &out.tail), depth(self, &r.tail));
+                    if let (Some(one), Some(other)) = (one, other)
+                        && [&out, &r]
+                            .iter()
+                            .all(|r| self.solver.rows.open(r).is_some())
+                    {
+                        if one < other {
+                            std::mem::swap(&mut out.tail, &mut r.tail);
+                        }
+                        let outer = Row {
+                            labels: Vec::new(),
+                            tail: r.tail.take(),
+                        };
+                        if let Some(rows) = self.performed.last_mut() {
+                            rows.push(outer);
+                        }
+                    } else if let Some(at) = report {
                         let msg = format!(
                             "this performs `{v}` besides the effects of another row variable, and no \
                              row has two"

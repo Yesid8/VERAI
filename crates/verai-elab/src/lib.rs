@@ -269,8 +269,9 @@ struct Elab<'a> {
     performed: Vec<Vec<Row>>,
     /// The rows that could not be compared yet: performed, expected, and where.
     waiting: Vec<(Row, Row, Span)>,
-    /// The rows of the handlers whose clauses perform what is being elaborated, the innermost last. A
-    /// function begins without any, because nothing says that a clause calls it.
+    /// The rows of the handlers whose clauses hold what is being elaborated, the innermost last. What a
+    /// function value in a clause performs counts for them too: most are called there, and the row of
+    /// one that is not may be larger than it needs.
     clause_rows: Vec<Row>,
     /// The types compared with `=`, and where.
     compared: Vec<(Type, Span)>,

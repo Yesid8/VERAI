@@ -680,6 +680,43 @@ fn a_handler_inside_a_clause_counts_the_effects_of_the_clause_once() {
     ]);
 }
 
+/// The same when a function value in the clause resumes `k`, and when one expression resumes the `k` of two
+/// clauses, one inside the other: the row of the inner handler contains that of the outer one. The first
+/// was E-903 or E-403, and the second lost one of the two rows. Found by the audit AT-1, round 3.
+#[test]
+fn a_function_or_two_continuations_in_a_clause_count_its_effects_once() {
+    let effects = "multishot effect M { m : Int -> Int }\neffect E { e : Int -> Int }\n";
+    let function = "def main(c: Cap[Console]) : Unit ! ROW =
+          let run = fn(n: Int) => handle do M.m (n) with handler M {
+            | return(x) => x
+            | m(x, k) => let g = fn(u: Int) => (print(\"try\", c); resume k(u)) in g(1) + g(2)
+          } in print(intToStr(run(1)), c)";
+    let two = |body: &str| {
+        format!(
+            "def main(c: Cap[Console]) : Unit ! ROW =
+              handle do M.m (1) with handler M {{ | return(x) => print(\"r\", c)
+                | m(x, k) => handle do M.m (1) with handler M {{ | return(y) => ()
+                  | m(y, j) => {body} }} }}"
+        )
+    };
+    let bodies = [
+        "handle 1 with handler E { | return(z) => (resume j(1); resume k(1)) | e(a, b) => () }",
+        "handle (resume j(1); resume k(1)) with handler M { | return(z) => () | m(z, i) => () }",
+        "let g = fn(u: Int) => (resume j(u); resume k(u)) in g(1)",
+        "(resume k(1); resume j(1))",
+    ];
+    let mut programs = vec![format!("{effects}{function}")];
+    programs.extend(bodies.iter().map(|b| format!("{effects}{}", two(b))));
+    for p in &programs {
+        check(&[
+            (&p.replace("ROW", "<IO>"), &NONE),
+            (&p.replace("ROW", "<ST, IO>"), &NONE),
+        ]);
+        let found = codes(&[&p.replace("ROW", "<>")]);
+        assert!(found.contains(&"E-403"), "{p}: {found:?}");
+    }
+}
+
 /// What an embedding such as AURA declares (its Appendix B): effects that its primitives perform by
 /// themselves, effects that only the functions given to a primitive perform, and one that is in no
 /// primitive.
