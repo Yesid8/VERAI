@@ -13,7 +13,7 @@
 - [ ] Review regressions RV-01, RV-02, RV-03, RV-04, RV-05, RV-07, RV-10, RV-12, RV-17 and RV-18 green
 - [ ] PT-1, PT-2, PT-3, PT-4 and DT-2 green
 
-The issues of the stage are not written yet.
+The issues of the stage are not written yet. #49 holds three proposals for the specification that belong to it.
 
 ## VERAI stage 1 (Run): closed on 2026-12-21
 Tasks: #41 (pull request #44) and #42 (pull request #45); decisions D-017 and D-018. Tests, unless
@@ -52,8 +52,12 @@ R-19). What it changed: D-015 and D-016. Components: [pilot/](pilot/README.md).
 - Tests: 35 golden by code (E-101..E-105, E-107, E-201, E-202), 11 printed cores and 8 programs with their
   output / 0 property (PT) / 0 differential (DT) / 1 audit regression (F-09) and half of F-06 /
   2 review regressions (RV-06, RV-16)
-- DECISIONS delta since last update: D-019, D-020
-- Open specification changes: #43 (threat model and contract preservation)
+- DECISIONS delta since last update: D-019, D-020, D-021
+- Soundness defects ([SOUNDNESS.md](SOUNDNESS.md)): 8, none open. The regressions of 7 of them wait for the
+  checker or for TCLP; that of S-08 is green
+- Open specification changes: #49 (repeated names in contracts, resources never consumed, adversarial audit;
+  stage 2), #50 (cache of obligations, empty contracts, diagnostics and assumptions; stage 3), #51 (probe for
+  weak contracts; stage 4)
 - Open specification defects: #33 (AURA: no style variants for selected or checked nodes), #38 (AURA: an
   expanded combobox whose list is not rendered)
 - Benchmarks (tracked, never gated): the interpreter, built with `--release`, takes about 1.5 microseconds

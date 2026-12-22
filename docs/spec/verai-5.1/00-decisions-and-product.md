@@ -104,6 +104,8 @@ VERAI is a small functional language whose compiler can talk to a code-generatin
 2. **A typed-holes protocol, TCLP v2**, through which a model proposes a program one hole at a time and receives, for each proposal, a verdict from the checker, the expected goal, and a counter-example when a contract fails.
 3. **A reference implementation in Rust**, specified crate by crate so that contributors, human or AI agent, can build it in independent pieces.
 
+The protocol fixes a division of work: the person reads the signatures, and the model writes the bodies. A session cannot change a signature, a contract or a `decreases` measure (Claim V6).
+
 The product thesis, in one sentence: **when code is written by a model, the useful place for a type system is inside the generation loop, and a language designed for that loop from the start can make every committed increment checked rather than hoped for.** VERAI is the smallest language on which that thesis can be tested honestly. AURA, the verified UI language specified separately, is the first application built on it.
 
 Who it is for, in the order the stages of Annex I serve them: people who want to learn how an effect-and-refinement type checker is built, from a specification that leaves nothing out (stages 0-3); researchers and tool builders who want a small, fully specified target for checker-in-the-loop generation (stages 4-5); and, if the measurement of stage 5 supports the thesis, teams that need generated code with machine-checked contracts.
@@ -123,6 +125,7 @@ What VERAI contributes is the combination at a size one contributor can hold in 
 - **Claim V3 (Refinement acceptance soundness, relative).** An accepted phi-0 obligation is valid in QF_UFDTLIA, assuming the pinned solver is sound on that logic. Theorem 4.2.
 - **Claim V4 (TCLP session soundness).** Every reachable state of a TCLP session is a well-typed partial program, and a session reaching Done yields a hole-free well-typed program. Theorem 5.4.
 - **Claim V5 (Usage soundness).** In the instrumented semantics, no tagged value is consumed more than once: no affine resource is passed twice to a consuming primitive, no affine datatype value is matched twice, no one-shot continuation is resumed twice. Theorem 3.6.
+- **Claim V6 (Contract preservation).** In a TCLP session that reaches Done, every declaration of the final program has exactly the signature, the contract and the `decreases` measure that it had in the GenerationRequest. Theorem 5.5.
 
 Every theorem carries a status tag in Appendix D. In 5.1 all are [SKETCH] with a named executable form; none is mechanised.
 
@@ -139,3 +142,32 @@ No completeness of refinement checking. No decidability of type inference; the c
 Carried from 5.0, with the reasons given there: PPOP; capability revocation and `runWithCap`; borrow-by-region; concurrency and async; FFI; content-addressed modules, package registry and build bundles; TACM as a subsystem (an AST size function remains for ranking, F.4); self-hosting; coinduction.
 
 Added by 5.1 (D24): the simplifier with its four rewrites and proof obligations (the interpreter does not need it and the experiment does not measure it); the big-step evaluator and the differential test between evaluators (one evaluator, specified completely, is enough); TCLP mask mode (the experiment never used it and its approximation was unspecified); the proof-term kernel, `Proof(phi)` and `by` (replaced by lemmas, D19); `fix_wf` (replaced by a `decreases` clause); let-generalisation (polymorphism is declared on `def`); `module` and `import` (a program is a list of files in one namespace; a module system is a 5.x topic); built-in sum types (the prelude datatype `Either`); multiplicity annotations on constructor fields (D16); Nat as a base type (D20). Every removal is reversible in a 5.x once the core has evidence.
+
+## 1.7 Threat model and trusted base
+
+This section gathers what the rest of the document says about trust, so that a reader can tell what a verdict is worth without reading all of it.
+
+**What "accepted" guarantees.** A program accepted by `veraic check` satisfies Claims V1, V2, V3 and V5. Accepted without refinement obligations (mode NoRefinements, P.5), it satisfies V2, V5 and the part of V1 that does not concern refinements: E-904 can still occur, and nothing is said of V3. A program that a TCLP session returns in Done also satisfies V4 and V6. Three conditions hold for all of them. The claims are about the program that was checked, run by the interpreter of this document. They rest on theorems that are argued and tested, and not proved (Appendix D). And they assume that the trusted base below is correct.
+
+**What is trusted.** A defect in any of these can make a verdict wrong:
+
+- the pinned SMT solver (D10, V3), and the encoding of obligations into its logic (4.7);
+- the core checker: the rules of Appendix C as implemented, the totality check included;
+- the cache of obligations (H.6): an entry that does not belong to the query is an obligation nobody proved;
+- the interpreter, and the primitives of Appendix P: their types are taken as declared;
+- the primitives and handlers that a host adds (H.5), which the embedding must list;
+- for V4 and V6, the TCLP server (5.2).
+
+**The elaborator is not trusted for these claims.** The core checker checks the program that the elaborator produces, and never takes its word; a rejection there is E-903. What that check cannot see is whether the core program says what the source says. If the parser or the elaborator read a contract wrongly, the checker would verify a different contract. Tests stand guard there: the independent recogniser of Appendix A, the printed cores of the examples, and the results of running them.
+
+**The adversary** is whoever writes the bodies: in practice, a model, which may be wrong or may look for a shortcut. It may propose any text. It cannot change a signature or a contract (V6), introduce an assumption (a `primitive` is accepted only in the prelude and in the extension of a host, A.2), or create a capability (F-08). It can satisfy a weak contract with a body that is of no use. What a person has to read is therefore:
+
+- the signatures of the program, contracts included;
+- the aliases that those signatures use;
+- the total functions that the contracts name, with their bodies, because a contract means what they compute (4.4). If the request leaves a hole in one of those bodies, the model writes part of the contract.
+
+Someone who controls the solver, the server, the host or the files of the project is outside this model.
+
+**What is not claimed** is in 1.5 and 6.1. In particular, a verdict says nothing about what the contract does not say.
+
+**When a claim fails.** Every soundness defect found, in this version or an earlier one, is an entry of `SOUNDNESS.md` at the root of the repository, with its state and the regression that keeps it from coming back (I.4).

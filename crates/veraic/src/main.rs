@@ -186,8 +186,8 @@ fn doc_check(dir: &str) -> ExitCode {
         Err(e) => misuse(&e),
         Ok(problems) if problems.is_empty() => {
             println!(
-                "doc-check: the mirrors of Appendices A, B and P and of F.5 equal {dir}, and every reference in \
-                 it resolves"
+                "doc-check: the mirrors of Appendices A, B and P and of F.5 equal {dir}, every reference in it \
+                 resolves, and every entry of SOUNDNESS.md names a regression that exists"
             );
             ExitCode::SUCCESS
         }

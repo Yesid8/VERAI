@@ -8,7 +8,8 @@ historial de git. Este es el de la etapa siguiente, sacado del Anexo I.2 de VERA
 Lee CLAUDE.md, CONTRIBUTING.md y STATUS.md. Después, en docs/spec/verai-5.1/ y en el orden de H.0:
 README.md, 09-implementation-contract.md (H.2, H.3, H.4, H.8 y H.9), 06-typing-rules-and-proofs.md
 (Apéndice C completo), 05-semantics.md (B.5), 01-core-calculus.md (2.2 a 2.7), 04-grammar-and-prelude.md
-(A.7 y P.2) y 08-protocol-and-diagnostics.md (F.5). En DECISIONS.md, D-017 y D-018.
+(A.7 y P.2) y 08-protocol-and-diagnostics.md (F.5). En DECISIONS.md, D-017 a D-021. El issue #49
+tiene tres propuestas para la especificación que corresponden a esta etapa.
 
 Tu tarea es la etapa 2: el comprobador de tipos y efectos, sin refinamientos.
 

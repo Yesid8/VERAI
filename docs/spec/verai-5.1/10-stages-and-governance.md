@@ -53,7 +53,7 @@ Each stage lists what is built, what must be green to leave it, and what exists 
 
 *Built:* holes in the checker (rule (Hole), Definition 5.2); verai-tclp with the table of F.2; the alternatives enumerator; `veraic tclp-serve`; a reference client that drives a model, from any provider, through a session.
 
-*Exit:* the session of F.3 reproduces message for message; each protocol code has three golden tests; audit regression F-10; review regressions RV-13, RV-14; PT-5 green; the reference client completes at least one task of each difficulty class against a real model (a smoke test, not a measurement).
+*Exit:* the session of F.3 reproduces message for message; each protocol code has three golden tests; audit regression F-10; review regressions RV-13, RV-14; PT-5 and PT-6 green; the reference client completes at least one task of each difficulty class against a real model (a smoke test, not a measurement).
 
 *Afterwards:* a protocol server any tool can use to generate checked VERAI code hole by hole.
 
@@ -82,6 +82,7 @@ AURA relates to these stages as follows. AURA's standalone stage needs stage 0 o
 - **Specification first.** A change to syntax, a typing rule, a reduction rule, a table or a verdict is a pull request against `docs/spec/verai-5.1/`, with a DECISIONS.md entry and the tests it changes, merged before or together with the code. Editorial fixes need no entry.
 - **Versioning.** A revision that keeps every accepted program accepted and every verdict of Appendix E unchanged is a patch (5.1.x). Anything else waits for 5.2, which is opened by the result of stage 5 or by a soundness defect, whichever comes first.
 - **Soundness defects have priority.** A counterexample to a claim of 1.3 --- from PT-2, PT-4, FT-1, the mechanisation track or a reader --- is fixed in the specification before any feature work continues.
+- **Record of soundness defects.** `SOUNDNESS.md`, at the root of the repository, is append-only and has one entry for each soundness defect found: the claim it breaks, its state and its regression. An entry is added when the defect is found, whoever finds it. `veraic doc-check` checks that every entry names a regression that exists (RV-16).
 - **Decision log and status.** DECISIONS.md is append-only. STATUS.md is updated whenever an exit criterion changes state: current stage, criteria green and red, DECISIONS delta, test counts, open specification defects, benchmark figures.
 - **Decisions reserved to the project owners,** recorded in DECISIONS.md before the first public release: the licence; who may merge to the specification; whether the baseline language of I.6 is the one named there.
 
