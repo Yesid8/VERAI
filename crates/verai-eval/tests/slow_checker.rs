@@ -96,11 +96,14 @@ effect Tick { tick : Unit -> Unit }
 multishot effect Choice { pick : Unit -> Int }
 effect Give { give : FileH -> FileH }
 affine type Box = Box(FileH, Int)
+affine type Tok = Tok(Int)
 type Pt = Pt(Int, Int)
 total def tot(n: Int) : Int = n
 def part(n: Int) : Int = n
 total def erase(n:0 Int) : Int = 1
-def zero(h:0 FileH, n: Int) : Int = n
+total def burn(b: Box) : Int = match b with | Box(h, n) => n end
+total def lem[a](x: a) : Unit = ()
+def notTotal[a](x: a) : Unit = ()
 def two(h: FileH, k: FileH) : Unit ! <IO> = closeFile(h); closeFile(k)
 def once(n:1 Int) : Int = n
 def poly[a, row r](f: (u: Unit) -> a ! r) : a ! r = f()
@@ -460,6 +463,13 @@ fn var_lit_global_inst_weaken() {
 #[test]
 fn abs_con_pair() {
     let f = |b| fun(&[("u", W, "Unit")], b);
+    let thunk = |r: &str| {
+        Some(ty(&format!(
+            "(u: Unit) -> Int{}{r}",
+            if r.is_empty() { "" } else { " ! " }
+        )))
+    };
+    let tick_if = |x| if_(x, then(do_("Tick", "tick", "()"), a("1")), a("2"));
     cases(
         "(Abs)",
         vec![
@@ -494,9 +504,42 @@ fn abs_con_pair() {
             ),
             ("(x: Int) : Int", f(a("x")), "E-401"),
             // The factor 0 of an erased argument hides the capture.
+            ("(x:1 Int) : Unit -w-> Int", f(app("@erase", &["x"])), OK),
+            // An erased let inside hides no capture of a resource: its own condition refuses it.
             (
-                "(h: FileH) : Unit -w-> Int",
-                f(app("@zero", &["h", "1"])),
+                "(b: Box) : Unit -w-> Int",
+                f(let_("y", O, app("@burn", &["b"]), a("1"))),
+                "E-309",
+            ),
+            // That would hide a resource, so no parameter of a once-only type is erased.
+            (
+                "(x: Int) : (h: FileH) -> Int",
+                fun(&[("h", O, "FileH")], a("1")),
+                "E-306",
+            ),
+            (
+                "(x: Int) : (p: (FileH, Int)) -> Int",
+                fun(&[("p", O, "(FileH, Int)")], a("1")),
+                "E-306",
+            ),
+            (
+                "(x: Int) : Int",
+                let_(
+                    "g",
+                    W,
+                    fun(&[("k", O, "Cont[1](Int, Int, <>)")], a("1")),
+                    a("x"),
+                ),
+                "E-306",
+            ),
+            (
+                "(x: Int) : Int",
+                let_(
+                    "g",
+                    W,
+                    fun(&[("k", O, "Cont[w](Int, Int, <>)")], a("1")),
+                    a("x"),
+                ),
                 OK,
             ),
             // The body may give a more precise type, and use its parameter less.
@@ -505,17 +548,25 @@ fn abs_con_pair() {
                 fun(&[("n", O, "Int")], a("x")),
                 OK,
             ),
-            // In synthesis position the type of the body is its least one.
+            // Where a function type is expected, s is its result type, and the body may be a term that
+            // synthesises none.
             (
                 "(x: Bool) : Int",
-                let_("g", W, f(if_("x", a("1"), a("2"))), app("g", &["()"])),
+                let_t(
+                    "g",
+                    W,
+                    thunk(""),
+                    f(if_("x", a("1"), a("2"))),
+                    app("g", &["()"]),
+                ),
                 OK,
             ),
             (
                 "(x: Bool) : Int",
-                let_(
+                let_t(
                     "g",
                     W,
+                    thunk(""),
                     f(let_("y", W, add("1", "2"), add("y", "y"))),
                     app("g", &["()"]),
                 ),
@@ -523,29 +574,106 @@ fn abs_con_pair() {
             ),
             (
                 "(x: Bool) : Int",
-                let_("g", W, f(if_("x", a("1"), a("()"))), app("g", &["()"])),
-                "E-401",
-            ),
-            // The least row of a function value has what both branches do.
-            (
-                "(x: Bool) : Int ! <Tick>",
-                let_(
+                let_t(
                     "g",
                     W,
-                    f(if_("x", then(do_("Tick", "tick", "()"), a("1")), a("2"))),
+                    thunk(""),
+                    f(if_("x", a("1"), a("()"))),
                     app("g", &["()"]),
                 ),
+                "E-401",
+            ),
+            (
+                "(x: Bool) : Int ! <Tick>",
+                let_t("g", W, thunk("<Tick>"), f(tick_if("x")), app("g", &["()"])),
                 OK,
+            ),
+            (
+                "(x: Bool) : Int",
+                let_t("g", W, thunk("<Tick>"), f(tick_if("x")), app("g", &["()"])),
+                "E-403",
+            ),
+            (
+                "(x: Bool) : Int",
+                let_t("g", W, thunk(""), f(tick_if("x")), app("g", &["()"])),
+                "E-403",
+            ),
+            // In synthesis position it must synthesise one.
+            (
+                "(x: Bool) : Int",
+                let_("g", W, f(if_("x", a("1"), a("2"))), app("g", &["()"])),
+                "E-205",
             ),
             (
                 "(x: Bool) : Int",
                 let_(
                     "g",
                     W,
-                    f(if_("x", then(do_("Tick", "tick", "()"), a("1")), a("2"))),
+                    f(let_("y", W, add("1", "2"), a("y"))),
                     app("g", &["()"]),
                 ),
+                "E-205",
+            ),
+            (
+                "(x: Int) : Int",
+                let_(
+                    "g",
+                    W,
+                    f(match_("x", vec![(CorePat::Wild, a("1"))])),
+                    app("g", &["()"]),
+                ),
+                "E-205",
+            ),
+            (
+                "(x: Int) : Int",
+                let_("g", W, f(con("Nil", &[])), a("x")),
+                "E-205",
+            ),
+            (
+                "(x: Int) : Int",
+                let_("g", W, f(con("Some", &["x"])), a("x")),
+                "E-205",
+            ),
+            (
+                "(x: Int) : Int",
+                let_("g", W, f(f(if_("true", a("1"), a("2")))), a("x")),
+                "E-205",
+            ),
+            (
+                "(x: Int) : Int",
+                let_("g", W, f(add("x", "1")), app("g", &["()"])),
+                OK,
+            ),
+            (
+                "(x: Int) : Pt",
+                let_("g", W, f(con("Pt", &["x", "x"])), app("g", &["()"])),
+                OK,
+            ),
+            (
+                "(x: Int) : Int",
+                let_(
+                    "g",
+                    W,
+                    f(f(a("x"))),
+                    let_("k", W, app("g", &["()"]), app("k", &["()"])),
+                ),
+                OK,
+            ),
+            (
+                "(x: Int) : Unit ! <Tick>",
+                let_("g", W, f(do_("Tick", "tick", "()")), app("g", &["()"])),
+                OK,
+            ),
+            (
+                "(x: Int) : Unit",
+                let_("g", W, f(do_("Tick", "tick", "()")), app("g", &["()"])),
                 "E-403",
+            ),
+            // Not even calling it changes that.
+            (
+                "(x: Int) : Int",
+                let_("g", W, f(do_("Tick", "tick", "()")), a("x")),
+                OK,
             ),
         ],
     );
@@ -613,8 +741,8 @@ fn app_prim() {
                 OK,
             ),
             (
-                "(h: FileH) : Unit ! <IO>",
-                let_("n", W, app("@zero", &["h", "1"]), close("h")),
+                "(x:1 Int) : Int",
+                let_("n", W, app("@erase", &["x"]), a("x")),
                 OK,
             ),
             (
@@ -705,16 +833,16 @@ fn let_and_the_gate() {
             ("(x:1 Int) : Int", let_("y", W, a("x"), add("y", "y")), OK),
             (sig, then(close("h"), close("h")), "E-301"),
             (sig, then(close("h"), a("()")), OK),
-            // Both variables occur in both premises, and one split is right: h is erased in the first
-            // and k in the second.
+            // Both variables occur in both premises, and one split is right: x is erased in the first
+            // and y in the second.
             (
-                sig2,
+                "(x:1 Int, y:1 Int) : Int",
                 let_t(
                     "u",
                     W,
-                    Some(Type::UNIT),
-                    then(app("@zero", &["h", "1"]), close("k")),
-                    then(app("@zero", &["k", "1"]), close("h")),
+                    Some(ty("Int")),
+                    then(app("@erase", &["x"]), a("y")),
+                    then(app("@erase", &["y"]), a("x")),
                 ),
                 OK,
             ),
@@ -801,20 +929,194 @@ fn let_and_the_gate() {
                 OK,
             ),
             // But no variable of a once-only type, whatever its multiplicity.
-            ("(h: FileH) : Int", let_("y", O, a("h"), a("1")), "E-309"),
             (
-                "(h:0 FileH) : Int",
-                let_("y", O, pair("h", "1"), a("1")),
+                "(b: Box) : Int",
+                let_("y", O, app("@burn", &["b"]), a("1")),
                 "E-309",
+            ),
+            // m fits t1, which comes first.
+            ("(h: FileH) : Int", let_("y", O, a("h"), a("1")), "E-306"),
+            (
+                "(h: FileH) : Int",
+                let_("y", O, pair("h", "1"), a("1")),
+                "E-306",
             ),
             (
                 "(h: FileH) : Int",
+                let_("y", O, con("Box", &["h", "1"]), a("1")),
+                "E-306",
+            ),
+            (
+                "(x: Int) : Int",
+                let_("y", O, con("Tok", &["x"]), a("1")),
+                "E-306",
+            ),
+            (
+                "(k: Cont[1](Int, Int, <>)) : Int",
+                let_("y", O, a("k"), a("1")),
+                "E-306",
+            ),
+            (
+                "(k: Cont[w](Int, Int, <>)) : Int",
+                let_("y", O, a("k"), a("1")),
+                OK,
+            ),
+            // The values.
+            (
+                "(x: Int) : Int",
+                let_("y", O, con("Pt", &["x", "x"]), a("1")),
+                OK,
+            ),
+            (
+                "(x: Int) : Int",
+                let_t(
+                    "y",
+                    O,
+                    Some(ty("List Int")),
+                    con("Cons", &["x", "l"]),
+                    a("1"),
+                ),
+                "E-201",
+            ),
+            (
+                "(x: Int) : Int",
+                let_t("y", O, Some(ty("Option Int")), con("Some", &["x"]), a("1")),
+                OK,
+            ),
+            ("(x: Int) : Int", let_("y", O, a("@part"), a("1")), OK),
+            (
+                "(x: Int) : Int",
+                let_("y", O, inst("notTotal", &["Int"], &[]), a("1")),
+                OK,
+            ),
+            (
+                "(x: Int) : Int",
+                let_t(
+                    "y",
+                    O,
+                    Some(ty("Hnd(Tick, Int, Int, <>)")),
+                    handler("Tick", ("r", a("r")), vec![("tick", "u", "k", a("x"))]),
+                    a("1"),
+                ),
+                OK,
+            ),
+            (
+                "(x: Int) : Int",
+                let_t("y", O, Some(ty("Int")), if_("true", a("x"), a("2")), a("1")),
+                "E-309",
+            ),
+            (
+                "(x: Int) : Int",
                 let_(
                     "y",
                     O,
-                    fun(&[("u", W, "Unit")], app("@zero", &["h", "1"])),
+                    term(TermKind::Unfold {
+                        def: id("tot"),
+                        args: vec![PTerm::Var(id("x"))],
+                    }),
                     a("1"),
                 ),
+                "E-309",
+            ),
+            // A call through a variable: only of an instantiation, and bound directly to it.
+            (
+                "(x: Int) : Int",
+                let_(
+                    "f",
+                    W,
+                    inst("lem", &["Int"], &[]),
+                    let_("y", O, app("f", &["x"]), a("x")),
+                ),
+                OK,
+            ),
+            (
+                "(x: Int) : Int",
+                let_t(
+                    "f",
+                    W,
+                    Some(ty("(x: Int) -> Unit")),
+                    inst("lem", &["Int"], &[]),
+                    let_("y", O, app("f", &["x"]), a("x")),
+                ),
+                OK,
+            ),
+            (
+                "(x:0 Int) : Int",
+                let_(
+                    "f",
+                    O,
+                    inst("lem", &["Int"], &[]),
+                    let_("y", O, app("f", &["x"]), a("1")),
+                ),
+                OK,
+            ),
+            (
+                "(x: Int) : Unit -w-> Int",
+                let_(
+                    "f",
+                    W,
+                    inst("lem", &["Int"], &[]),
+                    fun(&[("u", W, "Unit")], let_("y", O, app("f", &["x"]), a("x"))),
+                ),
+                OK,
+            ),
+            (
+                "(x: Int) : Int",
+                let_(
+                    "f",
+                    W,
+                    inst("notTotal", &["Int"], &[]),
+                    let_("y", O, app("f", &["x"]), a("x")),
+                ),
+                "E-309",
+            ),
+            (
+                "(x: Int) : Int",
+                let_(
+                    "f",
+                    W,
+                    inst("lem", &["Int"], &[]),
+                    let_("g", W, a("f"), let_("y", O, app("g", &["x"]), a("x"))),
+                ),
+                "E-309",
+            ),
+            (
+                "(x: Int) : Int",
+                let_("f", W, a("@tot"), let_("y", O, app("f", &["x"]), a("x"))),
+                "E-309",
+            ),
+            (
+                "(x: Int, f: (x: Int) -> Unit) : Int",
+                let_("y", O, app("f", &["x"]), a("x")),
+                "E-309",
+            ),
+            // The name bound again, to something else.
+            (
+                "(x: Int) : Int",
+                let_(
+                    "f",
+                    W,
+                    inst("lem", &["Int"], &[]),
+                    let_("f", W, a("@tot"), let_("y", O, app("f", &["x"]), a("x"))),
+                ),
+                "E-309",
+            ),
+            // The row is that of the call, which an annotation can make larger.
+            (
+                "(x: Int) : Int ! <Tick>",
+                let_t(
+                    "f",
+                    W,
+                    Some(ty("(x: Int) -> Unit ! <Tick>")),
+                    inst("lem", &["Int"], &[]),
+                    let_("y", O, app("f", &["x"]), a("x")),
+                ),
+                "E-309",
+            ),
+            // A once-only variable inside a function value.
+            (
+                "(h: FileH) : Int",
+                let_("y", O, fun(&[("u", W, "Unit")], close("h")), a("1")),
                 "E-309",
             ),
             (
@@ -1290,18 +1592,61 @@ fn references_and_holes() {
                 let_("r", W, new("x"), a("r")),
                 OK,
             ),
-            // (New) synthesises the content type: an Int is not a Nat there.
-            ("(x: Int) : Ref Nat ! <ST>", new("x"), "E-401"),
-            // (Exact)
+            // Where a type is expected, the content is checked against it, and an Int may be a Nat.
+            ("(x: Int) : Ref Nat ! <ST>", new("x"), OK),
+            ("(x: Int) : Ref Nat ! <ST>", new("5"), OK),
+            ("(x: Int) : Ref Nat", new("5"), "E-403"),
+            (
+                "(x: Int) : Int ! <ST>",
+                let_t("r", W, Some(ty("Ref Nat")), new("x"), get("r")),
+                OK,
+            ),
+            ("(p: (Nat, Nat)) : Ref (Int, Int) ! <ST>", new("p"), OK),
+            (
+                "(f: (n:1 Int) -> Int) : Ref ((n: Int) -> Int) ! <ST>",
+                new("f"),
+                OK,
+            ),
+            (
+                "(f: (n: Int) -> Int) : Ref ((n:1 Int) -> Int) ! <ST>",
+                new("f"),
+                "E-401",
+            ),
+            ("(x: Int) : Ref Unit ! <ST>", new("x"), "E-401"),
+            ("(x: Int) : Int ! <ST>", new("x"), "E-401"),
+            ("(r: Ref Int) : Ref (Ref Nat) ! <ST>", new("r"), "E-401"),
+            (
+                "(x: Int) : Bool ! <ST>",
+                let_t(
+                    "r",
+                    W,
+                    Some(Type::RefCell(Arc::new(ty("FileH")))),
+                    new("x"),
+                    a("true"),
+                ),
+                "E-308",
+            ),
+            // Without one, the content type is synthesised, and an Int is not a Nat there.
+            (
+                "(x: Int) : Ref Nat ! <ST>",
+                let_("r", W, new("x"), a("r")),
+                "E-401",
+            ),
+            (
+                "(p: (Nat, Nat)) : Ref (Int, Int) ! <ST>",
+                let_("r", W, new("p"), a("r")),
+                "E-401",
+            ),
+            // (Exact), which can be told from the others when the content type is synthesised.
             ("(x: Int) : Ref {v: Int | v = x} ! <ST>", new("x"), OK),
             (
                 "(x: Int) : Ref {v: Int | v = x + 1} ! <ST>",
-                let_("y", W, add("x", "1"), new("y")),
+                let_("y", W, add("x", "1"), let_("r", W, new("y"), a("r"))),
                 OK,
             ),
             (
                 "(x: Int) : Ref {v: Int | v = x + 2} ! <ST>",
-                let_("y", W, add("x", "1"), new("y")),
+                let_("y", W, add("x", "1"), let_("r", W, new("y"), a("r"))),
                 "E-401",
             ),
         ],
@@ -1446,7 +1791,47 @@ fn declarations_and_main() {
             ret: Arc::new(Type::UNIT),
             row: Row::default(),
         };
-        t(p, &|d| d.params[0].ty = f.clone(), "zero");
+        t(p, &|d| d.params[0].ty = f.clone(), "t");
+    });
+    // m fits t: 0 only at a type of ceiling w.
+    case("an erased file", "E-306", &|p| {
+        t(p, &|d| (d.params[0].m, d.params[0].ty) = (O, file()), "t");
+    });
+    case("a file used once", OK, &|p| {
+        t(
+            p,
+            &|d| (d.params[0].m, d.params[0].ty, d.body) = (I, file(), Arc::new(a("1"))),
+            "t",
+        );
+    });
+    case("an erased number", OK, &|p| {
+        t(p, &|d| (d.params[0].m, d.body) = (O, Arc::new(a("1"))), "t");
+    });
+    case("an erased type variable", OK, &|p| {
+        t(
+            p,
+            &|d| {
+                d.ty_params = vec![id("a")];
+                (d.params[0].m, d.params[0].ty) = (O, Type::Var(id("a")));
+                d.body = Arc::new(a("1"));
+            },
+            "t",
+        );
+    });
+    case("an erased file of a primitive", "E-306", &|p| {
+        p.prims.last_mut().unwrap().params[0].m = O
+    });
+    case("an erased file in a function type", "E-306", &|p| {
+        let f = Type::Fun {
+            params: vec![Param {
+                name: None,
+                m: O,
+                ty: file(),
+            }],
+            ret: Arc::new(Type::UNIT),
+            row: Row::default(),
+        };
+        t(p, &|d| d.params[0].ty = f.clone(), "t");
     });
     case("a list of files", "E-308", &|p| {
         t(p, &|d| d.params[0].ty = of("List", file()), "t")
@@ -1559,14 +1944,14 @@ fn declarations_and_main() {
 /// The search is over splits, and there are 2^k of them for k variables in both premises of a `let`.
 #[test]
 fn the_search_ends_soon() {
-    let sig = "(h: FileH, i: FileH, j: FileH, x:1 Int) : Unit ! <IO>";
-    let step = |v: &str, e: Term| then(app("@zero", &[v, "1"]), e);
+    let sig = "(h:1 Int, i:1 Int, j:1 Int) : Int";
+    let step = |v: &str, e: Term| then(app("@erase", &[v]), e);
     // Every variable occurs in every bound computation, erased, and is used at the end.
     let chain = |n: usize, last: Term| (0..n).fold(last, |e, _| step("h", step("i", step("j", e))));
-    let last = || then(close("h"), then(close("i"), then(close("j"), a("()"))));
+    let last = || then(a("h"), then(a("i"), then(a("j"), a("1"))));
     for (n, limit) in [(4, 2_000), (100, 30_000)] {
         let p = program(sig, chain(n, last()));
-        let q = program(sig, chain(n, then(close("h"), last())));
+        let q = program(sig, chain(n, then(a("h"), last())));
         let start = Instant::now();
         assert_eq!(slow::check(&p), Ok(()));
         assert_eq!(slow::check(&q).map_err(|r| r.code), Err("E-301"));

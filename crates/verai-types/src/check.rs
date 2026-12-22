@@ -478,8 +478,8 @@ impl<'a> Checker<'a> {
         for p in params {
             self.well_formed(&p.ty, at)?;
             let x = p.name.clone().unwrap_or_else(Id::wildcard);
-            if !p.m.leq(self.env.datas.ceil(&p.ty)) {
-                self.errors.push(above_ceiling(&x, p.m, &p.ty, at));
+            if !self.env.datas.fits(p.m, &p.ty) {
+                self.errors.push(unfit(&x, p.m, &p.ty, at));
             }
             self.push(&x, p.m, p.ty.clone(), at)?;
         }
@@ -680,8 +680,8 @@ impl<'a> Checker<'a> {
                 }
                 None => self.infer(rhs, eps)?,
             };
-            if !m.leq(self.env.datas.ceil(&t)) {
-                self.errors.push(above_ceiling(x, *m, &t, e.span));
+            if !self.env.datas.fits(*m, &t) {
+                self.errors.push(unfit(x, *m, &t, e.span));
             }
             if *m == Mult::Zero {
                 self.erased(rhs, &r, &used);
@@ -1039,10 +1039,10 @@ fn overuse(x: &Id, m: Mult, u: &Use) -> Diag {
     }
 }
 
-/// E-306, for the binder `x:m t`.
-pub(crate) fn above_ceiling(x: &Id, m: Mult, t: &Type, at: Span) -> Diag {
+/// E-306, for the binder `x:m t`, whose multiplicity does not fit its type.
+pub(crate) fn unfit(x: &Id, m: Mult, t: &Type, at: Span) -> Diag {
     let msg = format!(
-        "{} is bound at multiplicity {m}, and a value of the type `{}` can be used once",
+        "{} is bound at multiplicity {m}, and a value of the type `{}` can be used once: only 1 fits it",
         named(x),
         print::ty(t)
     );

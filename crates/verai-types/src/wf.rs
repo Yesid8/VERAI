@@ -1,6 +1,6 @@
 //! Well-formed types (C.1).
 
-use crate::check::{above_ceiling, once_only};
+use crate::check::{once_only, unfit};
 use crate::env::Env;
 use std::collections::HashSet;
 use verai_core::{Id, Mult, PTerm, Param, Pred, Row, RowKind, Type, print};
@@ -43,9 +43,9 @@ impl Scope<'_> {
         let mut names = HashSet::new();
         for p in ps {
             self.inner(&p.ty, bound)?;
-            if !p.m.leq(self.env.datas.ceil(&p.ty)) {
+            if !self.env.datas.fits(p.m, &p.ty) {
                 let x = p.name.clone().unwrap_or_else(Id::wildcard);
-                return Err(above_ceiling(&x, p.m, &p.ty, self.at));
+                return Err(unfit(&x, p.m, &p.ty, self.at));
             }
             if let Some(x) = p.name.as_ref().filter(|x| !x.is_wildcard()) {
                 if !names.insert(x) {

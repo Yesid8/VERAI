@@ -112,7 +112,7 @@ A **lemma** is a total function whose result type is `{u: Unit | phi}`. Its body
 - **Definitions** enter through `unfold`.
 - **Other lemmas** are called like any function.
 
-A lemma is used by calling it: `lemma(a, b); e` or, to make sure nothing runs, `let _:0 = lemma(a, b) in e`. A lemma call is a call to a total function with row `<>`, so it may be bound at multiplicity 0 (rule (Let)) and is then erased. Example E.6 proves that the length of an append is the sum of the lengths; example E.7 uses unfolding to establish sortedness of a two-element list.
+A lemma is used by calling it: `lemma(a, b); e` or, to say that only its conclusion matters, `let _:0 = lemma(a, b) in e`. A lemma call is a call to a total function with row `<>`, so it may be bound at multiplicity 0 (rule (Let)) and an implementation may then leave it out. Example E.6 proves that the length of an append is the sum of the lengths; example E.7 uses unfolding to establish sortedness of a two-element list.
 
 This replaces the Curry-Howard kernel that 5.0 named and never specified (RV-08). There is no Proof type, no proof-term syntax and no separate checker: a lemma is checked by the rules that check every other function.
 

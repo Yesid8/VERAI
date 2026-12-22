@@ -10,8 +10,8 @@
 //! - the type of a `let` with an annotation is the annotation, against which the bound computation is
 //!   checked (C.9);
 //! - the row of a judgement `e <= t` is the least one, which every other one contains;
-//! - the result type of a function value is the one expected or, in synthesis position, the least
-//!   one ([`Goal::Least`]);
+//! - the result type of a function value is the one expected or, in synthesis position, the one that
+//!   its body synthesises;
 //! - the type arguments of a constructor come from the expected type (A.7, step 7).
 //!
 //! Which code a program with several faults gets is not said by the rules. Here: that of the first
@@ -89,6 +89,8 @@ struct Bind {
     m: Mult,
     why: Why,
     ty: Rc<Type>,
+    /// Bound by a `let` directly to an instantiation of this definition.
+    inst: Option<Id>,
 }
 
 type Gamma = Vec<Bind>;
@@ -535,104 +537,6 @@ fn same(a: &Type, b: &Type) -> bool {
     }
 }
 
-/// The least type above both (`up`), or the greatest below both. For [`Goal::Least`].
-fn bound(a: &Type, b: &Type, up: bool) -> R<Type> {
-    if same(a, b) {
-        return Ok(a.clone());
-    }
-    match (bare(a), bare(b)) {
-        (Type::Pair(a1, a2), Type::Pair(b1, b2)) => Ok(Type::Pair(
-            Arc::new(bound(a1, b1, up)?),
-            Arc::new(bound(a2, b2, up)?),
-        )),
-        (
-            Type::Fun {
-                params: ps,
-                ret: s,
-                row: e,
-            },
-            Type::Fun {
-                params: qs,
-                ret: s2,
-                row: e2,
-            },
-        ) if ps.len() == qs.len() => {
-            let (mut sa, mut sb) = (Subst::default(), Subst::default());
-            let mut params = vec![];
-            for (p, q) in ps.iter().zip(qs) {
-                let ty = bound(&sa.ty(&p.ty), &sb.ty(&q.ty), !up)?;
-                let m = if up == p.m.leq(q.m) { q.m } else { p.m };
-                let x = fresh("x");
-                for (s, n) in [(&mut sa, &p.name), (&mut sb, &q.name)] {
-                    if let Some(n) = n {
-                        s.vars.push((n.clone(), PTerm::Var(x.clone())));
-                    }
-                }
-                params.push(Param {
-                    name: Some(x),
-                    m,
-                    ty,
-                });
-            }
-            let row = if up {
-                Eff::of(e).or(&Eff::of(e2)).row()?
-            } else {
-                let mut labels: Vec<Id> = vec![];
-                for l in &e.labels {
-                    if count(&labels, l) < count(&e2.labels, l) {
-                        labels.push(l.clone());
-                    }
-                }
-                Row {
-                    labels,
-                    tail: e.tail.clone().filter(|_| e.tail == e2.tail),
-                }
-            };
-            let ret = Arc::new(bound(&sa.ty(s), &sb.ty(s2), up)?);
-            Ok(Type::Fun { params, ret, row })
-        }
-        (a, b) if same(a, b) => Ok(a.clone()),
-        (a, b) => no(
-            "E-401",
-            format!("two branches of types {} and {}", show(a), show(b)),
-        ),
-    }
-}
-
-/// `t` outside the scope of `x`: a refinement that mentions `x` is forgotten.
-fn leave(t: Type, x: &Id) -> R<Type> {
-    fn go(t: &Type, x: &Id) -> Type {
-        match t {
-            Type::Refined { x: v, base, pred } if v != x && pred_mentions(pred, x) => go(base, x),
-            Type::Pair(a, b) => Type::Pair(Arc::new(go(a, x)), Arc::new(go(b, x))),
-            Type::Fun { params, ret, row } => {
-                let params = params.iter().map(|p| Param {
-                    ty: go(&p.ty, x),
-                    ..p.clone()
-                });
-                let (params, ret) = (params.collect(), Arc::new(go(ret, x)));
-                Type::Fun {
-                    params,
-                    ret,
-                    row: row.clone(),
-                }
-            }
-            _ => t.clone(),
-        }
-    }
-    if !ty_mentions(&t, x) {
-        return Ok(t);
-    }
-    let t = go(&t, x);
-    if ty_mentions(&t, x) {
-        return no(
-            "E-401",
-            format!("{} has no meaning outside the scope of {x}", show(&t)),
-        );
-    }
-    Ok(t)
-}
-
 fn show(t: &Type) -> String {
     verai_core::print::ty(t)
 }
@@ -714,21 +618,8 @@ const INT: Type = Type::Base(BaseTy::Int);
 const BOOL: Type = Type::Base(BaseTy::Bool);
 const STR: Type = Type::Base(BaseTy::Str);
 
-/// What an expression in checking position is checked against.
-#[derive(Clone, Copy)]
-enum Goal<'a> {
-    /// This type.
-    Is(&'a Type),
-    /// The least type that it has. Only for the body of a function value in synthesis position: (Abs)
-    /// asks for `e <= s` and nothing says which s.
-    Least,
-}
-
 /// The types that an expression synthesises, the first one the least, and its row.
 type Synth = (Vec<Type>, Eff);
-
-/// The type of the goal, and the least row.
-type Typed = (Type, Eff);
 
 /// The premises of a rule: `run(i, Gamma_i')`, where `Gamma_i'` is the part of the context that the
 /// i-th premise gets, its factor not yet taken into account.
@@ -747,7 +638,7 @@ struct Slow<'p> {
     /// goal, depend only on the path.
     paths: HashMap<(u32, u32), u32>,
     /// What was found at a path with given multiplicities.
-    checked: HashMap<(u32, Vec<u8>), R<Typed>>,
+    checked: HashMap<(u32, Vec<u8>), R<Eff>>,
     synthesised: HashMap<(u32, Vec<u8>), R<Synth>>,
 }
 
@@ -891,7 +782,7 @@ impl<'p> Slow<'p> {
                 let n = inner.len();
                 for p in params {
                     self.wf(g, inner, &p.ty)?;
-                    self.within_ceiling(p.m, &p.ty)?;
+                    self.fits(p.m, &p.ty)?;
                     if let Some(x) = &p.name {
                         inner.push((x.clone(), self.refinable(&p.ty)));
                     }
@@ -1021,14 +912,15 @@ impl<'p> Slow<'p> {
         }
     }
 
-    /// `m <= ceil(t)`
-    fn within_ceiling(&self, m: Mult, t: &Type) -> R<()> {
-        if m.leq(self.ceil(t)) {
+    /// `m fits t`: m <= ceil(t), and if m = 0 then ceil(t) = w (2.2).
+    fn fits(&self, m: Mult, t: &Type) -> R<()> {
+        let c = self.ceil(t);
+        if m.leq(c) && (m != Mult::Zero || c == Mult::Many) {
             return Ok(());
         }
         no(
             "E-306",
-            format!("multiplicity {m} is above the ceiling of {}", show(t)),
+            format!("multiplicity {m} does not fit the type {}", show(t)),
         )
     }
 
@@ -1095,6 +987,7 @@ impl<'p> Slow<'p> {
             m,
             why: Why::Zero,
             ty: Rc::new(t),
+            inst: None,
         });
         uniq
     }
@@ -1327,7 +1220,7 @@ impl<'p> Slow<'p> {
             // (Var), (Lit), (Global)
             TermKind::Atom(a) => (vec![self.atom(g, a)?], pure),
             TermKind::Inst { def, tys, rows } => (vec![self.inst(g, def, tys, rows)?], pure),
-            TermKind::Fn { params, body } => (vec![self.abs(g, n, params, body, None)?], pure),
+            TermKind::Fn { params, body } => (self.abs(g, n, params, body, None)?, pure),
             TermKind::Con { ctor, args } => (vec![self.con(g, ctor, args, None)?], pure),
             TermKind::Pair(a, b) => (vec![self.pair(g, a, b)?], pure),
             TermKind::App { f, args } => {
@@ -1379,7 +1272,7 @@ impl<'p> Slow<'p> {
             TermKind::Let { .. } | TermKind::If { .. } | TermKind::Match { .. } => {
                 return no(
                     "E-205",
-                    "a let, an if or a match where a type must be synthesised",
+                    "a let, an if or a match where nothing gives the type",
                 );
             }
             TermKind::Handler { .. } => {
@@ -1407,7 +1300,7 @@ impl<'p> Slow<'p> {
     }
 
     /// (Abs). `goal` is the function type expected, if there is one: then s and eps are those of the
-    /// goal, which is what (Sub) with (S-Fun) asks for.
+    /// goal, which is what (Sub) with (S-Fun) asks for. If not, s is a type that the body synthesises.
     fn abs(
         &mut self,
         g: &Gamma,
@@ -1415,32 +1308,29 @@ impl<'p> Slow<'p> {
         params: &[Param],
         body: &Term,
         goal: Option<(&[Param], &Type, &Row)>,
-    ) -> R<Type> {
+    ) -> R<Vec<Type>> {
         // w * Gamma
         let mut g = unscale(Mult::Many, g, Why::Captured);
         let mut ps = vec![];
         for (i, p) in params.iter().enumerate() {
             let ty = self.written(&g, &p.ty)?;
-            self.within_ceiling(p.m, &ty)?;
+            self.fits(p.m, &ty)?;
             let wild = Id::wildcard();
-            let x = self.bind(
-                &mut g,
-                p.name.as_ref().unwrap_or(&wild),
-                p.m,
-                ty.clone(),
-                (n, i),
-            );
+            let x = p.name.as_ref().unwrap_or(&wild);
+            let x = self.bind(&mut g, x, p.m, ty.clone(), (n, i));
             let name = Some(if x.is_wildcard() { fresh("_") } else { x });
             ps.push(Param { name, m: p.m, ty });
         }
         let n = self.child(n, 0);
         let Some((qs, s, eps)) = goal else {
-            let (s, eff) = self.check(&g, body, n, Goal::Least, None)?;
-            return Ok(Type::Fun {
-                params: ps,
+            let (ss, eff) = self.synth(&g, body, n)?;
+            let row = eff.row()?;
+            let made = ss.into_iter().map(|s| Type::Fun {
+                params: ps.clone(),
                 ret: Arc::new(s),
-                row: eff.row()?,
+                row: row.clone(),
             });
+            return Ok(made.collect());
         };
         let same_name = |(p, q): (&Param, &Param)| {
             Some((
@@ -1454,12 +1344,12 @@ impl<'p> Slow<'p> {
             ..Subst::default()
         }
         .ty(s);
-        self.check(&g, body, n, Goal::Is(&s), Some(eps))?;
-        Ok(Type::Fun {
+        self.check(&g, body, n, &s, eps)?;
+        Ok(vec![Type::Fun {
             params: ps,
             ret: Arc::new(s),
             row: eps.clone(),
-        })
+        }])
     }
 
     /// (Con). `goal` gives the type arguments; without it the datatype must have no parameters.
@@ -1648,8 +1538,7 @@ impl<'p> Slow<'p> {
                 labels,
                 tail: row.tail.clone(),
             };
-            me.check(g, body, n, Goal::Is(arg), Some(&inner))
-                .map(|_| ())
+            me.check(g, body, n, arg, &inner).map(|_| ())
         })?;
         match &h {
             Type::Hnd { ret, row, .. } => Ok(((**ret).clone(), Eff::of(row))),
@@ -1704,51 +1593,44 @@ impl<'p> Slow<'p> {
     // -----------------------------------------------------------------------------------------
     // Checking: Gamma |- e <= t ! eps
 
-    /// The type is that of the goal, or the one found for [`Goal::Least`]. `eps` is the row allowed, if
-    /// there is a limit; the row given back is the least one.
-    fn check(
-        &mut self,
-        g: &Gamma,
-        e: &Term,
-        n: u32,
-        goal: Goal,
-        eps: Option<&Row>,
-    ) -> R<(Type, Eff)> {
+    /// Gives back the least row of `e`, which is within `eps`.
+    fn check(&mut self, g: &Gamma, e: &Term, n: u32, t: &Type, eps: &Row) -> R<Eff> {
         if children(e).is_empty() {
-            return self.check_now(g, e, n, goal, eps);
+            return self.check_now(g, e, n, t, eps);
         }
         let key = (n, self.mults(g, e));
         if let Some(r) = self.checked.get(&key) {
             return r.clone();
         }
-        let r = self.check_now(g, e, n, goal, eps);
+        let r = self.check_now(g, e, n, t, eps);
         self.checked.insert(key, r.clone());
         r
     }
 
-    fn check_now(
-        &mut self,
-        g: &Gamma,
-        e: &Term,
-        n: u32,
-        goal: Goal,
-        eps: Option<&Row>,
-    ) -> R<(Type, Eff)> {
+    fn check_now(&mut self, g: &Gamma, e: &Term, n: u32, t: &Type, eps: &Row) -> R<Eff> {
         let pure = Eff::default();
-        match (&e.kind, goal) {
-            (TermKind::Let { .. }, _) => self.let_(g, e, n, goal, eps),
-            (TermKind::If { c, t, e }, _) => self.if_(g, n, (c, t, e), goal, eps),
-            (TermKind::Match { scrut, arms }, _) => self.match_(g, n, scrut, arms, goal, eps),
-            (TermKind::Handler { effect, ret, ops }, Goal::Is(t)) => {
+        match &e.kind {
+            TermKind::Let { .. } => self.let_(g, e, n, t, eps),
+            TermKind::If { c, t: e1, e: e2 } => self.if_(g, n, (c, e1, e2), t, eps),
+            TermKind::Match { scrut, arms } => self.match_(g, n, scrut, arms, t, eps),
+            TermKind::Handler { effect, ret, ops } => {
                 self.handler(g, n, effect, ret, ops, t)?;
-                Ok((t.clone(), pure))
+                Ok(pure)
             }
-            // The rules below synthesise, and (Sub) follows. What the goal says decides a guess.
-            (TermKind::Con { ctor, args }, Goal::Is(t)) => {
+            // (New), its checking form.
+            TermKind::New(a) if matches!(bare(t), Type::RefCell(_)) => {
+                if let Type::RefCell(s) = bare(t) {
+                    self.atom_is(g, a, s)?;
+                    self.copyable(s)?;
+                }
+                self.sub_row(Eff::one("ST"), eps)
+            }
+            // The rules below synthesise, and (Sub) follows. What is expected decides a guess.
+            TermKind::Con { ctor, args } => {
                 subtype(&self.con(g, ctor, args, Some(t))?, t)?;
-                Ok((t.clone(), pure))
+                Ok(pure)
             }
-            (TermKind::Fn { params, body }, Goal::Is(t)) => {
+            TermKind::Fn { params, body } => {
                 let Type::Fun {
                     params: qs,
                     ret,
@@ -1760,51 +1642,32 @@ impl<'p> Slow<'p> {
                         format!("(Abs) a function value against {}", show(t)),
                     );
                 };
-                subtype(&self.abs(g, n, params, body, Some((qs, ret, row)))?, t)?;
-                Ok((t.clone(), pure))
-            }
-            (TermKind::New(a), Goal::Is(t)) => {
-                let ts = self.new_ref(g, a, true)?;
-                if !ts.iter().any(|s| sub(s, t)) {
-                    subtype(&ts[0], t)?;
-                }
-                self.sub_row(Eff::one("ST"), eps).map(|e| (t.clone(), e))
+                let ts = self.abs(g, n, params, body, Some((qs, ret, row)))?;
+                ts.iter().try_for_each(|s| subtype(s, t))?;
+                Ok(pure)
             }
             // (Sub)
             _ => {
                 let (ts, eff) = self.synth(g, e, n)?;
-                let t = match goal {
-                    Goal::Least => ts[0].clone(),
-                    Goal::Is(t) => {
-                        subtype(&ts[0], t)?;
-                        t.clone()
-                    }
-                };
-                self.sub_row(eff, eps).map(|e| (t, e))
+                if !ts.iter().any(|s| sub(s, t)) {
+                    subtype(&ts[0], t)?;
+                }
+                self.sub_row(eff, eps)
             }
         }
     }
 
     /// `eps' <= eps`
-    fn sub_row(&self, e: Eff, eps: Option<&Row>) -> R<Eff> {
-        match eps {
-            Some(r) if !e.within(r) => {
-                let max = verai_core::print::row(r);
-                no("E-403", format!("(Sub) effects {:?} in the row {max}", e))
-            }
-            _ => Ok(e),
+    fn sub_row(&self, e: Eff, eps: &Row) -> R<Eff> {
+        if e.within(eps) {
+            return Ok(e);
         }
+        let max = verai_core::print::row(eps);
+        no("E-403", format!("(Sub) effects {:?} in the row {max}", e))
     }
 
     /// (Let)
-    fn let_(
-        &mut self,
-        g: &Gamma,
-        e: &Term,
-        n: u32,
-        goal: Goal,
-        eps: Option<&Row>,
-    ) -> R<(Type, Eff)> {
+    fn let_(&mut self, g: &Gamma, e: &Term, n: u32, t2: &Type, eps: &Row) -> R<Eff> {
         let TermKind::Let {
             x,
             m,
@@ -1818,7 +1681,7 @@ impl<'p> Slow<'p> {
         let uses = [self.free(rhs), self.free_under(body, &[x])];
         let (n1, n2) = (self.child(n, 0), self.child(n, 1));
         let mut one: Synth = (vec![], Eff::default());
-        let mut two = None;
+        let mut two = Eff::default();
         self.split(g, &uses, 0, &mut |me, i, g| {
             if i == 0 {
                 // m0 * Gamma1 |- e1 => t1 ! eps1, with m0 = 0 if m = 0, else m0 = 1.
@@ -1832,15 +1695,15 @@ impl<'p> Slow<'p> {
                     None => me.synth(&g1, rhs, n1)?,
                     Some(t) => {
                         let t = me.written(&g1, t)?;
-                        let (t, eff) = me.check(&g1, rhs, n1, Goal::Is(&t), eps)?;
+                        let eff = me.check(&g1, rhs, n1, &t, eps)?;
                         (vec![t], eff)
                     }
                 };
                 // eps1 <= eps
                 me.sub_row(one.1.clone(), eps)?;
-                one.0.iter().try_for_each(|t1| me.within_ceiling(*m, t1))?;
+                one.0.iter().try_for_each(|t1| me.fits(*m, t1))?;
                 return if *m == Mult::Zero {
-                    me.erasable(g, rhs)
+                    me.erasable(g, rhs, &one.1)
                 } else {
                     Ok(())
                 };
@@ -1851,16 +1714,16 @@ impl<'p> Slow<'p> {
             let mut failed = None;
             for (j, t1) in one.0.iter().enumerate() {
                 let mut g2 = g2.clone();
-                let y = me.bind(&mut g2, x, *m, t1.clone(), (n, 0));
+                me.bind(&mut g2, x, *m, t1.clone(), (n, 0));
+                if let (TermKind::Inst { def, .. }, Some(b)) = (&rhs.kind, g2.last_mut())
+                    && b.name == *x
+                {
+                    b.inst = Some(def.clone());
+                }
                 let nj = me.child(n2, j);
-                match me.check(&g2, body, nj, goal, eps) {
-                    Ok((t2, eff)) => {
-                        let t2 = if let Goal::Least = goal {
-                            leave(t2, &y)?
-                        } else {
-                            t2
-                        };
-                        two = Some((t2, eff));
+                match me.check(&g2, body, nj, t2, eps) {
+                    Ok(eff) => {
+                        two = eff;
                         return Ok(());
                     }
                     Err(e) => failed = failed.or(Some(e)),
@@ -1868,27 +1731,29 @@ impl<'p> Slow<'p> {
             }
             failed.map_or(Ok(()), Err)
         })?;
-        match two {
-            Some((t2, eff)) => Ok((t2, one.1.or(&eff))),
-            None => no("E-903", "(Let) without a type"),
-        }
+        Ok(one.1.or(&two))
     }
 
-    /// The condition of (Let) for m = 0: `e1` is a value (B.1) or a call of a total definition with row
-    /// `<>`, and none of its free variables has a type of ceiling 1. An atom counts as a value: it is
-    /// one when the machine gets there.
-    fn erasable(&mut self, g: &Gamma, e1: &Term) -> R<()> {
+    /// The condition of (Let) for m = 0, after the list below the rule: `e1` is a value or a call of a
+    /// total definition with row `<>`, and none of its free variables has a type of ceiling 1. The row
+    /// is that of the call, `eps1`.
+    fn erasable(&mut self, g: &Gamma, e1: &Term, eps1: &Eff) -> R<()> {
+        let total = |f: &Id| self.def(f).is_some_and(|d| d.total);
         let ok = match &e1.kind {
             TermKind::Atom(_)
+            | TermKind::Inst { .. }
             | TermKind::Fn { .. }
+            | TermKind::Handler { .. }
             | TermKind::Pair(..)
-            | TermKind::Handler { .. } => true,
-            TermKind::Con { ctor, .. } => self.ctor(ctor).is_some_and(|(d, _)| !d.affine),
-            TermKind::App {
-                f: Atom::Global(f), ..
-            } => self
-                .def(f)
-                .is_some_and(|d| d.total && d.row == Row::default()),
+            | TermKind::Con { .. } => true,
+            TermKind::App { f, .. } => {
+                let called = match f {
+                    Atom::Global(f) => Some(f),
+                    Atom::Var(x) => lookup(g, x).and_then(|b| b.inst.as_ref()),
+                    Atom::Lit(_) => None,
+                };
+                called.is_some_and(total) && eps1.within(&Row::default())
+            }
             _ => false,
         };
         if !ok {
@@ -1913,27 +1778,27 @@ impl<'p> Slow<'p> {
         &mut self,
         g: &Gamma,
         n: u32,
-        (c, t, e): (&Atom, &Term, &Term),
-        goal: Goal,
-        eps: Option<&Row>,
-    ) -> R<(Type, Eff)> {
-        let mut both: BTreeSet<Id> = (*self.free(t)).clone();
-        both.extend(self.free(e).iter().cloned());
-        let mut out = None;
+        (c, e1, e2): (&Atom, &Term, &Term),
+        t: &Type,
+        eps: &Row,
+    ) -> R<Eff> {
+        let mut both: BTreeSet<Id> = (*self.free(e1)).clone();
+        both.extend(self.free(e2).iter().cloned());
+        let mut out = Eff::default();
         self.split(g, &[atom_names(c), Rc::new(both)], 0, &mut |me, i, g| {
             if i == 0 {
                 return me.atom_is(g, c, &BOOL);
             }
             // Both branches in the same Gamma2.
-            out = None;
-            for (j, b) in [t, e].into_iter().enumerate() {
+            out = Eff::default();
+            for (j, b) in [e1, e2].into_iter().enumerate() {
                 let nj = me.child(n, j);
-                let r = me.check(g, b, nj, goal, eps)?;
-                out = Some(meet(out.take(), r, goal)?);
+                let eff = me.check(g, b, nj, t, eps)?;
+                out = std::mem::take(&mut out).or(&eff);
             }
             Ok(())
         })?;
-        out.map_or_else(|| no("E-903", "(If) without a type"), Ok)
+        Ok(out)
     }
 
     /// (Match), (MatchPair), (MatchLit)
@@ -1943,9 +1808,9 @@ impl<'p> Slow<'p> {
         n: u32,
         scrut: &Atom,
         arms: &[Arm],
-        goal: Goal,
-        eps: Option<&Row>,
-    ) -> R<(Type, Eff)> {
+        t: &Type,
+        eps: &Row,
+    ) -> R<Eff> {
         let mut all = BTreeSet::new();
         for a in arms {
             let xs: Vec<&Id> = match &a.pat {
@@ -1956,7 +1821,7 @@ impl<'p> Slow<'p> {
             all.extend(self.free_under(&a.body, &xs).iter().cloned());
         }
         let mut binders: Vec<Vec<(Id, Type)>> = vec![];
-        let mut out = None;
+        let mut out = Eff::default();
         self.split(g, &[atom_names(scrut), Rc::new(all)], 0, &mut |me, i, g| {
             if i == 0 {
                 let t = me.atom(g, scrut)?;
@@ -1964,30 +1829,19 @@ impl<'p> Slow<'p> {
                 return Ok(());
             }
             // All arms in the same Gamma2, and each variable at the ceiling of its type.
-            out = None;
+            out = Eff::default();
             for (j, a) in arms.iter().enumerate() {
                 let mut g = g.clone();
-                let mut ys = vec![];
                 let nj = me.child(n, j);
                 for (k, (x, u)) in binders[j].iter().enumerate() {
-                    ys.push(me.bind(&mut g, x, me.ceil(u), u.clone(), (nj, k)));
+                    me.bind(&mut g, x, me.ceil(u), u.clone(), (nj, k));
                 }
-                let (mut t, eff) = me.check(&g, &a.body, nj, goal, eps)?;
-                if let Goal::Least = goal {
-                    for y in &ys {
-                        t = leave(t, y)?;
-                    }
-                }
-                out = Some(meet(out.take(), (t, eff), goal)?);
+                let eff = me.check(&g, &a.body, nj, t, eps)?;
+                out = std::mem::take(&mut out).or(&eff);
             }
             Ok(())
         })?;
-        match (out, goal) {
-            (Some(r), _) => Ok(r),
-            // A datatype without constructors and a match without arms.
-            (None, Goal::Is(t)) => Ok((t.clone(), Eff::default())),
-            (None, Goal::Least) => no("E-205", "(Match) without arms has no type of its own"),
-        }
+        Ok(out)
     }
 
     /// Which of the match rules applies to a scrutinee of type `t`, and what each arm binds.
@@ -2143,7 +1997,7 @@ impl<'p> Slow<'p> {
         let mut gr = g.clone();
         let nr = self.child(n, 0);
         self.bind(&mut gr, &ret.0, self.ceil(t), (**t).clone(), (nr, 0));
-        self.check(&gr, &ret.1, nr, Goal::Is(t2), Some(eps))?;
+        self.check(&gr, &ret.1, nr, t2, eps)?;
         let (kappa, km) = if decl.multishot {
             (Kappa::Many, Mult::Many)
         } else {
@@ -2169,7 +2023,7 @@ impl<'p> Slow<'p> {
                 },
                 (nj, 1),
             );
-            self.check(&gj, &c.body, nj, Goal::Is(t2), Some(eps))?;
+            self.check(&gj, &c.body, nj, t2, eps)?;
         }
         Ok(())
     }
@@ -2279,8 +2133,7 @@ impl<'p> Slow<'p> {
             self.bind(&mut g, p.name.as_ref().unwrap_or(&wild), p.m, t, (0, i));
         }
         let s = renaming(&g).ty(&d.ret);
-        self.check(&g, &d.body, 0, Goal::Is(&s), Some(&d.row))
-            .map(|_| ())
+        self.check(&g, &d.body, 0, &s, &d.row).map(|_| ())
     }
 
     /// (Main). With no parameters written, `main` has one of type Unit (A.2).
@@ -2422,21 +2275,6 @@ fn result(g: &Gamma, fty: &Type, args: &[Atom]) -> (Type, Eff) {
             (earlier(g, params, args, args.len()).ty(ret), Eff::of(row))
         }
         _ => (Type::UNIT, Eff::default()),
-    }
-}
-
-/// The type and the row of a computation with alternatives, given those of the ones so far.
-fn meet(so_far: Option<(Type, Eff)>, (t, e): (Type, Eff), goal: Goal) -> R<(Type, Eff)> {
-    match so_far {
-        None => Ok((t, e)),
-        Some((s, d)) => {
-            let t = if let Goal::Least = goal {
-                bound(&s, &t, true)?
-            } else {
-                t
-            };
-            Ok((t, d.or(&e)))
-        }
     }
 }
 

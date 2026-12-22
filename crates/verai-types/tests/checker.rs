@@ -558,7 +558,7 @@ fn uses_and_multiplicities() {
             bind("g", Mult::One, at(var("h")), then(close("g"), close("h"))),
             "E-301",
         ),
-        ("(h:0 FileH) : Unit ! <IO>", close("h"), "E-302"),
+        ("(n:0 Int) : Int", at(var("n")), "E-302"),
         // Multiplicity 0.
         (
             "(n: Int) : Int",
@@ -583,7 +583,7 @@ fn uses_and_multiplicities() {
         (
             "(h: FileH) : Int",
             bind("z", Mult::Zero, at(var("h")), one()),
-            "E-309",
+            "E-306 E-309",
         ),
         // The gate: a value of multiplicity 1 is not used after an operation that may return twice.
         (
@@ -642,9 +642,16 @@ fn uses_and_multiplicities() {
     }
 }
 
-/// S-10: neither a definition nor a primitive can say that it uses a once-only parameter many times.
+/// S-10: neither a definition nor a primitive can say that it uses a once-only parameter many times,
+/// nor that it does not use it at all (D-025).
 #[test]
 fn s10_a_parameter_has_at_most_the_ceiling_of_its_type() {
+    for m in [Mult::Many, Mult::Zero] {
+        the_parameter_does_not_fit(m);
+    }
+}
+
+fn the_parameter_does_not_fit(m: Mult) {
     let src = "def f(h: FileH) : Unit ! <IO> = closeFile(h)\ndef main() : Unit = ()";
     let mut p = verai_elab::program("", &[src])
         .expect("it elaborates")
@@ -656,16 +663,22 @@ fn s10_a_parameter_has_at_most_the_ceiling_of_its_type() {
     };
     let mut q = p.clone();
     let f = q.defs.iter_mut().find(|d| d.id.as_str() == "f").expect("f");
-    f.params[0].m = Mult::Many;
-    assert_eq!(codes(&q), ["E-306"]);
+    f.params[0].m = m;
+    // At 0 the body, which closes the file, is an error too.
+    let want: &[&str] = if m == Mult::Zero {
+        &["E-306", "E-302"]
+    } else {
+        &["E-306"]
+    };
+    assert_eq!(codes(&q), want);
     // Without `f`, whose call of it would be another error.
     p.defs.retain(|d| d.id.as_str() != "f");
     let close = p.prims.iter_mut().find(|q| q.id.as_str() == "closeFile");
-    close.expect("closeFile").params[0].m = Mult::Many;
+    close.expect("closeFile").params[0].m = m;
     assert_eq!(codes(&p), ["E-306"]);
     // The same for a primitive that a host declares (H.5).
-    let host = "primitive peek(h:w FileH) : Int ! <IO>";
-    let Err(ps) = verai_elab::check(host, &[src]) else {
+    let host = format!("primitive peek(h:{m} FileH) : Int ! <IO>");
+    let Err(ps) = verai_elab::check(&host, &[src]) else {
         panic!("{host} is accepted")
     };
     let text = format!("{ps:?}");

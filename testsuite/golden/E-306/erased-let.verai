@@ -1,0 +1,7 @@
+-- Golden test of E-306 (Multiplicity of a binder that does not fit its type: above the ceiling of the type, or 0 at a once-only type, F.5): a once-only value bound at multiplicity 0 (D-025).
+-- EXPECTED: E-306
+-- AT: 6:3
+affine type Token = Token(Int)
+def f() : Int =
+  let z:0 = Token(0) in
+  1

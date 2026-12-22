@@ -123,7 +123,7 @@ codes! {
     E301 = "E-301", Usage, "Variable used more often than its multiplicity allows";
     E302 = "E-302", Usage, "Multiplicity-0 variable used at runtime";
     E305 = "E-305", Usage, "A binder of multiplicity 1 is used after an operation that may be multishot (the gate of rule (Let)); the message names the operation or call and the variable";
-    E306 = "E-306", Usage, "Multiplicity annotation above the ceiling of the binder's type";
+    E306 = "E-306", Usage, "Multiplicity of a binder that does not fit its type: above the ceiling of the type, or 0 at a once-only type";
     E307 = "E-307", Usage, "A function value or handler captures a binder of multiplicity 1";
     E308 = "E-308", Usage, "Once-only type where an unrestricted type is required: type argument, content of `Ref`, or field of a datatype not declared `affine`";
     E309 = "E-309", Usage, "Multiplicity-0 `let` whose bound computation is neither a value nor a call of a total definition with row `<>`, or has a free variable of a once-only type";

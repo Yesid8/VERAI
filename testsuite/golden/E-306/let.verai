@@ -1,4 +1,4 @@
--- Golden test of E-306 (Multiplicity annotation above the ceiling of the binder's type, F.5): a file bound at multiplicity w (E.3).
+-- Golden test of E-306 (Multiplicity of a binder that does not fit its type: above the ceiling of the type, or 0 at a once-only type, F.5): a file bound at multiplicity w (E.3).
 -- EXPECTED: E-306
 -- AT: 5:3
 def f(cap: Cap[FS]) : Unit ! <IO> =

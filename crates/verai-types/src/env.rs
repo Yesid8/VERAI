@@ -111,6 +111,12 @@ impl Datas {
         Some((d, d.ctors.as_ref()?.get(*i)?))
     }
 
+    /// `m fits t` (2.2): `m` is not above the ceiling of `t`, and is 0 only if the ceiling is w.
+    pub fn fits(&self, m: Mult, t: &Type) -> bool {
+        let ceil = self.ceil(t);
+        m.leq(ceil) && (m != Mult::Zero || ceil == Mult::Many)
+    }
+
     /// The usage ceiling of a type (Definition 2.2).
     pub fn ceil(&self, t: &Type) -> Mult {
         let mut t = t;

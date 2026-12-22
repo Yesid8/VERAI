@@ -26,6 +26,23 @@ jobs:
       - name: veraic doc-check
         run: cargo run --quiet --locked -p veraic -- doc-check
 
+  # The test of the tests (H.8): with a safety rule of the checker switched off, DT-2 or PT-4 fails.
+  rules-off:
+    name: each safety rule is tested (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/4", "2/4", "3/4", "4/4"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: tools/rules_off.py
+        run: python3 tools/rules_off.py --part ${{ matrix.part }}
+
   grammar:
     name: grammar recognisers
     runs-on: ubuntu-latest

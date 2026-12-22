@@ -150,8 +150,8 @@ impl Mutator<'_> {
         *self.r.pick(&Mult::ALL)
     }
 
-    /// Changes `p` in one place. The definitions of the prologue, before `first`, stay as they are,
-    /// but not the other declarations.
+    /// Changes `p` in one place. Of the definitions of the prologue, before `first`, only the kinds
+    /// of the row variables change; the other declarations can change too.
     pub fn program(&mut self, p: &mut Program, first: usize) {
         let i = first + self.r.below(p.defs.len() - first);
         match self.r.below(24) {
@@ -168,7 +168,12 @@ impl Mutator<'_> {
                 p.datas[d].affine ^= true;
             }
             2 => {
-                if let Some((_, k)) = p.defs[i].row_params.first_mut() {
+                // An instance that gave a multishot row to the variable is then E-407.
+                let of: Vec<usize> = (0..p.defs.len())
+                    .filter(|&i| !p.defs[i].row_params.is_empty())
+                    .collect();
+                let d = *self.r.pick(&of);
+                if let Some((_, k)) = p.defs[d].row_params.first_mut() {
                     *k = match k {
                         RowKind::OneShot => RowKind::MultiShot,
                         RowKind::MultiShot => RowKind::OneShot,

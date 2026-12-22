@@ -21,7 +21,6 @@ total def renew(t: Token) : Token = match t with | Token(n) => Token(n + 1) | Bu
 total def spend(p: Purse) : Int = match p with | Purse(t, n) => eat(t) + n end
 total def mint(n: Int) : Token = Token(n)
 total def made(n: Int) : Int = eat(Token(n)) + eat(renew(Token(n)))
-total def ghost(t:0 Token, n: Int) : Int = n
 total def plain(n:0 Int, m: Int) : Int = m
 def id[a](x: a) : a = x
 total def same[a](x: a) : a = x
@@ -950,9 +949,17 @@ impl Gen<'_> {
                 let t = self.leaf(&Ty::Token)?;
                 (format!("eat({t})"), Ty::Int)
             }
-            1 => (format!("made({n})"), Ty::Int),
+            1 => {
+                self.note("an erased call of a total definition that matches on an affine type");
+                (format!("made({n})"), Ty::Int)
+            }
             2 => (format!("same[Int]({n})"), Ty::Int),
-            3 => (format!("mint({n})"), Ty::Token),
+            // Multiplicity 0 does not fit a once-only type, and this one is not accepted.
+            3 if self.r.one_in(6) => (format!("mint({n})"), Ty::Token),
+            3 => (
+                format!("({n}, true)"),
+                Ty::Pair(Box::new(Ty::Int), Box::new(Ty::Bool)),
+            ),
             4 => (format!("plain({n}, {n})"), Ty::Int),
             _ => {
                 let f = self.function(&Ty::Token, false, &Ty::Int, &Eff::default())?;
@@ -975,19 +982,15 @@ impl Gen<'_> {
 
     /// A call that is given a variable at multiplicity 0, which it may not use.
     fn ghost(&mut self) -> Option<(String, Ty)> {
-        let vars = self
-            .env
-            .iter()
-            .filter(|v| matches!(v.ty, Ty::Token | Ty::Int));
-        let vars: Vec<(String, Ty)> = vars.map(|v| (v.name.clone(), v.ty.clone())).collect();
+        let vars = self.env.iter().filter(|v| v.ty == Ty::Int);
+        let vars: Vec<String> = vars.map(|v| v.name.clone()).collect();
         if vars.is_empty() {
             return None;
         }
-        let (x, t) = self.r.pick(&vars).clone();
+        let x = self.r.pick(&vars).clone();
         let n = self.leaf(&Ty::Int)?;
         self.note("an argument of multiplicity 0");
-        let f = if t == Ty::Token { "ghost" } else { "plain" };
-        Some((format!("{f}({x}, {n})"), Ty::Int))
+        Some((format!("plain({x}, {n})"), Ty::Int))
     }
 
     /// The last expression of a body. Its type is written if it may not be known from it.

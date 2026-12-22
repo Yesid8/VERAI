@@ -244,7 +244,11 @@ fn pt1_pt2_pt4_generated_programs() {
             ("a reference", 100),
             ("a resumption of a one-shot continuation", 6),
             ("a written multiplicity 1", 90),
-            ("an argument of multiplicity 0", 140),
+            ("an argument of multiplicity 0", 100),
+            (
+                "an erased call of a total definition that matches on an affine type",
+                80,
+            ),
             ("an instantiation", 120),
             ("main allocates and does input or output", 180),
         ],

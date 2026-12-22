@@ -61,15 +61,15 @@ impl<'a> Elab<'a> {
         }
     }
 
-    /// The multiplicity of a parameter of the type `t`: what is written, which may not be above the
-    /// ceiling (E-306), or the ceiling.
+    /// The multiplicity of a parameter of the type `t`: what is written, which must fit the
+    /// type (E-306, 2.2), or the ceiling.
     fn param_mult(&mut self, m: Option<&ast::MultAnn>, t: &Type) -> Mult {
         let ceil = self.ceil(t);
         let Some(m) = m else { return ceil };
         let written = mult(m.mult);
-        if !written.leq(ceil) {
+        if !written.leq(ceil) || (written == Mult::Zero && ceil == Mult::One) {
             let msg = format!(
-                "the multiplicity {written} is written here, and a value of the type `{}` can be used once",
+                "the multiplicity {written} is written here, and a value of the type `{}` can be used once: only 1 fits it",
                 show(t)
             );
             let at = self.place(m.span);

@@ -9,7 +9,8 @@ The rules are switched off in a copy of the workspace, under target/, by replaci
 source. The checker itself has no switch. If a piece is not found exactly once, the script stops, so a
 change to the checker cannot leave a rule untested without a word.
 
-usage: python3 tools/rules_off.py [RULE ...]
+usage: python3 tools/rules_off.py [--part K/N] [RULE ...]
+`--part K/N` tests one of N parts of the rules, in a copy of its own, so that parts can run at once.
 Exit status: 0 if every rule is tested, 1 if one is not, 2 if the script cannot run.
 """
 
@@ -26,15 +27,21 @@ COPY = ROOT / "target" / "rules-off"
 CHECK = "crates/verai-types/src/check.rs"
 USAGE = "crates/verai-types/src/usage.rs"
 WF = "crates/verai-types/src/wf.rs"
+ENV = "crates/verai-types/src/env.rs"
 
 # What is switched off, and how: (file, piece, replacement) with each piece once in its file.
 RULES = {
-    "ceilings": [  # (Let): m <= ceil(t)
-        (CHECK, "if !m.leq(self.env.datas.ceil(&t)) {", "if false && !m.leq(self.env.datas.ceil(&t)) {"),
+    "ceilings": [  # (Let): m <= ceil(t), the first half of `m fits t`
+        (CHECK, "if !self.env.datas.fits(*m, &t) {", "if *m == Mult::Zero && !self.env.datas.fits(*m, &t) {"),
     ],
     "ceilings-of-parameters": [  # C.1: m <= ceil(t) in definitions, primitives and function types (S-10)
-        (CHECK, "if !p.m.leq(self.env.datas.ceil(&p.ty)) {", "if false {"),
-        (WF, "if !p.m.leq(self.env.datas.ceil(&p.ty)) {", "if false {"),
+        (CHECK, "if !self.env.datas.fits(p.m, &p.ty) {",
+         "if p.m == Mult::Zero && !self.env.datas.fits(p.m, &p.ty) {"),
+        (WF, "if !self.env.datas.fits(p.m, &p.ty) {",
+         "if p.m == Mult::Zero && !self.env.datas.fits(p.m, &p.ty) {"),
+    ],
+    "erased-is-not-once-only": [  # `m fits t`, the second half: m = 0 only if ceil(t) = w
+        (ENV, "m.leq(ceil) && (m != Mult::Zero || ceil == Mult::Many)", "m.leq(ceil)"),
     ],
     "once-only-type-arguments": [  # C.1, (Inst), (New): ceil(t) = w
         (WF, "if self.env.datas.ceil(t) == Mult::Many {", "if true {"),
@@ -146,11 +153,30 @@ def run_tests():
     return {t for t, v in results.items() if v == "FAILED"}
 
 
-def main():
-    names = sys.argv[1:] or list(RULES)
+def arguments():
+    """The rules to switch off. A part has a copy of its own."""
+    global COPY
+    names, part = sys.argv[1:], None
+    if names[:1] == ["--part"]:
+        part = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", names[1] if len(names) > 1 else "")
+        if not part or int(part[1]) > int(part[2]):
+            fail("--part wants K/N, with K from 1 to N")
+        names = names[2:]
+    names = names or list(RULES)
     for n in names:
         if n not in RULES:
             fail(f"there is no rule `{n}`; there are: {', '.join(RULES)}")
+    if part:
+        k, n = int(part[1]), int(part[2])
+        names = names[k - 1::n]
+        COPY = COPY.with_name(f"rules-off-{k}")
+    if not names:
+        fail("there is no rule in this part")
+    return names
+
+
+def main():
+    names = arguments()
     changed = {n: switched_off(RULES[n]) for n in names}  # every piece is looked for before any build
     if shutil.which("cargo") is None:
         fail("cargo is not installed")
