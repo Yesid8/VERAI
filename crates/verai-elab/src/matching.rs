@@ -8,7 +8,13 @@
 //!
 //! An arm can end up in several places of the result. Its body is elaborated once and shared, and
 //! duplicating it does not change what a program uses, because usage over alternatives is a maximum
-//! (2.2). A match on Bool becomes an `if`, and `()` asks for nothing: rule (MatchLit) wants a
+//! (2.2).
+//!
+//! A match on a value of an affine datatype consumes it (B.4), so an arm that wants that value whole,
+//! as `x` in `| A(1) => ... | x => f(x)`, cannot have it any more. It gets one built again from the
+//! constructor and the fields that the matches before it found.
+//!
+//! A match on Bool becomes an `if`, and `()` asks for nothing: rule (MatchLit) wants a
 //! wildcard after the literals, which these two do not need.
 
 use crate::Elab;
@@ -46,7 +52,8 @@ struct Row<'p> {
 
 /// What is known about a part of the scrutinee, to describe a missing case.
 enum Fact {
-    Con(Id, Vec<Id>),
+    /// A constructor with the names of its fields, and whether its datatype is affine.
+    Con(Id, Vec<Id>, bool),
     Pair(Id, Id),
     Bool(bool),
 }
@@ -159,7 +166,7 @@ impl<'a> Elab<'a> {
         }
         let asks = |p: &&P| !matches!(p, P::Any | P::Var(_));
         let Some(c) = first.pats.iter().position(asks) else {
-            return cx.leaf(first, occs);
+            return self.leaf(cx, first, occs);
         };
         cx.depth += 1;
         let facts = cx.facts.len();
@@ -181,19 +188,101 @@ impl<'a> Elab<'a> {
         })
     }
 
+    /// The arm of `row`, with its variables bound to the parts of the scrutinee.
+    fn leaf(&mut self, cx: &mut Cx<'_>, row: &Row<'_>, occs: &[Atom]) -> Arc<Term> {
+        cx.used[row.arm] = true;
+        let (body, span) = cx.bodies[row.arm].clone();
+        let mut binds = row.binds.clone();
+        for (p, occ) in row.pats.iter().zip(occs) {
+            if let P::Var(x) = p {
+                binds.push((x.clone(), occ.clone()));
+            }
+        }
+        // A part that already has the name of the variable needs no binding.
+        binds.retain(|(x, occ)| !matches!(occ, Atom::Var(y) if y == x));
+        let mut consumed = cx.facts.iter();
+        let consumed = consumed.any(|(_, f)| matches!(f, Fact::Con(_, _, true)));
+        let mut lets = Vec::new();
+        for (x, occ) in binds {
+            let built = consumed.then(|| self.build(cx, &occ, &mut lets));
+            lets.push((x, built.flatten().unwrap_or(TermKind::Atom(occ))));
+        }
+        lets.into_iter().rev().fold(body, |body, (x, rhs)| {
+            let rhs = Arc::new(Term::new(rhs, span));
+            Arc::new(bind_to(x, rhs, body, cx.span))
+        })
+    }
+
+    /// The value `at` built again, its parts being bound in `lets`. `None` if no match has consumed
+    /// it, nor a value that a pair `at` holds.
+    fn build(
+        &mut self,
+        cx: &mut Cx<'_>,
+        at: &Atom,
+        lets: &mut Vec<(Id, TermKind)>,
+    ) -> Option<TermKind> {
+        cx.nodes += 1;
+        let xs = match cx.fact(at)? {
+            Fact::Con(_, xs, true) => xs.clone(),
+            Fact::Pair(x, y) => vec![x.clone(), y.clone()],
+            _ => return None,
+        };
+        let mut intact = true;
+        let mut args = Vec::new();
+        for x in xs {
+            let x = Atom::Var(x);
+            args.push(match self.build(cx, &x, lets) {
+                None => x,
+                Some(t) => {
+                    intact = false;
+                    let x = self.fresh();
+                    lets.push((x.clone(), t));
+                    Atom::Var(x)
+                }
+            });
+        }
+        match (cx.fact(at)?, &args[..]) {
+            (Fact::Con(c, ..), _) => {
+                let ctor = c.clone();
+                Some(TermKind::Con { ctor, args })
+            }
+            (Fact::Pair(..), [x, y]) if !intact => Some(TermKind::Pair(x.clone(), y.clone())),
+            _ => None,
+        }
+    }
+
+    /// True if matching a value against `p` consumes it, or a value that a pair holds.
+    fn consumes(&self, p: &P) -> bool {
+        let mut todo = vec![p];
+        while let Some(p) = todo.pop() {
+            match p {
+                P::Con(_, data, _) if self.datas.get(data).is_some_and(|d| d.affine) => {
+                    return true;
+                }
+                P::Pair(a, b) => todo.extend([&**a, &**b]),
+                _ => {}
+            }
+        }
+        false
+    }
+
     /// The names of the fields of a constructor or pair: the variable that a row gives the field, a
-    /// fresh one if some row looks further into it, or `_` if no row does.
-    fn field_names(&mut self, rows: &[Row<'_>], c: usize, n: usize) -> Vec<Id> {
+    /// fresh one if some row looks further into it, or `_` if no row does. With `whole`, none is `_`.
+    fn field_names(&mut self, rows: &[Row<'_>], c: usize, n: usize, whole: bool) -> Vec<Id> {
+        let unused = |r: &Row<'_>, j: usize| matches!(r.pats[j], P::Any);
         (c..c + n)
             .map(|j| {
+                // A variable is not the name of a part that may be consumed: it stands for another
+                // value then.
+                let consumed = rows.iter().any(|r| self.consumes(r.pats[j]));
                 let named = rows.iter().find_map(|r| match r.pats[j] {
                     P::Var(x) => Some(x.clone()),
                     _ => None,
                 });
                 match named {
-                    Some(x) => x,
-                    None if rows.iter().all(|r| matches!(r.pats[j], P::Any)) => Id::wildcard(),
-                    None => self.fresh(),
+                    Some(x) if !consumed => x,
+                    _ if !whole && rows.iter().all(|r| unused(r, j)) => Id::wildcard(),
+                    _ => self.fresh(),
                 }
             })
             .collect()
@@ -220,28 +309,39 @@ impl<'a> Elab<'a> {
                 _ => return None,
             }
         }
+        let data = self.datas.get(data)?;
+        let affine = data.affine;
+        let all = data.ctors.clone();
+        let whole = affine && wants_whole(rows, c);
+        if whole {
+            // No arm can be `_`, which would not give the fields.
+            for (id, n) in &all {
+                if !named.iter().any(|(k, _)| *k == id) {
+                    named.push((id, *n));
+                }
+            }
+        }
         let mut arms = Vec::new();
         for (id, n) in &named {
             let rows = specialise(rows, occs, c, *n, |p| match p {
                 P::Con(d, _, ps) if d == *id => Some(ps.iter().collect()),
                 _ => None,
             });
-            let xs = self.field_names(&rows, c, *n);
-            cx.facts
-                .push((occs[c].clone(), Fact::Con((*id).clone(), xs.clone())));
+            let xs = self.field_names(&rows, c, *n, whole);
+            let fact = Fact::Con((*id).clone(), xs.clone(), affine);
+            cx.facts.push((occs[c].clone(), fact));
             let body = self.compile(cx, &replace(occs, c, &xs), rows);
             cx.facts.pop();
             let pat = CorePat::Con((*id).clone(), xs);
             arms.push(Arm { pat, body });
         }
-        let all = self.datas.get(data)?.ctors.clone();
         let mut others = all
             .iter()
             .filter(|(k, _)| !named.iter().any(|(n, _)| *n == k));
         if let Some((missing, n)) = others.next() {
             let fields = vec![Id::wildcard(); *n];
-            cx.facts
-                .push((occs[c].clone(), Fact::Con(missing.clone(), fields)));
+            let fact = Fact::Con(missing.clone(), fields, affine);
+            cx.facts.push((occs[c].clone(), fact));
             let rows = specialise(rows, occs, c, 0, |_| None);
             let body = self.compile(cx, &replace(occs, c, &[]), rows);
             cx.facts.pop();
@@ -265,11 +365,12 @@ impl<'a> Elab<'a> {
         {
             return None;
         }
+        let whole = wants_whole(rows, c) && rows.iter().any(|r| self.consumes(r.pats[c]));
         let rows = specialise(rows, occs, c, 2, |p| match p {
             P::Pair(a, b) => Some(vec![&**a, &**b]),
             _ => None,
         });
-        let xs = self.field_names(&rows, c, 2);
+        let xs = self.field_names(&rows, c, 2, whole);
         let [x, y] = &xs[..] else {
             return None;
         };
@@ -346,6 +447,12 @@ impl<'a> Elab<'a> {
     }
 }
 
+/// True if some row may want the value of column `c`, or one that it is a part of, as a whole.
+fn wants_whole(rows: &[Row<'_>], c: usize) -> bool {
+    let wants = |r: &Row<'_>| matches!(r.pats[c], P::Var(_)) || !r.binds.is_empty();
+    rows.iter().any(wants)
+}
+
 /// `occs` with its column `c` replaced by the parts `xs`.
 fn replace(occs: &[Atom], c: usize, xs: &[Id]) -> Vec<Atom> {
     let mut out = occs[..c].to_vec();
@@ -400,25 +507,9 @@ impl Cx<'_> {
         self.term(TermKind::Atom(Atom::Lit(Lit::Unit)))
     }
 
-    /// The arm of `row`, with its variables bound to the parts of the scrutinee.
-    fn leaf(&mut self, row: &Row<'_>, occs: &[Atom]) -> Arc<Term> {
-        self.used[row.arm] = true;
-        let (body, span) = &self.bodies[row.arm];
-        let mut binds = row.binds.clone();
-        for (p, occ) in row.pats.iter().zip(occs) {
-            if let P::Var(x) = p {
-                binds.push((x.clone(), occ.clone()));
-            }
-        }
-        // A part that already has the name of the variable needs no binding.
-        binds.retain(|(x, occ)| !matches!(occ, Atom::Var(y) if y == x));
-        binds
-            .into_iter()
-            .rev()
-            .fold(body.clone(), |body, (x, occ)| {
-                let rhs = Arc::new(Term::atom(occ, *span));
-                Arc::new(bind_to(x, rhs, body, self.span))
-            })
+    fn fact(&self, at: &Atom) -> Option<&Fact> {
+        let mut facts = self.facts.iter().rev();
+        facts.find(|(a, _)| a == at).map(|(_, f)| f)
     }
 
     /// The case that the facts describe, as a pattern.
@@ -434,13 +525,12 @@ impl Cx<'_> {
                 self.describe(&Atom::Var(x.clone()))
             }
         };
-        let fact = self.facts.iter().rev().find(|(a, _)| a == at);
-        match fact.map(|(_, f)| f) {
+        match self.fact(at) {
             None => "_".to_string(),
             Some(Fact::Bool(b)) => b.to_string(),
             Some(Fact::Pair(x, y)) => format!("({}, {})", part(x), part(y)),
-            Some(Fact::Con(c, xs)) if xs.is_empty() => c.to_string(),
-            Some(Fact::Con(c, xs)) => {
+            Some(Fact::Con(c, xs, _)) if xs.is_empty() => c.to_string(),
+            Some(Fact::Con(c, xs, _)) => {
                 let xs: Vec<String> = xs.iter().map(part).collect();
                 format!("{c}({})", xs.join(", "))
             }

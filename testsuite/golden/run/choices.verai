@@ -1,0 +1,33 @@
+-- A multishot effect: every pair of numbers whose sum is 5, found by resuming once per choice.
+multishot effect Choice { pick : List Int -> Int }
+
+def show(xs: List (Int, Int)) : Str =
+  match xs with
+  | Nil => ""
+  | Cons((a, b), rest) => intToStr(a) ++ "+" ++ intToStr(b) ++ " " ++ show(rest)
+  end
+
+def join(xs: List (Int, Int), ys: List (Int, Int)) : List (Int, Int) =
+  match xs with
+  | Nil => ys
+  | Cons(x, rest) => Cons(x, join(rest, ys))
+  end
+
+def each(xs: List Int, k: Cont[w](Int, List (Int, Int), <>)) : List (Int, Int) =
+  match xs with
+  | Nil => Nil
+  | Cons(x, rest) => join(resume k(x), each(rest, k))
+  end
+
+def upTo(n: Int) : List Int = if n = 0 then Nil else Cons(n, upTo(n - 1))
+
+def pairs() : List (Int, Int) =
+  handle (let a = do Choice.pick (upTo(4)) in
+          let b = do Choice.pick (upTo(4)) in
+          if a + b = 5 then Cons((a, b), Nil) else Nil)
+  with handler Choice {
+    | return(x) => x
+    | pick(xs, k) => each(xs, k)
+  }
+
+def main(con: Cap[Console]) : Unit ! <IO> = print(show(pairs()), con)

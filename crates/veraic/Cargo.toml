@@ -9,3 +9,5 @@ workspace = true
 
 [dependencies]
 verai-syntax = { path = "../verai-syntax" }
+verai-elab = { path = "../verai-elab" }
+verai-eval = { path = "../verai-eval" }

@@ -8,7 +8,9 @@
 //!    Appendix A and F.5 (Annex I.2): the keywords and reserved type names of A.1 are `Keyword` and
 //!    `ReservedTy` in the same order; the punctuation the productions of A.2 to A.6 write in quotes
 //!    is exactly `Sym`, and every word they write in quotes is a keyword, a reserved type name or
-//!    `_`; the rows of F.5 are `Code`, in order, with the same meaning and group.
+//!    `_`; the rows of F.5 are `Code`, in order, with the same meaning and group. Since stage 1 also
+//!    the names of the rules of B.3 and B.4, which are `RULES` of verai-eval, and the primitives that
+//!    P.1 declares, which are its `PRIMITIVES`, both in order.
 //! 2. **References.** Every reference in the document to a section, rule, theorem, test,
 //!    regression or diagnostic code resolves to a definition in it, and every relative Markdown
 //!    link names a file that exists. The forms are those of the README ("How to read
@@ -33,6 +35,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use verai_eval::{PRIMITIVES, RULES};
 use verai_syntax::{Code, Keyword, ReservedTy, Sym};
 
 /// Something the document and the code disagree on, or a reference that resolves to nothing.
@@ -182,6 +185,47 @@ fn mirrors(files: &[File]) -> Vec<Problem> {
             }
         }
     }
+    let named = |id: &str, name: fn(&str) -> Option<&str>| -> Vec<String> {
+        let text = section(files, id).map_or("", |s| s.2);
+        let mut out: Vec<String> = Vec::new();
+        for n in code_lines(text).filter_map(name) {
+            if !out.iter().any(|m| m == n) {
+                out.push(n.to_owned());
+            }
+        }
+        out
+    };
+    let mut rules = named("B.3", rule);
+    for r in named("B.4", rule) {
+        if !rules.contains(&r) {
+            rules.push(r);
+        }
+    }
+    for (id, doc, ours, what) in [
+        (
+            "B.3",
+            rules,
+            &RULES[..],
+            "the rules of B.3 and B.4 differ from `RULES`",
+        ),
+        (
+            "P.1",
+            named("P.1", primitive),
+            &PRIMITIVES[..],
+            "the primitives of P.1 differ from `PRIMITIVES`",
+        ),
+    ] {
+        if doc != ours {
+            match section(files, id) {
+                Some((file, line, _)) => out.push(problem(file, line, what)),
+                None => out.push(Problem {
+                    file: String::new(),
+                    line: 0,
+                    msg: format!("no section {id}"),
+                }),
+            }
+        }
+    }
     match section(files, "F.5") {
         None => out.push(Problem {
             file: String::new(),
@@ -234,6 +278,26 @@ fn quoted_terminals(text: &str) -> BTreeSet<String> {
         }
     }
     out
+}
+
+/// The name of a rule of Appendix B, from the line that defines it: `(Name) ...`.
+fn rule(line: &str) -> Option<&str> {
+    Some(line.strip_prefix('(')?.split_once(')')?.0)
+}
+
+/// The name in a `primitive` declaration of P.1.
+fn primitive(line: &str) -> Option<&str> {
+    line.strip_prefix("primitive ")?.split(['(', '[']).next()
+}
+
+/// The lines of the code blocks of `text`.
+fn code_lines(text: &str) -> impl Iterator<Item = &str> {
+    let mut in_block = false;
+    text.lines().filter(move |l| {
+        let fence = l.starts_with("```");
+        in_block ^= fence;
+        in_block && !fence
+    })
 }
 
 /// (group heading, code, meaning) of every row of the tables of F.5.

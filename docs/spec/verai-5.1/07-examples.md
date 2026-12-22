@@ -4,7 +4,7 @@
 
 Ten programs in the grammar of Appendix A. They are executable acceptance criteria, not illustrations: each must parse (stage 0), and from the stage named in its heading must behave exactly as its comments say. Lines beginning `-- REJECTED:` describe a variant that must fail and the code it must fail with; each variant is a separate golden test. All examples share one namespace and may be concatenated into one program.
 
-What has been checked mechanically: every program below, the prelude of P.1 and the REJECTED variants that are syntactically valid were parsed by a small recogniser written directly from Appendix A during this revision (`tools/grammar_check.py` in this directory), and since stage 0 by the parser of verai-syntax. What has not: no verdict --- accepted, rejected, the code, the value computed --- was produced by a tool, because no checker or interpreter exists yet. The verdicts were derived by hand against Appendices B, C and P and section 4.2.
+What has been checked mechanically: every program below, the prelude of P.1 and the REJECTED variants that are syntactically valid were parsed by a small recogniser written directly from Appendix A during this revision (`tools/grammar_check.py` in this directory), and since stage 0 by the parser of verai-syntax. The values that E.2, E.4 and E.10 state are, since stage 1, those that the interpreter computes. What has not: no verdict --- accepted, rejected, the code --- was produced by a tool, because no checker exists yet. The verdicts were derived by hand against Appendices B, C and P and section 4.2.
 
 ## E.1 Contracts: path refinement and a dependent result (stage 3)
 

@@ -1,0 +1,4 @@
+7
+--- standard error
+twice.verai:5:31: error E-902: a once-only value, `Ticket`, is matched twice
+--- exit status 1

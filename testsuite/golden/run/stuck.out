@@ -1,0 +1,4 @@
+before
+--- standard error
+stuck.verai:6:18: the run is stuck: no handler of `Ask` is around `Ask.ask`
+--- exit status 1

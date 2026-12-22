@@ -78,6 +78,20 @@ fn every_kind_of_fault_is_caught() {
             "the meaning of E-101 differs",
         ),
         (
+            "reduction",
+            "05-semantics.md",
+            "(put)          <put",
+            "(set)          <put",
+            "the rules of B.3 and B.4 differ",
+        ),
+        (
+            "primitive",
+            "04-grammar-and-prelude.md",
+            "primitive now(c",
+            "primitive time(c",
+            "the primitives of P.1 differ",
+        ),
+        (
             "row",
             "08-protocol-and-diagnostics.md",
             "| E-107 | Nesting depth exceeds the limit |\n",

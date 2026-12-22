@@ -45,15 +45,14 @@ A conflict is a deliverable: DECISIONS.md entry, flag in STATUS.md.
 ## Commands
 cargo build --workspace
 cargo test --workspace
-cargo run -p veraic -- parse FILE | fmt FILE | doc-check
+cargo run -p veraic -- parse FILE | fmt FILE | run --unchecked FILE... | doc-check
 python3 docs/spec/verai-5.1/tools/grammar_check.py docs/spec/verai-5.1     # grammar oracle
-Still to come: run --unchecked FILE (stage 1), check FILE (stage 2), vc FILE and run FILE (stage 3),
-tclp-serve (stage 4).
+Still to come: check FILE (stage 2), vc FILE and run FILE (stage 3), tclp-serve (stage 4).
 
 ## Crate map (VERAI)
 verai-syntax (A)  verai-core (2.1)  verai-elab (A.7)  verai-types (C, B.5, 4.4)
 verai-smt (4.7)   verai-eval (B, P, H.5)  verai-tclp (Part V, F)  veraic (CLI)
-verai-types, verai-smt, verai-eval and verai-tclp are stubs until their stage.
+verai-types, verai-smt and verai-tclp are stubs until their stage.
 
 ## First things to test when something is weird
 - Mult laws (exhaustive) and Usage add / max / scale.

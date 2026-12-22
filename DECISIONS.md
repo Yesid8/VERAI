@@ -544,3 +544,46 @@ that a file handle may be used many times); renaming binders only when they clas
 checker would both need capture-avoiding substitution); letting two arms share their body through a
 local function (it could not capture a once-only value, E-307).
 Spec sections affected: P.1.
+
+## D-018 (2026-12-21) — The machine, what `veraic run --unchecked` runs, and what the primitives do outside
+Issue #42 (S1-B). The first two points were approved in advance by the owners. The third fills a gap of
+the specification that a program can see.
+1. **P.5.** `veraic run --unchecked` asked for a program that has passed the checker, and at stage 1 there
+   is none. At stage 1 it runs every program that passes elaboration; from stage 2 on, the program must
+   also have passed the checker without refinement obligations.
+2. **B.6.** A program that was not checked can get stuck. `veraic run` says at which expression and why,
+   gives no code of F.5 and exits with 1. It is not E-903, which is for failures of the implementation.
+3. **P.4** gave the types of its primitives and not what they do. It now says it: `print` adds a line
+   break and `readLine` removes it; `now` is in milliseconds since 1970; `openFile` creates a missing file
+   and falls back to reading only; `readFile` and `writeFile` take the whole content, as UTF-8.
+
+The rest are choices of implementation. None changes the language.
+4. **Environments** in place of substitution, which H.5 permits with an entry here. Every binder of a
+   definition has a name of its own (D-017), so an environment and a substitution find the same value.
+   (let-val) is extended to a bound computation that gives a value in one step, which saves a frame.
+5. **Tags** hold their own state; there is no table from numbers to `live` or `consumed`. What can be
+   observed is the same, and the table would grow with each operation of a program.
+6. **Limits.** A run may keep about 1 GB. One that needs more, by a recursion that does not end or is too
+   deep, is stopped with a message, no code of F.5 and exit status 1, as in point 2. A string may have
+   1 GB and an integer 16 MB. No function of the interpreter calls itself on the terms, values or frames
+   of a run, so depth never exhausts its stack.
+7. **The host** (H.5). The effects that a host handles are those that its prelude extension declares, so
+   the trait needs nothing else. A `Suspended` that is resumed twice is E-902. Its methods take names by
+   reference.
+8. **E-209** is reported by the machine, for the part of rule (Main) that it needs to start a program: one
+   `main`, with distinct capabilities, result `Unit` and a row within `<IO, ST>` and the effects of the
+   host. Stage 2 moves it to the checker.
+9. **Matches on affine datatypes.** A match consumes its scrutinee (B.4), so in `| A(1) => ... | x => f(x)`
+   the second arm would receive a consumed value, and a correct program would trap with E-902. The
+   elaborator now builds the value again for `x`, from the constructor and the fields already found.
+10. **F-09.** The machine receives the digest of the program that was checked and refuses, with E-903, a
+   program with another one. Until stage 2 the digest is that of the elaborated program.
+11. **`doc-check`** (D23) also compares the names of the rules of B.3 and B.4 and the primitives of P.1.
+Checked by: crates/verai-eval/tests/ (exit_criteria.rs has one test for each exit criterion of stage 1;
+patterns.rs compares compiled matches with a matcher written apart) and crates/veraic/tests/run.rs, with
+the programs of testsuite/golden/run/.
+Alternatives considered: for point 3, `print` without a line break (E.10 "prints its line"), and E-901 for
+a missing file (no program could then create one); for point 6, a limit on the depth of calls (it would
+reject deep recursions that fit in memory); for point 9, a match that does not consume when an arm is `_`
+(it changes B.4).
+Spec sections affected: P.4, P.5, B.6, the introduction of Appendix E, README of the specification.

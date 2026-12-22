@@ -14,7 +14,7 @@ VERAI is a small functional language in which three things usually left to tests
 
 ## Status of this text
 
-- **Only the syntax has been executed.** Stage 0 is implemented: a lexer, a parser, a formatter and `veraic doc-check`. Every program of Appendix E, the prelude and the rejected variants parse, and the parser agrees with a recogniser written independently from Appendix A (`tools/grammar_check.py`). There is no interpreter and no checker: no verdict of Appendix E --- accepted, rejected, which code, which value --- was produced by a tool; those were derived by hand. Regressions RV-06 and RV-16 hold the document to itself, and are green.
+- **It can be run, and not checked.** Stages 0 and 1 are implemented: a lexer, a parser, a formatter, the elaboration that needs no types, the machine of Appendix B and `veraic doc-check`. Every program of Appendix E, the prelude and the rejected variants parse, and the parser agrees with a recogniser written independently from Appendix A (`tools/grammar_check.py`). The interpreter computes the values that E.2, E.4 and E.10 state. There is no checker: no verdict of Appendix E --- accepted, rejected, which code --- was produced by a tool; those were derived by hand. Regressions RV-06 and RV-16 hold the document to itself, and are green.
 - **No theorem is proved.** All are [SKETCH] with a named test. The rules new in 5.1 follow published designs, but their combination here has been checked only by the authors of this document; Appendix D says which obligation is the riskiest (D.6) and which test probes it (PT-4).
 - **The bibliography says what was verified** against a source in this revision and what was not (Appendix G).
 - **Development is staged and has no dates** (Annex I). The order of stages is normative.

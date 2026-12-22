@@ -1,0 +1,4 @@
+before
+--- standard error
+zero.verai:5:18: error E-904: `/` by zero
+--- exit status 1

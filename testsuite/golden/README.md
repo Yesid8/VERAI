@@ -1,7 +1,10 @@
 One directory per diagnostic code of F.5, plus accepted programs with expected output (VERAI 5.1 H.8).
-Today: E-101 to E-105, E-107, E-201 and E-202, and `core/`, the printed core of the prelude and of every
-example of Appendix E (`crates/verai-elab/tests/core.rs`). Programs with expected output come with
-`veraic run`.
+Today:
+- E-101 to E-105, E-107, E-201 and E-202;
+- `core/`, the printed core of the prelude and of every example of Appendix E
+  (`crates/verai-elab/tests/core.rs`);
+- `run/`, programs with what `veraic run --unchecked` writes and its exit status, in NAME.out
+  (`crates/veraic/tests/run.rs`).
 
 Each program of a directory `E-xxx/` triggers that code and starts with a header:
 

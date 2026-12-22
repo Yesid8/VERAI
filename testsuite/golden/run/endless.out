@@ -1,0 +1,3 @@
+--- standard error
+endless.verai:2:33: the run was stopped: the program needs too much memory; look for a recursion that does not end, or that is too deep
+--- exit status 1
