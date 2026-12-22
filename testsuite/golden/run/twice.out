@@ -1,4 +1,3 @@
-7
 --- standard error
-twice.verai:5:31: error E-902: a once-only value, `Ticket`, is matched twice
+twice.verai:10:18: error E-301: `t` has multiplicity 1, and this is another use of it
 --- exit status 1

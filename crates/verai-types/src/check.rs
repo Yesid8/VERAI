@@ -11,6 +11,7 @@
 use crate::ctx::{Ctx, Delta};
 use crate::env::{Env, Scheme};
 use crate::rows;
+use crate::usage::{Usage, Use, Why};
 use crate::wf::Scope;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -19,7 +20,7 @@ use verai_core::{
     Term, TermKind, Type, print,
 };
 use verai_syntax::ast::{BaseTy, BinOp, UnOp};
-use verai_syntax::{Code, Diag, Span};
+use verai_syntax::{Code, Diag, Note, Span};
 
 const INT: Type = Type::Base(BaseTy::Int);
 const BOOL: Type = Type::Base(BaseTy::Bool);
@@ -29,12 +30,15 @@ const STR: Type = Type::Base(BaseTy::Str);
 /// known, where any row will do.
 type Expected<'r> = Option<&'r Row>;
 
-/// Synthesises the type of `e` and the row it performs.
-pub fn infer(env: &Env, ctx: &Ctx, d: &mut Delta, e: &Term) -> Result<(Type, Row), Diag> {
-    Checker::new(env, ctx.clone(), d).infer(e, None)
+/// Synthesises the type of `e`, the row it performs and what it uses.
+pub fn infer(env: &Env, ctx: &Ctx, d: &mut Delta, e: &Term) -> Result<(Type, Row, Usage), Diag> {
+    let mut c = Checker::new(env, ctx.clone(), d);
+    let out = c.infer(e, None)?;
+    c.first_error().map_or(Ok(out), Err)
 }
 
-/// Checks `e` against the type `ty` and the row `row`. The result is the row that it performs.
+/// Checks `e` against the type `ty` and the row `row`. The result is the row that it performs and what
+/// it uses. The caller compares the usage of the variables of `ctx` with their multiplicities.
 pub fn check(
     env: &Env,
     ctx: &Ctx,
@@ -42,8 +46,10 @@ pub fn check(
     e: &Term,
     ty: &Type,
     row: &Row,
-) -> Result<Row, Diag> {
-    Checker::new(env, ctx.clone(), d).check(e, ty, Some(row))
+) -> Result<(Row, Usage), Diag> {
+    let mut c = Checker::new(env, ctx.clone(), d);
+    let out = c.check(e, ty, Some(row))?;
+    c.first_error().map_or(Ok(out), Err)
 }
 
 /// `t1 <: t2` (C.6) in mode NoRefinements: the obligations of (S-Refine) are not generated.
@@ -144,11 +150,69 @@ pub(crate) struct Checker<'a> {
     env: &'a Env,
     ctx: Ctx,
     delta: &'a mut Delta,
+    /// The variables that stand for an instantiation of a total definition: applying one is a call of
+    /// that definition (E-309).
+    total: HashSet<Id>,
+    /// The errors in the use of variables, which do not stop the check.
+    pub(crate) errors: Vec<Diag>,
+    /// The resources that are never used (W-310).
+    pub(crate) warnings: Vec<Diag>,
+}
+
+/// The name of the source for a variable of the core (`x$2` is an `x`).
+fn source_name(x: &Id) -> Option<&str> {
+    x.as_str()
+        .split('$')
+        .next()
+        .filter(|n| !n.is_empty() && *n != "_")
+}
+
+fn named(x: &Id) -> String {
+    source_name(x).map_or_else(|| "this value".to_string(), |n| format!("`{n}`"))
 }
 
 impl<'a> Checker<'a> {
     pub(crate) fn new(env: &'a Env, ctx: Ctx, delta: &'a mut Delta) -> Checker<'a> {
-        Checker { env, ctx, delta }
+        Checker {
+            env,
+            ctx,
+            delta,
+            total: HashSet::new(),
+            errors: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+
+    fn first_error(&mut self) -> Option<Diag> {
+        (!self.errors.is_empty()).then(|| self.errors.remove(0))
+    }
+
+    /// Ends the scope of the binders after the first `depth`: compares the use of each one with its
+    /// multiplicity (C.9). `at` is the place of the binders. The rest of `used` is what is used of the
+    /// variables outside.
+    pub(crate) fn pop(&mut self, depth: usize, mut used: Usage, at: Span) -> Usage {
+        for (x, m, t) in self.ctx.pop(depth) {
+            let u = used.remove(&x);
+            let times = u.as_ref().map_or(Mult::Zero, |u| u.m);
+            if let Some(u) = u
+                && !u.m.leq(m)
+            {
+                self.errors.push(overuse(&x, m, &u));
+            }
+            if times == Mult::Zero
+                && m != Mult::Zero
+                && let Some(name) = source_name(&x)
+                && self.env.datas.resource(&t)
+            {
+                let msg = format!(
+                    "`{name}` is never consumed: a value of the type `{}` can be used once, and it is \
+                     dropped here",
+                    print::ty(&t)
+                );
+                self.warnings.push(Diag::new(Code::W310, at, msg));
+            }
+        }
+        used
     }
 
     fn scope<T>(&self, at: Span, f: impl FnOnce(&Scope<'_>) -> T) -> T {
@@ -229,18 +293,23 @@ impl<'a> Checker<'a> {
 
     // ---- synthesis ---------------------------------------------------------------------------------
 
-    pub(crate) fn infer(&mut self, e: &Term, eps: Expected<'_>) -> Result<(Type, Row), Diag> {
+    pub(crate) fn infer(
+        &mut self,
+        e: &Term,
+        eps: Expected<'_>,
+    ) -> Result<(Type, Row, Usage), Diag> {
         let at = e.span;
         let pure = Row::default();
+        let one = |a: &Atom| Usage::of(a, at);
         match &e.kind {
-            TermKind::Atom(a) => Ok((self.atom(a, at)?, pure)),
+            TermKind::Atom(a) => Ok((self.atom(a, at)?, pure, one(a))),
             TermKind::Fn { params, body } => {
                 let depth = self.ctx.len();
                 self.params(params, at)?;
-                let (ret, row) = self.infer(body, None)?;
-                self.ctx.truncate(depth);
+                let (ret, row, used) = self.infer(body, None)?;
+                let used = self.pop(depth, used, at);
                 let s = Scheme::new(&[], &[], params, &ret, &row);
-                Ok((s.ty, pure))
+                Ok((s.ty, pure, used.scale_for(Mult::Many, &FUNCTION)))
             }
             // (Con)
             TermKind::Con { ctor, args } => {
@@ -250,26 +319,31 @@ impl<'a> Checker<'a> {
                 }
                 let t = Type::Data(d.id.clone(), Vec::new());
                 self.con(ctor, args, &[], at)?;
-                Ok((t, pure))
+                Ok((t, pure, sum(args, at)))
             }
             // (Pair)
             TermKind::Pair(a, b) => {
-                let (a, b) = (self.atom(a, at)?, self.atom(b, at)?);
-                Ok((Type::Pair(Arc::new(a), Arc::new(b)), pure))
+                let (ta, tb) = (self.atom(a, at)?, self.atom(b, at)?);
+                let t = Type::Pair(Arc::new(ta), Arc::new(tb));
+                Ok((t, pure, one(a).add(one(b))))
             }
             TermKind::Handler { .. } => needs_type("a handler", at),
             // (App)
             TermKind::App { f, args } => {
-                let f = self.atom(f, at)?;
-                let (ret, row) = self.apply(&f, args, at)?;
-                Ok((ret, self.perform(row, eps, at)?))
+                let t = self.atom(f, at)?;
+                let (ret, row, used) = self.apply(&t, args, at)?;
+                Ok((ret, self.perform(row, eps, at)?, one(f).add(used)))
             }
             // (Inst)
             TermKind::Inst { def, tys, rows } => {
                 let Some(s) = self.env.def(def) else {
                     return error(Code::E201, at, format!("there is no definition `{def}`"));
                 };
-                Ok((self.instance(def, s, tys, rows, at)?, pure))
+                Ok((
+                    self.instance(def, s, tys, rows, at)?,
+                    pure,
+                    Usage::default(),
+                ))
             }
             TermKind::Prim {
                 op,
@@ -277,8 +351,8 @@ impl<'a> Checker<'a> {
                 rows,
                 args,
             } => {
-                let (ret, row) = self.prim(op, tys, rows, args, at)?;
-                Ok((ret, self.perform(row, eps, at)?))
+                let (ret, row, used) = self.prim(op, tys, rows, args, at)?;
+                Ok((ret, self.perform(row, eps, at)?, used))
             }
             TermKind::Let { .. } => needs_type("this `let`", at),
             TermKind::If { .. } => needs_type("this `if`", at),
@@ -297,7 +371,7 @@ impl<'a> Checker<'a> {
                     labels: vec![effect.clone()],
                     tail: None,
                 };
-                Ok((o.ret.clone(), self.perform(row, eps, at)?))
+                Ok((o.ret.clone(), self.perform(row, eps, at)?, one(arg)))
             }
             // (Handle)
             TermKind::Handle { body, handler } => {
@@ -315,40 +389,44 @@ impl<'a> Checker<'a> {
                     );
                     return error(Code::E405, at, msg);
                 };
-                self.check(body, arg, Some(&rows::with(effect, row)))?;
-                Ok(((**ret).clone(), self.perform(row.clone(), eps, at)?))
+                let (_, used) = self.check(body, arg, Some(&rows::with(effect, row)))?;
+                let row = self.perform(row.clone(), eps, at)?;
+                Ok(((**ret).clone(), row, used.add(one(handler))))
             }
             // (Resume)
             TermKind::Resume { k, arg } => {
-                let k = self.atom(k, at)?;
+                let t = self.atom(k, at)?;
                 let Type::Cont {
                     arg: tb, ret, row, ..
-                } = &k
+                } = &t
                 else {
                     let msg = format!(
                         "only a continuation can be resumed, and this has the type `{}`",
-                        print::ty(&k)
+                        print::ty(&t)
                     );
                     return error(Code::E409, at, msg);
                 };
                 self.atom_against(arg, tb, at)?;
-                Ok(((**ret).clone(), self.perform(row.clone(), eps, at)?))
+                let row = self.perform(row.clone(), eps, at)?;
+                Ok(((**ret).clone(), row, one(k).add(one(arg))))
             }
             // (New), with the base type of the content (R-Elim)
             TermKind::New(a) => {
                 let t = self.atom(a, at)?.unrefined().clone();
-                Ok((Type::RefCell(Arc::new(t)), self.perform(st(), eps, at)?))
+                self.scope(at, |s| s.unrestricted(&t, "the content of a reference"))?;
+                let row = self.perform(st(), eps, at)?;
+                Ok((Type::RefCell(Arc::new(t)), row, one(a)))
             }
             // (Get)
             TermKind::Get(a) => {
                 let t = self.reference(a, at)?;
-                Ok((t, self.perform(st(), eps, at)?))
+                Ok((t, self.perform(st(), eps, at)?, one(a)))
             }
             // (Put)
             TermKind::Put(a, b) => {
                 let t = self.reference(a, at)?;
                 self.atom_against(b, &t, at)?;
-                Ok((Type::UNIT, self.perform(st(), eps, at)?))
+                Ok((Type::UNIT, self.perform(st(), eps, at)?, one(a).add(one(b))))
             }
             // (Unfold), without the equation, which only an obligation can use
             TermKind::Unfold { def, args } => {
@@ -361,13 +439,17 @@ impl<'a> Checker<'a> {
                     return wrong_number(params.len(), args.len(), at);
                 }
                 self.scope(at, |s| args.iter().try_for_each(|q| s.pterm(q, &[])))?;
-                Ok((Type::UNIT, pure))
+                Ok((Type::UNIT, pure, Usage::default()))
             }
             // (Hole)
             TermKind::Hole(h) => match self.delta.0.get(h) {
                 Some(g) => {
                     let (t, r) = (g.ty.clone(), g.row.clone());
-                    Ok((t, self.perform(r, eps, at)?))
+                    // One use of each variable offered at multiplicity 1.
+                    let offered = g.ctx.bindings().iter().filter(|(_, m, _)| *m == Mult::One);
+                    let offered = offered.map(|(x, ..)| one(&Atom::Var(x.clone())));
+                    let used = offered.fold(Usage::default(), Usage::add);
+                    Ok((t, self.perform(r, eps, at)?, used))
                 }
                 None => {
                     let msg = format!("the hole `?{h}` has to be filled: only a session has holes");
@@ -396,6 +478,9 @@ impl<'a> Checker<'a> {
         for p in params {
             self.well_formed(&p.ty, at)?;
             let x = p.name.clone().unwrap_or_else(Id::wildcard);
+            if !p.m.leq(self.env.datas.ceil(&p.ty)) {
+                self.errors.push(above_ceiling(&x, p.m, &p.ty, at));
+            }
             self.push(&x, p.m, p.ty.clone(), at)?;
         }
         Ok(())
@@ -417,7 +502,7 @@ impl<'a> Checker<'a> {
     }
 
     /// (App), and (Prim) for a primitive with a name.
-    fn apply(&self, f: &Type, args: &[Atom], at: Span) -> Result<(Type, Row), Diag> {
+    fn apply(&self, f: &Type, args: &[Atom], at: Span) -> Result<(Type, Row, Usage), Diag> {
         let Type::Fun { params, ret, row } = f else {
             let msg = format!(
                 "only a function can be applied, and this has the type `{}`",
@@ -429,13 +514,15 @@ impl<'a> Checker<'a> {
             return wrong_number(params.len(), args.len(), at);
         }
         let mut s = Subst::new();
+        let mut used = Usage::default();
         for (p, a) in params.iter().zip(args) {
             self.atom_against(a, &s.ty(&p.ty), at)?;
+            used = used.add(Usage::of(a, at).scale(p.m));
             if let Some(x) = &p.name {
                 s.atom(x, a);
             }
         }
-        Ok((s.ty(ret), row.clone()))
+        Ok((s.ty(ret), row.clone(), used))
     }
 
     /// `g[t.. ; eps..]` (Inst)
@@ -459,6 +546,9 @@ impl<'a> Checker<'a> {
         let mut s = Subst::new();
         for (a, t) in scheme.ty_params.iter().zip(tys) {
             self.well_formed(t, at)?;
+            self.scope(at, |s| {
+                s.unrestricted(t, &format!("a type argument of `{g}`"))
+            })?;
             s.ty_var(a, t.clone());
         }
         for ((r, kind), eps) in scheme.row_params.iter().zip(rows) {
@@ -492,7 +582,7 @@ impl<'a> Checker<'a> {
         rows: &[Row],
         args: &[Atom],
         at: Span,
-    ) -> Result<(Type, Row), Diag> {
+    ) -> Result<(Type, Row, Usage), Diag> {
         if let PrimOp::Named(p) = op {
             let Some(s) = self.env.prim(p) else {
                 return error(Code::E201, at, format!("there is no primitive `{p}`"));
@@ -510,7 +600,7 @@ impl<'a> Checker<'a> {
             for (t, a) in params.iter().zip(args) {
                 self.atom_against(a, t, at)?;
             }
-            return Ok((ret, Row::default()));
+            return Ok((ret, Row::default(), sum(args, at)));
         }
         // `=` and `!=`, at one equality type (P.2)
         let (PrimOp::Bin(BinOp::Eq | BinOp::Ne), [a, b]) = (op, args) else {
@@ -523,7 +613,7 @@ impl<'a> Checker<'a> {
         if !b.same(&a) {
             return Err(mismatch(&b, &a, at));
         }
-        Ok((BOOL, Row::default()))
+        Ok((BOOL, Row::default(), sum(args, at)))
     }
 
     fn ctor(
@@ -562,12 +652,18 @@ impl<'a> Checker<'a> {
 
     // ---- checking ----------------------------------------------------------------------------------
 
-    /// `Gamma |- e <= want ! eps`. The result is the row that `e` performs, which `eps` permits.
-    pub(crate) fn check(&mut self, e: &Term, want: &Type, eps: Expected<'_>) -> Result<Row, Diag> {
-        let depth = self.ctx.len();
+    /// `Gamma |- e <= want ! eps`. The result is the row that `e` performs, which `eps` permits, and
+    /// what it uses.
+    pub(crate) fn check(
+        &mut self,
+        e: &Term,
+        want: &Type,
+        eps: Expected<'_>,
+    ) -> Result<(Row, Usage), Diag> {
         let mut row = Row::default();
         let mut e = e;
         // (Let): a term can be a very long chain of them, so they are not a recursion.
+        let mut lets = Vec::new();
         while let TermKind::Let {
             x,
             m,
@@ -576,33 +672,115 @@ impl<'a> Checker<'a> {
             body,
         } = &e.kind
         {
-            let (t, r) = match ty {
+            let (t, r, used) = match ty {
                 Some(t) => {
                     self.well_formed(t, rhs.span)?;
-                    (t.clone(), self.check(rhs, t, eps)?)
+                    let (r, used) = self.check(rhs, t, eps)?;
+                    (t.clone(), r, used)
                 }
                 None => self.infer(rhs, eps)?,
             };
+            if !m.leq(self.env.datas.ceil(&t)) {
+                self.errors.push(above_ceiling(x, *m, &t, e.span));
+            }
+            if *m == Mult::Zero {
+                self.erased(rhs, &r, &used);
+            }
+            if let TermKind::Inst { def, .. } = &rhs.kind
+                && self.env.is_total(def)
+            {
+                self.total.insert(x.clone());
+            }
+            let gate = self.ms(&r).then(|| Why::Gate(self.many(rhs, &r), rhs.span));
             row = self.both(&row, &r, rhs.span)?;
+            lets.push((self.ctx.len(), *m, used, gate, e.span));
             self.push(x, *m, t, e.span)?;
             e = body;
         }
-        let r = self.check_last(e, want, eps)?;
-        self.ctx.truncate(depth);
-        self.both(&row, &r, e.span)
+        let (r, mut used) = self.check_last(e, want, eps)?;
+        for (depth, m, first, gate, at) in lets.into_iter().rev() {
+            used = self.pop(depth, used, at);
+            if let Some(why) = gate {
+                used = used.scale_for(Mult::Many, &why);
+            }
+            // The computation is evaluated once, whatever its result is bound at.
+            let once = if m == Mult::Zero { m } else { Mult::One };
+            used = first.scale(once).add(used);
+        }
+        Ok((self.both(&row, &r, e.span)?, used))
+    }
+
+    /// The condition of (Let) on what is bound at multiplicity 0, a term with this row and usage.
+    fn erased(&mut self, rhs: &Term, row: &Row, used: &Usage) {
+        let call = |f: &Atom| match f {
+            Atom::Global(g) => self.env.is_total(g),
+            Atom::Var(x) => self.total.contains(x),
+            Atom::Lit(_) => false,
+        };
+        let ok = match &rhs.kind {
+            TermKind::Atom(_)
+            | TermKind::Fn { .. }
+            | TermKind::Con { .. }
+            | TermKind::Pair(..)
+            | TermKind::Handler { .. }
+            | TermKind::Inst { .. } => true,
+            TermKind::App { f, .. } => call(f) && *row == Row::default(),
+            _ => false,
+        };
+        if !ok {
+            let msg = "what is bound at multiplicity 0 is a value, or a call of a total definition that \
+                       performs nothing";
+            self.errors.push(Diag::new(Code::E309, rhs.span, msg));
+            return;
+        }
+        let spent = used.uses().find(|(x, _)| {
+            let t = self.ctx.get(x).map(|(_, t)| self.env.datas.ceil(t));
+            t == Some(Mult::One)
+        });
+        if let Some((x, u)) = spent {
+            let msg = format!(
+                "{} can be used once, and what is bound at multiplicity 0 cannot mention it",
+                named(x)
+            );
+            self.errors.push(Diag::new(Code::E309, u.at, msg));
+        }
+    }
+
+    /// What `rhs`, whose row `r` is multishot, is called in E-305.
+    fn many(&self, rhs: &Term, r: &Row) -> Arc<str> {
+        match &rhs.kind {
+            TermKind::Do { effect, op, .. } => {
+                format!("the operation `{op}` of the multishot effect `{effect}`").into()
+            }
+            TermKind::App {
+                f: Atom::Var(f) | Atom::Global(f),
+                ..
+            } if source_name(f).is_some() => format!(
+                "the call of {}, whose row `{}` is multishot",
+                named(f),
+                print::row(r)
+            )
+            .into(),
+            _ => format!("a computation whose row `{}` is multishot", print::row(r)).into(),
+        }
     }
 
     /// `check` for a term that is not a `let`.
-    fn check_last(&mut self, e: &Term, want: &Type, eps: Expected<'_>) -> Result<Row, Diag> {
+    fn check_last(
+        &mut self,
+        e: &Term,
+        want: &Type,
+        eps: Expected<'_>,
+    ) -> Result<(Row, Usage), Diag> {
         let at = e.span;
-        let pure = Ok(Row::default());
+        let pure = Row::default();
         match (&e.kind, want.unrefined()) {
             // (If)
             (TermKind::If { c, t, e }, _) => {
                 self.atom_against(c, &BOOL, at)?;
-                let r1 = self.check(t, want, eps)?;
-                let r2 = self.check(e, want, eps)?;
-                self.both(&r1, &r2, at)
+                let (r1, u1) = self.check(t, want, eps)?;
+                let (r2, u2) = self.check(e, want, eps)?;
+                Ok((self.both(&r1, &r2, at)?, Usage::of(c, at).add(u1.max(u2))))
             }
             (TermKind::Match { scrut, arms }, _) => self.match_(scrut, arms, want, eps, at),
             // (Abs), with the result type and the row that are expected
@@ -640,9 +818,9 @@ impl<'a> Checker<'a> {
                     }
                 }
                 let ret = names.ty(ret);
-                self.check(body, &ret, Some(row))?;
-                self.ctx.truncate(depth);
-                pure
+                let (_, used) = self.check(body, &ret, Some(row))?;
+                let used = self.pop(depth, used, at);
+                Ok((pure, used.scale_for(Mult::Many, &FUNCTION)))
             }
             // (Con)
             (TermKind::Con { ctor, args }, Type::Data(d, s)) => {
@@ -656,27 +834,27 @@ impl<'a> Checker<'a> {
                     return error(Code::E401, at, msg);
                 }
                 self.con(ctor, args, s, at)?;
-                pure
+                Ok((pure, sum(args, at)))
             }
             (TermKind::Pair(a, b), Type::Pair(t1, t2)) => {
                 self.atom_against(a, t1, at)?;
                 self.atom_against(b, t2, at)?;
-                pure
+                Ok((pure, Usage::of(a, at).add(Usage::of(b, at))))
             }
             (TermKind::Handler { effect, ret, ops }, Type::Hnd { .. }) => {
-                self.handler(effect, ret, ops, want.unrefined(), at)?;
-                pure
+                let used = self.handler(effect, ret, ops, want.unrefined(), at)?;
+                Ok((pure, used))
             }
             // (New)
             (TermKind::New(a), Type::RefCell(t)) => {
                 self.atom_against(a, t, at)?;
-                self.perform(st(), eps, at)
+                Ok((self.perform(st(), eps, at)?, Usage::of(a, at)))
             }
             // (Sub)
             _ => {
-                let (t, row) = self.infer(e, eps)?;
+                let (t, row, used) = self.infer(e, eps)?;
                 subtype(self.env, &t, want, at)?;
-                Ok(row)
+                Ok((row, used))
             }
         }
     }
@@ -689,11 +867,12 @@ impl<'a> Checker<'a> {
         want: &Type,
         eps: Expected<'_>,
         at: Span,
-    ) -> Result<Row, Diag> {
+    ) -> Result<(Row, Usage), Diag> {
         let t = self.atom(scrut, at)?;
         let t = t.unrefined();
         let depth = self.ctx.len();
         let mut row = Row::default();
+        let mut used = Usage::default();
         let other = |found: &str| {
             let msg = format!(
                 "this pattern is {found}, and the value has the type `{}`",
@@ -727,9 +906,9 @@ impl<'a> Checker<'a> {
                 (CorePat::Lit(_), _) => return other("a literal"),
                 (CorePat::Wild, _) => return other("a wildcard"),
             }
-            let r = self.check(&arm.body, want, eps)?;
+            let (r, u) = self.check(&arm.body, want, eps)?;
             row = self.both(&row, &r, at)?;
-            self.ctx.truncate(depth);
+            used = used.max(self.pop(depth, u, at));
         }
         // Exhaustive arms (E-207).
         let missing = match t {
@@ -748,7 +927,7 @@ impl<'a> Checker<'a> {
             _ => Some("_".to_string()),
         };
         match missing {
-            None => Ok(row),
+            None => Ok((row, Usage::of(scrut, at).add(used))),
             Some(c) => error(Code::E207, at, format!("no arm of this match covers `{c}`")),
         }
     }
@@ -761,7 +940,7 @@ impl<'a> Checker<'a> {
         ops: &[OpClause],
         want: &Type,
         at: Span,
-    ) -> Result<(), Diag> {
+    ) -> Result<Usage, Diag> {
         let Type::Hnd {
             effect: wanted,
             arg,
@@ -787,8 +966,8 @@ impl<'a> Checker<'a> {
         }
         let depth = self.ctx.len();
         self.push_at_ceiling(&ret.0, (**arg).clone(), at)?;
-        self.check(&ret.1, result, Some(row))?;
-        self.ctx.truncate(depth);
+        let (_, u) = self.check(&ret.1, result, Some(row))?;
+        let mut used = self.pop(depth, u, ret.1.span);
         for o in &decl.ops {
             let Some(c) = ops.iter().find(|c| c.op == o.id) else {
                 let msg = format!("this handler of `{effect}` has no clause for `{}`", o.id);
@@ -807,11 +986,76 @@ impl<'a> Checker<'a> {
             };
             self.push_at_ceiling(&c.x, o.arg.clone(), at)?;
             self.push_at_ceiling(&c.k, k, at)?;
-            self.check(&c.body, result, Some(row))?;
-            self.ctx.truncate(depth);
+            let (_, u) = self.check(&c.body, result, Some(row))?;
+            used = used.max(self.pop(depth, u, c.body.span));
         }
-        Ok(())
+        Ok(used.scale_for(Mult::Many, &Why::Capture("handler")))
     }
+}
+
+const FUNCTION: Why = Why::Capture("function value");
+
+/// The usage of atoms, one after the other.
+fn sum(args: &[Atom], at: Span) -> Usage {
+    let each = args.iter().map(|a| Usage::of(a, at));
+    each.fold(Usage::default(), Usage::add)
+}
+
+/// The error of a binder of multiplicity `m` that is used as `u` says (C.9).
+fn overuse(x: &Id, m: Mult, u: &Use) -> Diag {
+    let x = named(x);
+    if m == Mult::Zero {
+        let msg = format!("{x} has multiplicity 0: it does not exist when the program runs");
+        return Diag::new(Code::E302, u.at, msg);
+    }
+    match &u.why {
+        Why::Plain => {
+            let msg = format!("{x} has multiplicity 1, and this is another use of it");
+            Diag::new(Code::E301, u.at, msg)
+        }
+        Why::Argument => {
+            let msg = format!(
+                "{x} has multiplicity 1, and it is given here to a parameter that may be used many times"
+            );
+            Diag::new(Code::E301, u.at, msg)
+        }
+        Why::Gate(what, at) => {
+            let msg = format!(
+                "{x} has multiplicity 1 and is used after {what}: what follows may run many times"
+            );
+            let msg_there = format!("{x} is used here");
+            Diag::new(Code::E305, *at, msg).with_note(Note {
+                span: Some(u.at),
+                msg: msg_there,
+            })
+        }
+        Why::Capture(what) => {
+            let msg = format!(
+                "{x} has multiplicity 1, and a {what}, which may run many times, captures it; pass it \
+                 as an argument"
+            );
+            Diag::new(Code::E307, u.at, msg)
+        }
+    }
+}
+
+/// E-306, for the binder `x:m t`.
+pub(crate) fn above_ceiling(x: &Id, m: Mult, t: &Type, at: Span) -> Diag {
+    let msg = format!(
+        "{} is bound at multiplicity {m}, and a value of the type `{}` can be used once",
+        named(x),
+        print::ty(t)
+    );
+    Diag::new(Code::E306, at, msg)
+}
+
+/// E-308, for `what`, of the type `t`.
+pub(crate) fn once_only(t: &Type, what: &str, at: Span) -> Diag {
+    let msg = format!(
+        "a value of the type `{}` can be used once, and {what} may be used many times",
+        print::ty(t)
+    );
+    Diag::new(Code::E308, at, msg)
 }
 
 fn st() -> Row {

@@ -15,6 +15,8 @@ pub struct Checked {
     pub schemes: BTreeMap<Id, Scheme>,
     /// The row that the body of each definition was found to perform, which its signature may exceed.
     pub rows: BTreeMap<Id, Row>,
+    /// The warnings (W-310).
+    pub warnings: Vec<Diag>,
     /// The digest of the program that was checked: the machine runs no other (F-09).
     pub digest: u64,
 }
@@ -23,8 +25,7 @@ pub struct Checked {
 /// Only what is used is committed by the operating system.
 pub const STACK_SIZE: usize = 512 << 20;
 
-/// Checks a program by the rules of Appendix C, in mode NoRefinements (P.5). The multiplicities are
-/// not counted yet.
+/// Checks a program by the rules of Appendix C, in mode NoRefinements (P.5).
 pub fn check_program(p: &Program) -> Result<Checked, Vec<Diag>> {
     on_stack(STACK_SIZE, || program(p))
 }
@@ -34,26 +35,33 @@ fn program(p: &Program) -> Result<Checked, Vec<Diag>> {
     let mut errors = Vec::new();
     declarations(p, &env, &mut errors);
     let (mut schemes, mut rows) = (BTreeMap::new(), BTreeMap::new());
+    let mut warnings = Vec::new();
     for d in &p.defs {
         match definition(d, &env) {
-            Ok(row) => {
+            Ok((row, ws)) => {
+                warnings.extend(ws);
                 let s = env.def(&d.id).cloned();
                 schemes.extend(s.map(|s| (d.id.clone(), s)));
                 rows.insert(d.id.clone(), row);
             }
-            Err(e) => errors.push(e),
+            Err(es) => errors.extend(es),
         }
     }
     errors.extend(main(p).err());
     if errors.is_empty() {
         let digest = p.digest();
+        // The body of an arm can be in several places of the core.
+        warnings.sort_by_key(Diag::span);
+        warnings.dedup();
         Ok(Checked {
             schemes,
             rows,
+            warnings,
             digest,
         })
     } else {
         errors.sort_by_key(Diag::span);
+        errors.dedup();
         Err(errors)
     }
 }
@@ -90,10 +98,15 @@ fn declarations(p: &Program, env: &Env, errors: &mut Vec<Diag>) {
         let fields = d.ctors.iter().flatten().flat_map(|c| &c.fields);
         let ok = distinct(&d.params, start());
         let s = scope(&d.params, &[]);
-        errors.extend(
-            ok.and_then(|()| fields.clone().try_for_each(|t| s.ty(t)))
-                .err(),
-        );
+        let what = format!("a field of `{}`, which is not declared `affine`,", d.id);
+        let field = |t: &Type| {
+            s.ty(t)?;
+            if d.affine {
+                return Ok(());
+            }
+            s.unrestricted(t, &what)
+        };
+        errors.extend(ok.and_then(|()| fields.clone().try_for_each(field)).err());
     }
     for e in &p.effects {
         // Closed and monomorphic.
@@ -139,14 +152,28 @@ fn parameters(tys: &[Id], rows: &[(Id, verai_core::RowKind)], at: Span) -> Resul
     distinct(&rows, at)
 }
 
-/// (Def). The result is the row that the body performs.
-fn definition(d: &Def, env: &Env) -> Result<Row, Diag> {
-    parameters(&d.ty_params, &d.row_params, d.span)?;
+/// (Def). The result is the row that the body performs, and the warnings.
+fn definition(d: &Def, env: &Env) -> Result<(Row, Vec<Diag>), Vec<Diag>> {
     let mut delta = Delta::default();
     let mut c = Checker::new(env, Ctx::new(&d.ty_params, &d.row_params), &mut delta);
+    let row = body(d, &mut c);
+    let mut errors = std::mem::take(&mut c.errors);
+    match row {
+        Ok(row) if errors.is_empty() => Ok((row, std::mem::take(&mut c.warnings))),
+        row => {
+            errors.extend(row.err());
+            Err(errors)
+        }
+    }
+}
+
+fn body(d: &Def, c: &mut Checker<'_>) -> Result<Row, Diag> {
+    parameters(&d.ty_params, &d.row_params, d.span)?;
     c.params(&d.params, d.span)?;
     c.signature(&d.ret, &d.row, d.decreases.as_ref(), d.span)?;
-    c.check(&d.body, &d.ret, Some(&d.row))
+    let (row, used) = c.check(&d.body, &d.ret, Some(&d.row))?;
+    c.pop(0, used, d.span);
+    Ok(row)
 }
 
 /// (Main): the permissions of the parameters of `main`, in order, or E-209.

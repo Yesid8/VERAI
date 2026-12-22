@@ -31,9 +31,9 @@ use verai_core::{
     Term, Type,
 };
 use verai_syntax::ast::{self, DeclKind, Name, TParamKind};
-use verai_syntax::{Code, Diag, FileId, Program, Span, on_stack, parse_source};
+use verai_syntax::{Code, Diag, FileId, Group, Program, Span, on_stack, parse_source};
 use verai_types::rows::{leq, not_permitted};
-use verai_types::{Datas, STACK_SIZE, Scheme, main_signature};
+use verai_types::{Checked, Datas, STACK_SIZE, Scheme, check_program, main_signature};
 
 /// The prelude of P.1, which every program starts with.
 pub const PRELUDE: &str = include_str!("../../../prelude/prelude.verai");
@@ -101,6 +101,53 @@ pub fn program(host_prelude: &str, files: &[&str]) -> Result<Elaborated, Vec<Pro
         return Err(problems);
     }
     elaborate(&prelude, &user)
+}
+
+/// A program that the core checker accepts.
+#[derive(Clone, Debug)]
+pub struct Accepted {
+    /// The core program.
+    pub program: core::Program,
+    /// What the checker found. Its digest is the one that the machine asks for (F-09).
+    pub checked: Checked,
+    /// The warnings of the elaborator and of the checker.
+    pub warnings: Vec<Diag>,
+}
+
+/// Elaborates a program and checks its core, in mode NoRefinements (H.4, P.5).
+///
+/// The elaborator reports the errors of names, types and effects. If the checker finds one that the
+/// elaborator did not, the elaborator is wrong: E-903. The checker alone reports holes (E-106), a
+/// missing `main` (E-209) and the errors in the use of variables.
+pub fn check(host_prelude: &str, files: &[&str]) -> Result<Accepted, Vec<Problem>> {
+    let Elaborated {
+        program,
+        mut warnings,
+    } = self::program(host_prelude, files)?;
+    match check_program(&program) {
+        Ok(checked) => {
+            warnings.extend(checked.warnings.iter().cloned());
+            warnings.sort_by_key(Diag::span);
+            Ok(Accepted {
+                program,
+                checked,
+                warnings,
+            })
+        }
+        Err(ds) => Err(ds.into_iter().map(|d| Problem::Diag(own(d))).collect()),
+    }
+}
+
+/// `d`, if the core checker is the one that reports it, and E-903 otherwise.
+fn own(d: Diag) -> Diag {
+    match (d.code(), d.code().group()) {
+        (Code::E106 | Code::E209, _) | (_, Group::Usage) => d,
+        _ => Diag::new(
+            Code::E903,
+            d.span(),
+            format!("the elaborator accepted this program, and the checker says: {d}"),
+        ),
+    }
 }
 
 /// Elaborates parsed programs, in one namespace. Only those of `prelude` may declare primitives and
@@ -213,6 +260,8 @@ struct Elab<'a> {
     waiting: Vec<(Row, Row, Span)>,
     /// The types compared with `=`, and where.
     compared: Vec<(Type, Span)>,
+    /// The types of the results of `e1` in `e1; e2`, and where (W-310).
+    dropped: Vec<(Type, Span)>,
     /// The types that were not known at a `let` without a multiplicity, by the address of what it
     /// binds.
     unsettled: HashMap<usize, Type>,
@@ -264,6 +313,7 @@ impl<'a> Elab<'a> {
             performed: Vec::new(),
             waiting: Vec::new(),
             compared: Vec::new(),
+            dropped: Vec::new(),
             unsettled: HashMap::new(),
             refining: None,
             expanding: Vec::new(),
@@ -485,6 +535,13 @@ impl<'a> Elab<'a> {
                 let params: Vec<Id> = t.params.iter().map(|p| self.ty_param(p)).collect();
                 let ctor = |c: &'a ast::Ctor| {
                     let fields: Vec<Type> = c.fields.iter().map(|f| self.ty(f)).collect();
+                    let what = format!(
+                        "a field of `{}`, which is not declared `affine`,",
+                        t.name.text
+                    );
+                    for (ty, f) in fields.iter().zip(&c.fields).filter(|_| !t.affine) {
+                        self.unrestricted(ty, &what, f.span);
+                    }
                     let decl = CtorDecl {
                         id: Id::new(&c.name.text),
                         fields: fields.iter().map(plain).collect(),
@@ -608,6 +665,17 @@ impl<'a> Elab<'a> {
             }
         }
         self.check_comparisons();
+        for (t, at) in std::mem::take(&mut self.dropped) {
+            let t = plain(&self.solver.apply(&t));
+            if self.info.resource(&t) {
+                let msg = format!(
+                    "the result is never consumed: a value of the type `{}` can be used once, and it is \
+                     dropped here; write `let _ =` if that is what you want",
+                    show(&t)
+                );
+                self.warnings.push(Diag::new(Code::W310, at, msg));
+            }
+        }
         let body = if self.problems.len() == problems {
             self.finish(&def.params, &body)
         } else {

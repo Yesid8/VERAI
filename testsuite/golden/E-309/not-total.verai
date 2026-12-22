@@ -1,0 +1,7 @@
+-- Golden test of E-309 (Multiplicity-0 `let` whose bound computation is neither a value nor a call of a total definition with row `<>`, or has a free variable of a once-only type, F.5): a call of a definition that is not total (RV-19).
+-- EXPECTED: E-309
+-- AT: 6:13
+def g(x: Int) : Int = x
+def f(x: Int) : Int =
+  let y:0 = g(x) in
+  1

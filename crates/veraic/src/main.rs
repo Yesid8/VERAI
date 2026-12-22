@@ -1,13 +1,16 @@
 //! veraic: command-line front end of VERAI 5.1 (Annex H.1).
 //!
-//! Commands so far (stages 0 and 1):
+//! Commands so far (stages 0 to 2):
 //!
 //! - `veraic parse FILE`: lexes and parses FILE as a program (A.1 to A.6). Prints nothing when it
 //!   parses.
 //! - `veraic fmt FILE`: writes FILE formatted to standard output, with every comment kept between
 //!   the same two tokens (the printer of verai-syntax). The file itself is not changed.
-//! - `veraic run --unchecked FILE...`: runs the `main` of the program that the prelude and the files
-//!   make (P.5). There is no checker yet, so it runs what passes elaboration (A.7).
+//! - `veraic check FILE...`: elaborates and checks the program that the prelude and the files make
+//!   (H.4), in mode NoRefinements: contracts are read and not proved. Prints only warnings when it
+//!   accepts the program.
+//! - `veraic run --unchecked FILE...`: checks the program in the same way, and runs its `main` if it is
+//!   accepted (P.5).
 //! - `veraic doc-check [SPEC_DIR]`: checks that the tables the crates mirror equal the specification
 //!   (Appendices A, B and P, and F.5) and that every reference in it resolves (D23, RV-16). SPEC_DIR
 //!   is docs/spec/verai-5.1 by default. Each problem is printed as `FILE:LINE: message`.
@@ -24,17 +27,18 @@ mod doc_check;
 
 use std::path::Path;
 use std::process::ExitCode;
-use verai_elab::{FIRST_FILE, Problem};
+use verai_elab::{Accepted, FIRST_FILE, Problem};
 use verai_eval::{Computer, Host, Machine, NoHost, Outcome};
 use verai_syntax::{Diag, FileId, Span, format_source, parse_source};
 
 const USAGE: &str = "usage: veraic parse FILE
        veraic fmt FILE
+       veraic check FILE...
        veraic run --unchecked FILE...
        veraic doc-check [SPEC_DIR]";
 
 /// The commands of H.1 that later stages implement.
-const LATER: [&str; 3] = ["check", "vc", "tclp-serve"];
+const LATER: [&str; 2] = ["vc", "tclp-serve"];
 
 /// Where `doc-check` reads the specification when no directory is given.
 const SPEC_DIR: &str = "docs/spec/verai-5.1";
@@ -58,6 +62,7 @@ fn run(args: &[String]) -> ExitCode {
         [command] if command == "doc-check" => return doc_check(SPEC_DIR),
         [command, dir] if command == "doc-check" => return doc_check(dir),
         [command, rest @ ..] if command == "run" => return run_files(rest),
+        [command, rest @ ..] if command == "check" => return check_files(rest),
         [command, path] => (command.as_str(), path.as_str()),
         [] => return misuse("no command given"),
         [command, ..] if LATER.contains(&command.as_str()) => {
@@ -96,15 +101,96 @@ fn run(args: &[String]) -> ExitCode {
     }
 }
 
+/// The files of a program, by path and text.
+struct Sources {
+    paths: Vec<String>,
+    texts: Vec<String>,
+}
+
+impl Sources {
+    fn read(paths: Vec<String>) -> Result<Sources, ExitCode> {
+        let mut texts = Vec::new();
+        for path in &paths {
+            match std::fs::read_to_string(path) {
+                Ok(src) => texts.push(src),
+                Err(e) => return Err(misuse(&format!("cannot read {path}: {e}"))),
+            }
+        }
+        Ok(Sources { paths, texts })
+    }
+
+    /// The path and the text that a span is of.
+    fn of(&self, span: Span) -> (&str, &str) {
+        let n = span.file().0.checked_sub(FIRST_FILE.0);
+        let n = n
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(usize::MAX);
+        match (self.paths.get(n), self.texts.get(n)) {
+            (Some(path), Some(text)) => (path, text),
+            _ => ("prelude.verai", verai_elab::PRELUDE),
+        }
+    }
+
+    fn say(&self, d: &Diag) {
+        let (path, text) = self.of(d.span());
+        eprintln!("{}", render(path, text, d));
+    }
+
+    fn say_plain(&self, span: Span, msg: &str) {
+        let (path, text) = self.of(span);
+        eprintln!("{}: {msg}", position(path, text, span));
+    }
+
+    /// Checks the program and writes every diagnostic. The error is the exit status.
+    fn check(&self, host_prelude: &str) -> Result<Accepted, ExitCode> {
+        let files: Vec<&str> = self.texts.iter().map(String::as_str).collect();
+        let problems = match verai_elab::check(host_prelude, &files) {
+            Ok(accepted) => {
+                accepted.warnings.iter().for_each(|d| self.say(d));
+                return Ok(accepted);
+            }
+            Err(problems) => problems,
+        };
+        let mut status = 2;
+        for p in &problems {
+            match p {
+                Problem::Diag(d) => {
+                    status = 1;
+                    self.say(d);
+                }
+                Problem::NotYet { span, msg } => {
+                    self.say_plain(*span, &format!("not supported yet: {msg}"));
+                }
+            }
+        }
+        Err(ExitCode::from(status))
+    }
+}
+
+/// `veraic check FILE...`
+fn check_files(args: &[String]) -> ExitCode {
+    if let Some(flag) = args.iter().find(|a| a.starts_with('-')) {
+        return misuse(&format!("unknown option `{flag}`"));
+    }
+    if args.is_empty() {
+        return misuse("`check` needs a file");
+    }
+    let checked = Sources::read(args.to_vec()).and_then(|s| s.check(NoHost.prelude_extension()));
+    match checked {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(status) => status,
+    }
+}
+
 /// `veraic run --unchecked FILE...`
 fn run_files(args: &[String]) -> ExitCode {
-    let mut paths: Vec<&str> = Vec::new();
+    let mut paths: Vec<String> = Vec::new();
     let mut unchecked = false;
     for a in args {
         match a.as_str() {
             "--unchecked" => unchecked = true,
             flag if flag.starts_with('-') => return misuse(&format!("unknown option `{flag}`")),
-            path => paths.push(path),
+            _ => paths.push(a.clone()),
         }
     }
     if paths.is_empty() {
@@ -112,68 +198,31 @@ fn run_files(args: &[String]) -> ExitCode {
     }
     if !unchecked {
         return misuse(
-            "`run` without `--unchecked` comes with a later stage of VERAI: it checks the program \
+            "`run` without `--unchecked` comes with a later stage of VERAI: it proves the contracts \
              first",
         );
     }
-    let mut texts = Vec::new();
-    for path in &paths {
-        match std::fs::read_to_string(path) {
-            Ok(src) => texts.push(src),
-            Err(e) => return misuse(&format!("cannot read {path}: {e}")),
-        }
-    }
-    let files: Vec<&str> = texts.iter().map(String::as_str).collect();
-    // The path and the text that a span is of.
-    let source = |span: Span| {
-        let n = span.file().0.checked_sub(FIRST_FILE.0);
-        let n = n
-            .and_then(|n| usize::try_from(n).ok())
-            .unwrap_or(usize::MAX);
-        match (paths.get(n), files.get(n)) {
-            (Some(path), Some(text)) => (*path, *text),
-            _ => ("prelude.verai", verai_elab::PRELUDE),
-        }
-    };
-    let say = |d: &Diag| {
-        let (path, text) = source(d.span());
-        eprintln!("{}", render(path, text, d));
-    };
-    let say_plain = |span: Span, msg: &str| {
-        let (path, text) = source(span);
-        eprintln!("{}: {msg}", position(path, text, span));
-    };
     let mut host = NoHost;
-    let elaborated = match verai_elab::program(host.prelude_extension(), &files) {
-        Ok(e) => e,
-        Err(problems) => {
-            let mut status = 2;
-            for p in &problems {
-                match p {
-                    Problem::Diag(d) => {
-                        status = 1;
-                        say(d);
-                    }
-                    Problem::NotYet { span, msg } => {
-                        say_plain(*span, &format!("not supported yet: {msg}"));
-                    }
-                }
-            }
-            return ExitCode::from(status);
-        }
+    let sources = match Sources::read(paths) {
+        Ok(sources) => sources,
+        Err(status) => return status,
     };
-    elaborated.warnings.iter().for_each(say);
-    let program = &elaborated.program;
-    // From stage 2 on, the checker gives this digest: the program that runs is the one it saw (F-09).
-    let checked = program.digest();
+    let accepted = match sources.check(host.prelude_extension()) {
+        Ok(accepted) => accepted,
+        Err(status) => return status,
+    };
     let mut world = Computer::default();
-    let ran = Machine::new(program, checked, &mut host, &mut world).and_then(|mut m| m.main());
+    // The program that runs is the one that was checked (F-09).
+    let (program, digest) = (&accepted.program, accepted.checked.digest);
+    let ran = Machine::new(program, digest, &mut host, &mut world).and_then(|mut m| m.main());
     match ran {
         Ok(Outcome::Done(_)) => return ExitCode::SUCCESS,
-        Ok(Outcome::Trap(d)) | Err(d) => say(&d),
-        Ok(Outcome::Stuck { span, msg }) => say_plain(span, &format!("the run is stuck: {msg}")),
+        Ok(Outcome::Trap(d)) | Err(d) => sources.say(&d),
+        Ok(Outcome::Stuck { span, msg }) => {
+            sources.say_plain(span, &format!("the run is stuck: {msg}"));
+        }
         Ok(Outcome::Exhausted { span, msg }) => {
-            say_plain(span, &format!("the run was stopped: {msg}"));
+            sources.say_plain(span, &format!("the run was stopped: {msg}"));
         }
         // Only a host parks a run, and this command has none.
         Ok(Outcome::Parked(_)) => eprintln!("veraic: the run was suspended"),

@@ -1,6 +1,6 @@
 //! Types, rows and predicates: names, aliases, and the sugar of A.7.
 
-use crate::infer::{fields, record, unknown};
+use crate::infer::{fields, record, show, unknown};
 use crate::{Elab, MAX_TYPE_NODES};
 use std::sync::Arc;
 use verai_core::{BigInt, Id, Kappa, Lit, Mult, PTerm, Param, Pred, Row, Type};
@@ -61,8 +61,34 @@ impl<'a> Elab<'a> {
         }
     }
 
-    fn param_mult(&self, m: Option<&ast::MultAnn>, t: &Type) -> Mult {
-        m.map_or_else(|| self.ceil(t), |m| mult(m.mult))
+    /// The multiplicity of a parameter of the type `t`: what is written, which may not be above the
+    /// ceiling (E-306), or the ceiling.
+    fn param_mult(&mut self, m: Option<&ast::MultAnn>, t: &Type) -> Mult {
+        let ceil = self.ceil(t);
+        let Some(m) = m else { return ceil };
+        let written = mult(m.mult);
+        if !written.leq(ceil) {
+            let msg = format!(
+                "the multiplicity {written} is written here, and a value of the type `{}` can be used once",
+                show(t)
+            );
+            let at = self.place(m.span);
+            self.error(Code::E306, at, msg);
+        }
+        written
+    }
+
+    /// Reports the type `t` of `what`, which may be used many times, if its values can be used once
+    /// (E-308).
+    pub(crate) fn unrestricted(&mut self, t: &Type, what: &str, span: Span) {
+        if self.ceil(t) == Mult::One {
+            let msg = format!(
+                "a value of the type `{}` can be used once, and {what} may be used many times",
+                show(t)
+            );
+            let at = self.place(span);
+            self.error(Code::E308, at, msg);
+        }
     }
 
     /// The parameters of a definition, a primitive or a function value, which stay in scope. An
@@ -210,7 +236,11 @@ impl<'a> Elab<'a> {
                 }
             }
             TyKind::Named { name, args } => self.named(name, args),
-            TyKind::Ref(t) => Type::RefCell(self.boxed(t)),
+            TyKind::Ref(content) => {
+                let t = self.boxed(content);
+                self.unrestricted(&t, "the content of a reference", content.span);
+                Type::RefCell(t)
+            }
             TyKind::Cap(p) => {
                 if !self.permissions.contains(&p.text) {
                     self.unbound(p, "permission");
@@ -266,15 +296,15 @@ impl<'a> Elab<'a> {
                 mult: m,
                 ret,
                 row,
-            } => Type::Fun {
-                params: vec![Param {
-                    name: None,
-                    m: mult(m.mult),
-                    ty: self.ty_inner(arg),
-                }],
-                ret: self.boxed(ret),
-                row: self.opt_row(row.as_deref()),
-            },
+            } => {
+                let ty = self.ty_inner(arg);
+                let m = self.param_mult(Some(m), &ty);
+                Type::Fun {
+                    params: vec![Param { name: None, m, ty }],
+                    ret: self.boxed(ret),
+                    row: self.opt_row(row.as_deref()),
+                }
+            }
             TyKind::Hnd {
                 effect,
                 arg,
@@ -324,6 +354,7 @@ impl<'a> Elab<'a> {
             ts.push(self.ty_inner(t));
             sizes.push(self.ty_nodes - before);
         }
+        let written = args;
         let args = ts;
         let alias = self.aliases.get(&name.text).copied();
         let arity = match (alias, self.datas.get(&name.text)) {
@@ -344,6 +375,9 @@ impl<'a> Elab<'a> {
             return unknown();
         }
         let Some(a) = alias else {
+            for (t, w) in args.iter().zip(written) {
+                self.unrestricted(t, &format!("a type argument of `{}`", name.text), w.span);
+            }
             return Type::Data(Id::new(&name.text), args);
         };
         if self.expanding.iter().any(|(n, _)| *n == name.text) {

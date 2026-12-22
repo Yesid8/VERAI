@@ -1,0 +1,5 @@
+-- Golden test of E-308 (Once-only type where an unrestricted type is required: type argument, content of `Ref`, or field of a datatype not declared `affine`, F.5): an alias whose body asks for a list of its parameter.
+-- EXPECTED: E-308
+-- AT: 5:11
+alias Many a = List a
+def f(hs: Many FileH) : Int = 1

@@ -1,0 +1,6 @@
+-- Golden test of E-308 (Once-only type where an unrestricted type is required: type argument, content of `Ref`, or field of a datatype not declared `affine`, F.5): a reference to a file (E.3).
+-- EXPECTED: E-308
+-- AT: 5:11
+def f(h: FileH) : Int ! <ST> =
+  let r = new(h) in
+  1

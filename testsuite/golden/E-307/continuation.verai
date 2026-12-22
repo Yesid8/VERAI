@@ -1,0 +1,9 @@
+-- Golden test of E-307 (A function value or handler captures a binder of multiplicity 1, F.5): a function value that resumes a one-shot continuation (2.6).
+-- EXPECTED: E-307
+-- AT: 8:35
+effect Ask { ask : Unit -> Int }
+def f() : (s: Int) -> Int =
+  handle do Ask.ask () with handler Ask {
+    | return(x) => fn(s: Int) => x
+    | ask(u, k) => fn(s: Int) => (resume k(s))(s)
+  }

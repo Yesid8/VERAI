@@ -1,0 +1,6 @@
+-- Golden test of W-310 (Warning: a value of a once-only type, other than a continuation, is never consumed: its binder has no use, or it is the result of `e1` in `e1; e2`, F.5): a file that is opened and never closed.
+-- EXPECTED: W-310
+-- AT: 5:3
+def f(cap: Cap[FS]) : Int ! <IO> =
+  let h = openFile("a.txt", cap) in
+  1

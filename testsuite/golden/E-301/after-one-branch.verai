@@ -1,0 +1,9 @@
+-- Golden test of E-301 (Variable used more often than its multiplicity allows, F.5): a use after a branch that may have used it.
+-- EXPECTED: E-301
+-- AT: 9:3
+affine type Token = Token(Int)
+total def eat(t: Token) : Int =
+  match t with | Token(n) => n end
+def f(b: Bool, t: Token) : Int =
+  let n = if b then eat(t) else 0 in
+  eat(t)

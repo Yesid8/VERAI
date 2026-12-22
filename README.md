@@ -9,9 +9,9 @@ AURA is a language for user interfaces built on VERAI. Accessibility rules, the 
 interface and once-only resources are to be decided at compile time, and one source is to produce
 React components, CSS, stories and tests.
 
-**Status.** You can parse, format and run VERAI programs. Before it runs one, `veraic` reports errors of
-names, types and effects. That a resource is not used twice and that a contract holds, the reasons for the
-language, are not checked yet. AURA has a specification and a tested grammar, and no compiler.
+**Status.** You can parse, format, check and run VERAI programs. The checker covers names, types, effects and
+resources that are used twice. It has not been tested against an independent checker yet, so do not rely on
+its verdict: that is the work left in stage 2. That a contract holds is not checked at all. AURA has a specification and a tested grammar, and no compiler.
 
 | | Done | Next |
 |---|---|---|
@@ -74,15 +74,19 @@ $ cargo run -q -p veraic -- run --unchecked ticks.verai
 ticks: 2
 ```
 
-`Counter` is an effect whose operations go on once. If the clause for `tick` ended in
-`resume k(()); resume k(())`, the interpreter would notice when it happened:
+It is called unchecked because the contracts are not proved. The rest is checked first, and a program with
+an error does not start.
+
+**`veraic check`** checks and does not run. It says nothing and exits with 0 when it finds no error. `Counter`
+is an effect whose operations go on once. If the clause for `tick` ended in `resume k(()); resume k(())`:
 
 ```
-$ cargo run -q -p veraic -- run --unchecked twice.verai
-twice.verai:12:55: error E-902: the continuation of a one-shot effect is resumed twice
+$ cargo run -q -p veraic -- check twice.verai
+twice.verai:12:55: error E-301: `k` has multiplicity 1, and this is another use of it
 ```
 
-The checker of the next stage is to refuse that program before it runs.
+What it accepts is not evidence yet. The tests that compare it with a second checker, and with what the
+interpreter does, come before stage 2 closes. What it finds wrong is worth reading.
 
 **`veraic doc-check`** checks the specification against the code, and every cross-reference in it:
 
@@ -91,14 +95,13 @@ $ cargo run -q -p veraic -- doc-check
 doc-check: the mirrors of Appendices A, B and P and of F.5 equal docs/spec/verai-5.1, every reference in it resolves, and every entry of SOUNDNESS.md names a regression that exists
 ```
 
-Running is not checking: a program that adds a number to a text is refused, but one that uses a file twice
-starts today, and stops when it gets there. There are more programs to try in `testsuite/golden/run/`.
+There are more programs to try in `testsuite/golden/run/`.
 
 ## What does not exist yet
 
 | What | Arrives in |
 |---|---|
-| Checking once-only resources, and the command that checks without running (`veraic check`) | VERAI stage 2 |
+| Evidence that the checker is right: a second checker, random programs and an adversarial audit | VERAI stage 2 |
 | Verifying contracts with a solver (`veraic vc`), and running only what was verified (`veraic run`) | VERAI stage 3 |
 | The protocol with models (`veraic tclp-serve`) | VERAI stage 4 |
 | Measuring whether that protocol helps | VERAI stage 5 |
@@ -129,12 +132,13 @@ python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
 ## What is honest to say today
 
 - What the tests cover is syntax, names, the translation to the core language and running it: the
-  parser, the formatter, the elaborator, the interpreter, their error codes, and the consistency of the
+  parser, the formatter, the elaborator, the checker, the interpreter, their error codes, and the consistency of the
   VERAI specification.
 - No theorem is proved. They are sketches, each with a named test that is not written yet. The only
   statement that AURA marks as proved holds by the construction of a compiler that does not exist yet.
-- The interpreter gives the values that the examples of the VERAI specification state. Every verdict
-  about types, effects, contracts and accessibility was derived by hand. No tool has confirmed one.
+- The interpreter gives the values that the examples of the VERAI specification state. The checker gives
+  the verdicts that they state about types, effects and resources, which were derived by hand; no second
+  tool has confirmed them. Nothing has checked those about contracts and accessibility.
 - Whether any of this helps a model write better code is not known. Both plans end in a measurement
   designed so that it can fail.
 

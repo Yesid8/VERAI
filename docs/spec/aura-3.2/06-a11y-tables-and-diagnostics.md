@@ -171,7 +171,7 @@ Severity is error unless stated. Core errors (E-xxx) pass through with UI-flavou
 | UI-106 | Extern component without a props block or a11y block |
 | UI-190 | Construct requires the Stage E toolchain (refined props, tokens, telemetry, degradation, TCLP) in a Stage S build |
 | UI-301 | Resource token consumed twice (framing of core E-301) |
-| UI-302 | Warning: resource token dropped without being consumed |
+| UI-302 | Warning: resource token dropped without being consumed (framing of core W-310) |
 | UI-303 | Focus-trap token released in a different layer than it was acquired in |
 | UI-304 | Token type in a position where it could be copied: content of a signal, machine context or telemetry field, list or option, reference, or prop (framing of core E-308) |
 | UI-305 | Mount expression whose type is not Unit, a token type or a pair of these |

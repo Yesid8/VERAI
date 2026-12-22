@@ -1,0 +1,9 @@
+-- Golden test of E-307 (A function value or handler captures a binder of multiplicity 1, F.5): a clause that closes a file from outside (E.5).
+-- EXPECTED: E-307
+-- AT: 8:20
+effect Ask { ask : Unit -> Int }
+def f(h: FileH) : Int ! <IO> =
+  handle do Ask.ask () with handler Ask {
+    | return(x) => x
+    | ask(u, k) => closeFile(h); resume k(1)
+  }

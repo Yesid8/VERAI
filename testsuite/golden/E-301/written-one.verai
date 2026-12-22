@@ -1,0 +1,4 @@
+-- Golden test of E-301 (Variable used more often than its multiplicity allows, F.5): a parameter of an ordinary type that is declared at multiplicity 1.
+-- EXPECTED: E-301
+-- AT: 4:24
+def f(x:1 Int) : Int = x + x

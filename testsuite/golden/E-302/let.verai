@@ -1,0 +1,6 @@
+-- Golden test of E-302 (Multiplicity-0 variable used at runtime, F.5): an erased binding used after it.
+-- EXPECTED: E-302
+-- AT: 6:3
+def f(x: Int) : Int =
+  let y:0 = x in
+  y

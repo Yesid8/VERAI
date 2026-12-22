@@ -242,7 +242,9 @@ impl<'a> Elab<'a> {
             ExprKind::Var(x) => self.var(x, want),
             ExprKind::Let { lhs, rhs, body } => self.let_(span, lhs, rhs, body, want, binds),
             ExprKind::Seq(a, b) => {
+                let at = a.span;
                 let a = self.go(a, None, binds);
+                self.dropped.push((a.ty.clone(), at));
                 self.bind_term(Id::wildcard(), None, None, a, Some(span), binds);
                 self.go(b, want, binds).fitted(want.is_some())
             }

@@ -95,7 +95,10 @@ fn wrong_usage_exits_with_2() {
         vec!["parse"],
         vec!["parse", f.as_str(), f.as_str()],
         vec!["frobnicate", f.as_str()],
-        vec!["check", f.as_str()],
+        vec!["check"],
+        vec!["check", "--fast", f.as_str()],
+        vec!["check", "no-such-file.verai"],
+        vec!["vc", f.as_str()],
         vec!["parse", "no-such-file.verai"],
     ] {
         let o = veraic(&args);

@@ -1,0 +1,8 @@
+-- Golden test of E-305 (A binder of multiplicity 1 is used after an operation that may be multishot (the gate of rule (Let)); the message names the operation or call and the variable, F.5): a file held across a multishot operation (E.4).
+-- EXPECTED: E-305
+-- AT: 7:11
+multishot effect Choice { pick : List Int -> Int }
+def f(cap: Cap[FS]) : Unit ! <IO, Choice> =
+  let h = openFile("a.txt", cap) in
+  let c = do Choice.pick Cons(1, Nil) in
+  closeFile(h)

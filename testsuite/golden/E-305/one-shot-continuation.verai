@@ -1,0 +1,10 @@
+-- Golden test of E-305 (A binder of multiplicity 1 is used after an operation that may be multishot (the gate of rule (Let)); the message names the operation or call and the variable, F.5): a one-shot continuation held across a multishot operation.
+-- EXPECTED: E-305
+-- AT: 9:28
+effect Ask { ask : Unit -> Int }
+multishot effect Choice { pick : List Int -> Int }
+def f() : Int ! <Choice> =
+  handle do Ask.ask () with handler Ask {
+    | return(x) => x
+    | ask(u, k) => let n = do Choice.pick Nil in resume k(n)
+  }

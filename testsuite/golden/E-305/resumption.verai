@@ -1,0 +1,11 @@
+-- Golden test of E-305 (A binder of multiplicity 1 is used after an operation that may be multishot (the gate of rule (Let)); the message names the operation or call and the variable, F.5): a value held across the resumption of a one-shot continuation, which performs the effect.
+-- EXPECTED: E-305
+-- AT: 10:11
+effect Ask { ask : Unit -> Int }
+multishot effect Choice { pick : List Int -> Int }
+affine type Token = Token(Int)
+total def eat(t: Token) : Int =
+  match t with | Token(n) => n end
+def f(k: Cont[1](Int, Int, <Choice>), t: Token) : Int ! <Choice> =
+  let n = resume k(1) in
+  n + eat(t)

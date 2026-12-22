@@ -127,7 +127,7 @@ The pipeline of `veraic check` is: parse; elaborate (A.7); check the core progra
 pub enum Mode { Full, NoRefinements }             // NoRefinements: obligations are not generated (P.5)
 pub fn check_program(p: &CoreProgram, smt: &mut dyn SmtOracle, mode: Mode) -> Result<Checked, Vec<Diag>>;
 pub fn infer(env: &Env, ctx: &Ctx, d: &mut Delta, e: &Term) -> Result<(Type, Row, Usage), Diag>;
-pub fn check(env: &Env, ctx: &Ctx, d: &mut Delta, e: &Term, ty: &Type, row: &Row) -> Result<Usage, Diag>;
+pub fn check(env: &Env, ctx: &Ctx, d: &mut Delta, e: &Term, ty: &Type, row: &Row) -> Result<(Row, Usage), Diag>;
 pub fn subtype(env: &Env, ctx: &Ctx, smt: &mut dyn SmtOracle, t1: &Type, t2: &Type) -> Result<(), Diag>;
 pub fn row_unify(r1: &Row, r2: &Row, s: &mut RowSubst) -> Result<(), Diag>;
 pub fn ceil(env: &Env, t: &Type) -> Mult;
@@ -136,8 +136,11 @@ pub struct Checked {
     pub schemes: BTreeMap<DefId, Scheme>,         // the signature of every definition
     pub rows: BTreeMap<DefId, Row>,               // the row the body was found to perform, which may be smaller
     pub obligations: Vec<ObligationRecord>,       // what was proved, with its hash and solver verdict
+    pub warnings: Vec<Diag>,                      // W-310
 }
 ```
+
+`infer` and `check` count the uses of each variable (C.9); the row that `check` returns is what the term performs, which may be smaller than the one it was checked against. The warnings do not affect the verdict, and an accepted program is returned with them.
 
 `Checked` is the interface other tools consume: a client can ask what a definition performs without re-implementing the checker.
 

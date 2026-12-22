@@ -133,6 +133,16 @@ impl Datas {
         }
     }
 
+    /// True for the types whose values hold a resource: those of ceiling 1, continuations aside. Not
+    /// to resume a continuation is a way to use it, as a handler of an exception does (W-310).
+    pub fn resource(&self, t: &Type) -> bool {
+        match t {
+            Type::Pair(a, b) => self.resource(a) || self.resource(b),
+            Type::Cont { .. } => false,
+            t => self.ceil(t) == Mult::One,
+        }
+    }
+
     /// True for the types that can be refined (Definition 4.1).
     pub fn refinable(&self, t: &Type) -> bool {
         self.refinable_in(t, &self.refinable)
@@ -178,6 +188,7 @@ pub struct Env {
     permissions: HashSet<Id>,
     prims: HashMap<Id, Scheme>,
     defs: HashMap<Id, Scheme>,
+    total: HashSet<Id>,
 }
 
 impl Env {
@@ -191,6 +202,7 @@ impl Env {
             let s = Scheme::new(&d.ty_params, &d.row_params, &d.params, &d.ret, &d.row);
             (d.id.clone(), s)
         };
+        let total = p.defs.iter().filter(|d| d.total);
         let effects = p.effects.iter().map(|e| (e.label.clone(), e.clone()));
         Env {
             datas: Datas::new(&p.datas),
@@ -198,12 +210,18 @@ impl Env {
             permissions: p.permissions.iter().cloned().collect(),
             prims: p.prims.iter().map(prim).collect(),
             defs: p.defs.iter().map(def).collect(),
+            total: total.map(|d| d.id.clone()).collect(),
         }
     }
 
     /// The scheme of the definition `g`.
     pub fn def(&self, g: &Id) -> Option<&Scheme> {
         self.defs.get(g)
+    }
+
+    /// True for a definition declared `total`. That it ends is checked from stage 3 on (4.4).
+    pub fn is_total(&self, g: &Id) -> bool {
+        self.total.contains(g)
     }
 
     /// The scheme of the primitive `p`.
