@@ -50,11 +50,14 @@ impl Ctx {
         self.bindings.is_empty()
     }
 
-    /// Removes the binders after the first `n`.
-    pub fn truncate(&mut self, n: usize) {
-        for (x, ..) in self.bindings.drain(n.min(self.bindings.len())..) {
-            self.index.remove(&x);
-        }
+    /// Removes the binders after the first `n`. They are the result, innermost first.
+    pub fn pop(&mut self, n: usize) -> Vec<(Id, Mult, Type)> {
+        let mut gone = self.bindings.split_off(n.min(self.bindings.len()));
+        gone.iter().for_each(|(x, ..)| {
+            self.index.remove(x);
+        });
+        gone.reverse();
+        gone
     }
 
     /// The binder of `x`.

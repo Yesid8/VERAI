@@ -1,0 +1,6 @@
+-- Golden test of E-308 (Once-only type where an unrestricted type is required: type argument, content of `Ref`, or field of a datatype not declared `affine`, F.5): a list of files, inferred (E.3).
+-- EXPECTED: E-308
+-- AT: 5:20
+def f(h: FileH) : Int =
+  let hs = Cons(h, Nil) in
+  1

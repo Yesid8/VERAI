@@ -1,0 +1,9 @@
+-- Golden test of E-305 (A binder of multiplicity 1 is used after an operation that may be multishot (the gate of rule (Let)); the message names the operation or call and the variable, F.5): a value held across a call whose row may be multishot (E.8).
+-- EXPECTED: E-305
+-- AT: 8:11
+affine type Token = Token(Int)
+total def eat(t: Token) : Int =
+  match t with | Token(n) => n end
+def f[multishot row r](g: (u: Unit) -> Int ! r, t: Token) : Int ! r =
+  let n = g(()) in
+  n + eat(t)

@@ -1,0 +1,4 @@
+-- Golden test of E-308 (Once-only type where an unrestricted type is required: type argument, content of `Ref`, or field of a datatype not declared `affine`, F.5): a list of files, written.
+-- EXPECTED: E-308
+-- AT: 4:16
+def f(hs: List FileH) : Int = 1

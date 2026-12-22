@@ -1,0 +1,5 @@
+-- Golden test of E-308 (Once-only type where an unrestricted type is required: type argument, content of `Ref`, or field of a datatype not declared `affine`, F.5): a file as the type argument of a definition (E.8).
+-- EXPECTED: E-308
+-- AT: 5:27
+def id[a](x: a) : a = x
+def f(h: FileH) : FileH = id(h)

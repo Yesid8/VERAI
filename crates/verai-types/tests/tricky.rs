@@ -171,7 +171,9 @@ fn the_elaborator_and_the_checker_agree() {
             "E-401",
         ),
         ("def f() : Unit ! <ST> = let r: Ref (List Int) = new(Nil) in put(r, Cons(-1, Nil))", ""),
-        ("def loop[a]() : a = loop()\ndef f() : Unit ! <IO> = let h = loop() in closeFile(h)", ""),
+        ("def loop[a]() : a = loop()\ndef f() : Int = let n = loop() in n + 1", ""),
+        // A type argument has ceiling w, by (Inst).
+        ("def loop[a]() : a = loop()\ndef f() : Unit ! <IO> = let h = loop() in closeFile(h)", "E-308"),
         ("def f(g: (n: Int) -> (m: {v: Int | v > n}) -> Int) : Int = g(1)(2)", ""),
         ("def f(g: (n: Int) -> (m: {v: Int | v > n}) -> Int) : (m: {v: Int | v > 1}) -> Int = g(1)", ""),
         (

@@ -1,0 +1,6 @@
+-- Golden test of E-306 (Multiplicity annotation above the ceiling of the binder's type, F.5): a file bound at multiplicity w (E.3).
+-- EXPECTED: E-306
+-- AT: 5:3
+def f(cap: Cap[FS]) : Unit ! <IO> =
+  let h:w = openFile("a.txt", cap) in
+  closeFile(h)

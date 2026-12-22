@@ -1,8 +1,9 @@
 //! Well-formed types (C.1).
 
+use crate::check::{above_ceiling, once_only};
 use crate::env::Env;
 use std::collections::HashSet;
-use verai_core::{Id, PTerm, Param, Pred, Row, RowKind, Type, print};
+use verai_core::{Id, Mult, PTerm, Param, Pred, Row, RowKind, Type, print};
 use verai_syntax::{Code, Diag, Span};
 
 /// The names that a type may mention besides those of the declarations.
@@ -42,6 +43,10 @@ impl Scope<'_> {
         let mut names = HashSet::new();
         for p in ps {
             self.inner(&p.ty, bound)?;
+            if !p.m.leq(self.env.datas.ceil(&p.ty)) {
+                let x = p.name.clone().unwrap_or_else(Id::wildcard);
+                return Err(above_ceiling(&x, p.m, &p.ty, self.at));
+            }
             if let Some(x) = p.name.as_ref().filter(|x| !x.is_wildcard()) {
                 if !names.insert(x) {
                     let msg = format!("the parameter `{x}` is declared twice");
@@ -51,6 +56,14 @@ impl Scope<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The premise `ceil(t) = w` (E-308).
+    pub(crate) fn unrestricted(&self, t: &Type, what: &str) -> Result<(), Diag> {
+        if self.env.datas.ceil(t) == Mult::Many {
+            return Ok(());
+        }
+        Err(once_only(t, what, self.at))
     }
 
     pub(crate) fn ty(&self, t: &Type) -> Result<(), Diag> {
@@ -82,7 +95,10 @@ impl Scope<'_> {
                     let msg = format!("the type `{d}` takes {n} arguments, and here it has {m}");
                     return self.error(Code::E204, msg);
                 }
-                args.iter().try_for_each(|t| self.inner(t, bound))
+                args.iter().try_for_each(|t| {
+                    self.inner(t, bound)?;
+                    self.unrestricted(t, &format!("a type argument of `{d}`"))
+                })
             }
             Type::Refined { x, base, pred } => {
                 self.inner(base, bound)?;
@@ -95,7 +111,10 @@ impl Scope<'_> {
                 bound.pop();
                 ok
             }
-            Type::RefCell(t) => self.inner(t, bound),
+            Type::RefCell(t) => {
+                self.inner(t, bound)?;
+                self.unrestricted(t, "the content of a reference")
+            }
             Type::Cap(p) if self.env.permission(p) => Ok(()),
             Type::Cap(p) => self.unbound("permission", p),
             Type::Hnd {

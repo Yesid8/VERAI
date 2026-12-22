@@ -1,0 +1,4 @@
+-- Golden test of E-302 (Multiplicity-0 variable used at runtime, F.5): an erased parameter in the body of a function value.
+-- EXPECTED: E-302
+-- AT: 4:52
+def f(n:0 Int) : (u: Unit) -> Int = fn(u: Unit) => n

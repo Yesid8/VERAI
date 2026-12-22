@@ -46,9 +46,9 @@ A conflict is a deliverable: DECISIONS.md entry, flag in STATUS.md.
 ## Commands
 cargo build --workspace
 cargo test --workspace
-cargo run -p veraic -- parse FILE | fmt FILE | run --unchecked FILE... | doc-check
+cargo run -p veraic -- parse FILE | fmt FILE | check FILE... | run --unchecked FILE... | doc-check
 python3 docs/spec/verai-5.1/tools/grammar_check.py docs/spec/verai-5.1     # grammar oracle
-Still to come: check FILE (stage 2), vc FILE and run FILE (stage 3), tclp-serve (stage 4).
+Still to come: vc FILE and run FILE (stage 3), tclp-serve (stage 4).
 
 ## Crate map (VERAI)
 verai-syntax (A)  verai-core (2.1)  verai-elab (A.7)  verai-types (C, B.5, 4.4)

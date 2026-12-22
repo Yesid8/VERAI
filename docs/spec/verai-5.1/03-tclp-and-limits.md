@@ -72,7 +72,7 @@ Constrained decoding, in which the checker's state masks the model's next token,
 
 ## 6.1 Known costs of the 5.1 decisions
 
-- **Affine, not linear.** No leak freedom. Example E.5 shows the result-token idiom that makes a leak loud.
+- **Affine, not linear.** No leak freedom. Example E.5 shows the result-token idiom that makes a leak loud, and the checker warns of a once-only value that nothing consumes (W-310). The warning looks at one binder at a time: a value consumed on one path and dropped on another gives none.
 - **No once-only values in closures** (D15). A function value cannot own a resource. Resources are passed as arguments.
 - **No containers of once-only values** (D13). A type argument must be an ordinary type; there is no list of file handles and no optional token.
 - **State-passing handlers are not typable for one-shot effects** (2.6). Use a reference, or declare the effect multishot and accept the gate.
@@ -85,7 +85,7 @@ Constrained decoding, in which the checker's state masks the model's next token,
 
 ## 6.2 Open problems carried forward
 
-OP-1: a finer gate, tracking per binding whether a continuation may capture it, in the manner of the qualified-type calculus of the work cited in D14. OP-2: lifetimes and regions sound under captured continuations. OP-3: higher-rank effect polymorphism. OP-4: symbolic-bound quantifiers through the array property fragment with enforced guard syntax. OP-5: constrained decoding from the typing state, with a stated approximation and a bound on its cost. OP-6: kinds for type variables, so that once-only types can be type arguments. OP-7: once-only function values and parameterised handlers, lifting the capture restriction of D15. OP-8: automatic, fuel-bounded unfolding that keeps verdicts predictable. OP-9: a module system. OP-10: mechanised proofs of Theorems 3.1-3.6, of which Theorem 3.6 is the one with no precedent in 5.0. Each is research or substantial design; none blocks a stage of Annex I.
+OP-1: a finer gate, tracking per binding whether a continuation may capture it, in the manner of the qualified-type calculus of the work cited in D14. OP-2: lifetimes and regions sound under captured continuations. OP-3: higher-rank effect polymorphism. OP-4: symbolic-bound quantifiers through the array property fragment with enforced guard syntax. OP-5: constrained decoding from the typing state, with a stated approximation and a bound on its cost. OP-6: kinds for type variables, so that once-only types can be type arguments. OP-7: once-only function values and parameterised handlers, lifting the capture restriction of D15. OP-8: automatic, fuel-bounded unfolding that keeps verdicts predictable. OP-9: a module system. OP-10: mechanised proofs of Theorems 3.1-3.6, of which Theorem 3.6 is the one with no precedent in 5.0. OP-11: linear types, which must be consumed exactly once, so that a leak is an error; dropped continuations and the branches of a match are what makes them hard. Each is research or substantial design; none blocks a stage of Annex I.
 
 ## 6.3 Document map
 

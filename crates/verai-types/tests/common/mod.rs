@@ -2,9 +2,8 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
-use verai_elab::{FIRST_FILE, Problem, program};
-use verai_syntax::{Code, Diag};
-use verai_types::check_program;
+use verai_elab::{FIRST_FILE, Problem};
+use verai_syntax::Diag;
 
 /// A path in the test suite.
 pub fn testsuite(rel: &str) -> PathBuf {
@@ -42,22 +41,11 @@ pub fn example(n: usize) -> String {
 }
 
 /// What the elaborator and the core checker say of a program: every diagnostic, warnings included.
-///
-/// The elaborator reports the errors of names, types and effects (D-022), so one of the core checker
-/// is E-903, a defect of the elaborator, but for the codes that only the core checker reports.
 pub fn verdict(files: &[&str]) -> Vec<Diag> {
-    let e = match program("", files) {
-        Ok(e) => e,
-        Err(ps) => return ps.into_iter().map(diag).collect(),
-    };
-    let mut out = e.warnings;
-    if let Err(ds) = check_program(&e.program) {
-        out.extend(ds.into_iter().map(|d| match d.code() {
-            Code::E106 | Code::E209 => d,
-            _ => Diag::new(Code::E903, d.span(), d.to_string()),
-        }));
+    match verai_elab::check("", files) {
+        Ok(a) => a.warnings,
+        Err(ps) => ps.into_iter().map(diag).collect(),
     }
-    out
 }
 
 fn diag(p: Problem) -> Diag {

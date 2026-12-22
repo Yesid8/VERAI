@@ -1,0 +1,9 @@
+-- Golden test of E-309 (Multiplicity-0 `let` whose bound computation is neither a value nor a call of a total definition with row `<>`, or has a free variable of a once-only type, F.5): a call that consumes a once-only value (S-09).
+-- EXPECTED: E-309
+-- AT: 8:13
+affine type Token = Token(Int)
+total def eat(t: Token) : Int =
+  match t with | Token(n) => n end
+def f(t: Token) : Int =
+  let n:0 = eat(t) in
+  eat(t)

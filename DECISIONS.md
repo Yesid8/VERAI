@@ -743,3 +743,41 @@ adds at 1 (`let n = resume k(()) in n + n` would still be rejected, for nothing)
 does not evaluate the bindings of multiplicity 0 (erasure is an option, H.5, and DT-3 compares both), or
 counting what they use (an erased lemma would then spend its arguments).
 Spec sections affected: 2.4, 3.1 (Theorems 3.4 and 3.5), C.3, C.9, D.6, D.7, F.5 (E-309), H.8 (F-04).
+
+## D-024 (2026-12-22) — Use of resources: who reports, W-310, `veraic check`
+Issue #54 (S2-B) and proposal P5 of #49.
+
+Approved in advance by the owner:
+1. **W-310** (6.1, 3.2, C.9, F.5). A binder of a once-only type with no use gives a warning. It gives none for a
+   continuation, nor for a `_` that the program wrote. It gives one for `e1; e2` when `e1` returns a resource.
+   A resource consumed on one path and dropped on another gives none, because the maximum of C.9 hides it.
+2. **OP-11**, linear types, is an open problem (6.2).
+3. **UI-302 of AURA** is W-310 with a message of its own, and no longer a lint of AURA (2.3 and the table of
+   codes of AURA 3.2). Only its specification changes: there is no AURA compiler yet.
+
+Found in this task, and choices of the implementation:
+4. **Who counts.** Only the core checker counts uses, so E-301, E-302, E-305, E-307 and E-309 come from it and
+   are errors of the program. The elaborator reports E-306 and E-308 at the place where the program wrote the
+   multiplicity or the type; the checker verifies both again, for what was inferred. Any other code that the
+   checker finds and the elaborator did not is E-903, except E-106 and E-209, which are also the checker's.
+5. **E-306 in definitions and in function types** (C.1; S-10 of SOUNDNESS.md). Section 2.2 asks for
+   `m <= ceil(t)` in every binder, and Appendix C asked for it only in (Let) and (Abs). By the letter of (Def),
+   which wins over 2.2, `def f(h:w FileH) = closeFile(h); closeFile(h)` was accepted. C.1 now has the premise,
+   for the parameters of a definition or of a primitive, which a host may declare (H.5), and for those of a
+   function type. Approved by the owner on 2026-12-22, with point 6.
+6. **E-309 through an instantiation.** In the core a call of a polymorphic definition is a call of the variable
+   bound to its instance. That is a call of a total definition if the definition is total. Any other call of a
+   variable is E-309, also when the function value that it holds would be total.
+7. **All the errors of usage are reported**, not only the first one of each definition: the count goes on after
+   an error, because the types are known.
+8. **`veraic check FILE...`** (#59 proposes to change what follows) checks the program that the files make together, in mode NoRefinements. A program
+   without `main` is E-209, by rule (Main): to check declarations alone, add a `main` that does nothing.
+9. **`veraic run --unchecked`** runs only what the checker accepts (P.5), and gives the machine the digest that
+   the checker computed (F-09). The trap E-902 is now reached only by the tests that skip the checker.
+10. **H.4.** `check` returns the row besides the usage, and `Checked` holds the warnings.
+Checked by: crates/verai-types/tests/ (usage.rs, golden.rs, examples.rs, checker.rs), crates/verai-eval/tests/
+soundness.rs and crates/veraic/tests/run.rs.
+Alternatives considered: for point 4, counting in the elaborator too (two counts that must agree, and one of
+them has no authority); for point 6, following function values to see what they are (the totality check of 4.4
+looks at definitions only).
+Spec sections affected: 3.2, 6.1, 6.2, C.1, C.9, F.5 (W-310), H.4; AURA 2.3 and its table of codes.

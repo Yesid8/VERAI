@@ -505,3 +505,169 @@ fn rows_and_handlers() {
         assert_eq!(codes(sig, term(body.clone())), want, "f{sig} = {body:?}");
     }
 }
+
+/// The count of uses (C.9) does not trust the multiplicities that a term comes with.
+#[test]
+fn uses_and_multiplicities() {
+    let file = || Type::Data(Id::new("FileH"), Vec::new());
+    let bind = |x: &str, m: Mult, rhs: TermKind, body: TermKind| TermKind::Let {
+        x: Id::new(x),
+        m,
+        ty: None,
+        rhs: arc(rhs),
+        body: arc(body),
+    };
+    let close = |x: &str| prim(PrimOp::Named(Id::new("closeFile")), &[var(x)]);
+    let then = |a: TermKind, b: TermKind| let_in("_", Some(Type::UNIT), a, b);
+    let flip = || TermKind::Do {
+        effect: Id::new("Many"),
+        op: Id::new("flip"),
+        arg: UNIT,
+    };
+    let when = |c: &str, t: TermKind, e: TermKind| TermKind::If {
+        c: var(c),
+        t: arc(t),
+        e: arc(e),
+    };
+    let thunk = |body: TermKind| TermKind::Fn {
+        params: vec![param("u", Mult::Many, Type::UNIT)],
+        body: arc(body),
+    };
+    let one = || at(int(1));
+    let unit = || at(UNIT);
+    let io = "(h: FileH) : Unit ! <IO>";
+    for (sig, body, want) in [
+        (io, close("h"), ""),
+        (io, then(close("h"), close("h")), "E-301"),
+        // The two arms of a branch are alternatives. What comes after is not.
+        (
+            "(h: FileH, b: Bool) : Unit ! <IO>",
+            when("b", close("h"), close("h")),
+            "",
+        ),
+        (
+            "(h: FileH, b: Bool) : Unit ! <IO>",
+            then(when("b", close("h"), unit()), close("h")),
+            "E-301",
+        ),
+        // Another name for the file is a use of it, and is bound at 1 or not at all.
+        (io, bind("g", Mult::One, at(var("h")), close("g")), ""),
+        (io, bind("g", Mult::Many, at(var("h")), close("g")), "E-306"),
+        (
+            io,
+            bind("g", Mult::One, at(var("h")), then(close("g"), close("h"))),
+            "E-301",
+        ),
+        ("(h:0 FileH) : Unit ! <IO>", close("h"), "E-302"),
+        // Multiplicity 0.
+        (
+            "(n: Int) : Int",
+            bind("z", Mult::Zero, at(var("n")), at(var("z"))),
+            "E-302",
+        ),
+        (
+            "(n: Int) : Int",
+            bind("z", Mult::Zero, at(var("n")), one()),
+            "",
+        ),
+        (
+            "(n: Int) : Int",
+            bind(
+                "z",
+                Mult::Zero,
+                call(global("plus"), &[var("n"), int(1)]),
+                one(),
+            ),
+            "E-309",
+        ),
+        (
+            "(h: FileH) : Int",
+            bind("z", Mult::Zero, at(var("h")), one()),
+            "E-309",
+        ),
+        // The gate: a value of multiplicity 1 is not used after an operation that may return twice.
+        (
+            "(h: FileH) : Unit ! <IO, Many>",
+            bind("b", Mult::Many, flip(), close("h")),
+            "E-305",
+        ),
+        (
+            "(h: FileH) : Unit ! <IO, Many>",
+            then(close("h"), bind("b", Mult::Many, flip(), unit())),
+            "",
+        ),
+        (
+            "(x:1 Int) : Int ! <Many>",
+            bind("b", Mult::Many, flip(), at(var("x"))),
+            "E-305",
+        ),
+        // Capture.
+        (
+            "(h: FileH) : (u: Unit) -> Unit ! <IO>",
+            thunk(close("h")),
+            "E-307",
+        ),
+        ("(x:1 Int) : (u: Unit) -> Int", thunk(at(var("x"))), "E-307"),
+        (
+            "(h: FileH) : (u: Unit) -> Unit ! <IO>",
+            bind("f", Mult::Many, thunk(close("h")), at(var("f"))),
+            "E-307",
+        ),
+        // A function value that takes a file and declares that it may use it many times.
+        (
+            "() : Int",
+            let_in(
+                "f",
+                None,
+                TermKind::Fn {
+                    params: vec![param("g", Mult::Many, file())],
+                    body: arc(one()),
+                },
+                one(),
+            ),
+            "E-306",
+        ),
+        (
+            "(h: FileH) : Int",
+            let_in(
+                "l",
+                Some(list(file())),
+                con("Cons", &[var("h"), var("h")]),
+                one(),
+            ),
+            "E-308",
+        ),
+    ] {
+        assert_eq!(codes(sig, term(body.clone())), want, "f{sig} = {body:?}");
+    }
+}
+
+/// S-10: neither a definition nor a primitive can say that it uses a once-only parameter many times.
+#[test]
+fn s10_a_parameter_has_at_most_the_ceiling_of_its_type() {
+    let src = "def f(h: FileH) : Unit ! <IO> = closeFile(h)\ndef main() : Unit = ()";
+    let mut p = verai_elab::program("", &[src])
+        .expect("it elaborates")
+        .program;
+    assert!(check_program(&p).is_ok());
+    let codes = |p: &verai_core::Program| -> Vec<&str> {
+        let ds = check_program(p).expect_err("it is not accepted");
+        ds.iter().map(|d| d.code().as_str()).collect()
+    };
+    let mut q = p.clone();
+    let f = q.defs.iter_mut().find(|d| d.id.as_str() == "f").expect("f");
+    f.params[0].m = Mult::Many;
+    assert_eq!(codes(&q), ["E-306"]);
+    // Without `f`, whose call of it would be another error.
+    p.defs.retain(|d| d.id.as_str() != "f");
+    let close = p.prims.iter_mut().find(|q| q.id.as_str() == "closeFile");
+    close.expect("closeFile").params[0].m = Mult::Many;
+    assert_eq!(codes(&p), ["E-306"]);
+    // The same for a primitive that a host declares (H.5).
+    let host = "primitive peek(h:w FileH) : Int ! <IO>";
+    let Err(ps) = verai_elab::check(host, &[src]) else {
+        panic!("{host} is accepted")
+    };
+    let text = format!("{ps:?}");
+    assert!(ps.len() == 1 && text.contains("E306"), "{text}");
+}

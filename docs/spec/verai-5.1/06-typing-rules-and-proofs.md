@@ -8,9 +8,9 @@ Every typing rule of the calculus is in this appendix; Parts II, IV and V explai
 
 A context Gamma is a finite map from variables to (multiplicity, type), together with a list of hypotheses `[phi]` (4.2). `Gamma1 + Gamma2` adds multiplicities pointwise and requires equal types; `m * Gamma` scales them; hypotheses are unaffected by both. `Gamma <= Gamma'` means the same variables and types with pointwise smaller or equal multiplicities. The top-level environment G assigns a scheme to every definition and is available everywhere at multiplicity w.
 
-A type is **well-formed** in Gamma when: every name in it is declared and applied to the right number of arguments [E-202, E-204]; every type argument and the content type of every `Ref` has ceiling w [E-308]; every refinement `{x: t | phi}` has a refinable t [E-206] and a predicate phi that is well-sorted over x and the variables of Gamma of refinable type [E-501], within phi-0 [E-503]; every row variable is in scope with its kind.
+A type is **well-formed** in Gamma when: every name in it is declared and applied to the right number of arguments [E-202, E-204]; every type argument and the content type of every `Ref` has ceiling w [E-308]; every parameter `x:m t` of a function type has m <= ceil(t) [E-306]; every refinement `{x: t | phi}` has a refinable t [E-206] and a predicate phi that is well-sorted over x and the variables of Gamma of refinable type [E-501], within phi-0 [E-503]; every row variable is in scope with its kind.
 
-A declaration is well-formed when its types are, and: a datatype with a field of ceiling 1 is declared `affine` [E-308]; the operation types of an effect are closed and monomorphic; the type and row parameters of a definition are distinct.
+A declaration is well-formed when its types are, and: every parameter `x:m t` of a definition or of a primitive has m <= ceil(t) [E-306]; a datatype with a field of ceiling 1 is declared `affine` [E-308]; the operation types of an effect are closed and monomorphic; the type and row parameters of a definition are distinct.
 
 `ceil` is Definition 2.2. `ms(eps)` is defined in B.5.
 
@@ -241,6 +241,8 @@ The checker does not guess context splits. For every expression it computes a us
 | usage exceeds the declared multiplicity by plain accumulation | E-301 |
 | it exceeds it because of the factor c = w in (Let) | E-305, naming the operation and the variable |
 | it exceeds it because of the factor w in (Abs) or (Handler) | E-307 |
+
+A program is not rejected for using a variable less than it may. A binder of multiplicity 1 whose usage is 0 gives the warning W-310 if its type has ceiling 1 and is not a `Cont`, unless the program wrote it as `_`. The variable that stands for the result of `e1` in `e1; e2` was not written by the program, and gives it too. Dropping a continuation is how a handler ends a computation (2.6), so it gives none.
 
 Types in synthesis position come from annotations: definitions carry full signatures, function values annotate their parameters, and a `let` may annotate its binder. Differential test DT-2 compares the checker with a direct, slow implementation of the declarative rules (H.8).
 

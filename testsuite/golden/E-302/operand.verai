@@ -1,0 +1,4 @@
+-- Golden test of E-302 (Multiplicity-0 variable used at runtime, F.5): an erased parameter in a sum.
+-- EXPECTED: E-302
+-- AT: 4:24
+def f(n:0 Int) : Int = n + 1

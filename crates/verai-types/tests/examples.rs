@@ -1,4 +1,4 @@
-//! The verdicts of Appendix E on names, types and effects, and the programs of the corpus.
+//! The verdicts of Appendix E on names, usage, types and effects, and the programs of the corpus.
 
 mod common;
 
@@ -19,7 +19,7 @@ fn every_example_of_appendix_e_is_accepted() {
     assert!(ds.is_empty(), "{ds:#?}");
 }
 
-/// A variant whose code is about names, types or effects gives that code and no other.
+/// A variant whose code is not about refinements gives that code and no other.
 #[test]
 fn every_rejected_variant_gives_its_code() {
     let (mut checked, mut later) = (0, Vec::new());
@@ -32,23 +32,18 @@ fn every_rejected_variant_gives_its_code() {
         let refs: Vec<&str> = all.iter().map(String::as_str).collect();
         let got = codes(&refs);
         let group = Code::lookup(want).expect("a code of F.5").group();
-        if matches!(group, Group::NamesAndDeclarations | Group::TypesAndEffects) {
+        if group != Group::RefinementsAndTotality {
             assert!(got.contains(&want), "{name}: {got:?}");
             assert!(got.iter().all(|c| *c == want), "{name}: {got:?}");
             checked += 1;
         } else {
-            // The rules on usage and refinements are not checked yet. Nothing else is wrong.
+            // Refinements and totality are for stage 3. Nothing else is wrong.
             assert!(got.is_empty(), "{name}: {got:?}");
             later.push(want.to_string());
         }
     }
-    assert_eq!(checked, 7);
-    assert!(
-        later
-            .iter()
-            .all(|c| c.starts_with("E-3") || c.starts_with("E-5")),
-        "{later:?}"
-    );
+    assert_eq!(checked, 19);
+    assert!(later.iter().all(|c| c.starts_with("E-5")), "{later:?}");
 }
 
 /// PT-1 on the corpus: what the elaborator accepts, the core checker accepts (H.4). The programs are

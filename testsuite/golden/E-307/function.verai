@@ -1,0 +1,5 @@
+-- Golden test of E-307 (A function value or handler captures a binder of multiplicity 1, F.5): a function value that closes a file from outside.
+-- EXPECTED: E-307
+-- AT: 5:18
+def f(h: FileH) : (u: Unit) -> Unit ! <IO> =
+  fn(u: Unit) => closeFile(h)

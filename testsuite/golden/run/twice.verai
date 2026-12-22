@@ -1,5 +1,5 @@
--- The program that the checker will reject from stage 2 on (E-301). Without it, the tag of the value
--- catches the second use (B.4).
+-- A once-only value used twice (E-301). It started at stage 1, and the tag of the value caught the
+-- second use (B.4).
 affine type Ticket = Ticket(Int)
 
 def redeem(t: Ticket) : Int = match t with | Ticket(n) => n end

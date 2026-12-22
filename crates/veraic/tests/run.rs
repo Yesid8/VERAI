@@ -1,4 +1,4 @@
-//! `veraic run --unchecked` from the command line, and the golden programs of testsuite/golden/run/:
+//! `veraic check` and `veraic run --unchecked` from the command line, and the golden programs of testsuite/golden/run/:
 //! each NAME.verai with what it writes and its exit status in NAME.out. `UPDATE_GOLDEN=1` writes the
 //! .out files again; the difference is then read by a person before it is committed.
 
@@ -98,5 +98,36 @@ fn what_run_cannot_do_yet_and_wrong_usage_exit_with_2() {
         let err = text(&o.stderr);
         assert_eq!(o.status.code(), Some(2), "{args:?}: {err}");
         assert!(err.contains(why), "{args:?}: {err}");
+    }
+}
+
+/// `veraic check` writes nothing when it accepts a program without warnings, and does not run it.
+#[test]
+fn check_gives_the_verdict_and_does_not_run() {
+    let o = veraic("examples", &["check", "e02.verai", "e10.verai"]);
+    let said = (text(&o.stdout), text(&o.stderr), o.status.code());
+    assert_eq!(said, (String::new(), String::new(), Some(0)));
+
+    let o = veraic("golden/run", &["check", "twice.verai"]);
+    let err = text(&o.stderr);
+    assert!(err.starts_with("twice.verai:10:18: error E-301: "), "{err}");
+    assert_eq!((text(&o.stdout).as_str(), o.status.code()), ("", Some(1)));
+}
+
+/// A warning is written, and the program is accepted.
+#[test]
+fn a_warning_does_not_change_the_exit_status() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let main = dir.join("empty-main.verai");
+    std::fs::write(&main, "def main() : Unit = ()\n").expect("cannot write a file");
+    let main = main.to_str().expect("a path in UTF-8");
+    for command in [&["check"][..], &["run", "--unchecked"]] {
+        let o = veraic(
+            "golden/W-310",
+            &[command, &["parameter.verai", main]].concat(),
+        );
+        let err = text(&o.stderr);
+        assert!(err.contains(": warning W-310: "), "{err}");
+        assert_eq!(o.status.code(), Some(0), "{err}");
     }
 }

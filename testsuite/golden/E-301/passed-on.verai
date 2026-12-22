@@ -1,0 +1,5 @@
+-- Golden test of E-301 (Variable used more often than its multiplicity allows, F.5): a variable of multiplicity 1 given to a parameter that may be used many times.
+-- EXPECTED: E-301
+-- AT: 5:24
+def g(x: Int) : Int = x + x
+def f(x:1 Int) : Int = g(x)
