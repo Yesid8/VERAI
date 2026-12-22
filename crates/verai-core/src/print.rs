@@ -3,8 +3,8 @@
 //! so golden tests compare it and [`Program::digest`] hashes it.
 
 use crate::{
-    Arm, Atom, CorePat, Id, Kappa, Lit, PTerm, Param, Pred, PrimOp, Program, Row, RowKind, Term,
-    TermKind, Type,
+    Arm, Atom, CorePat, Id, Kappa, Lit, Mult, PTerm, Param, Pred, PrimOp, Program, Row, RowKind,
+    Term, TermKind, Type,
 };
 use std::fmt::Write;
 use verai_syntax::ast::{BaseTy, UnOp};
@@ -31,6 +31,9 @@ pub fn program(p: &Program) -> String {
             w.s("\n");
         }
         for e in &p.effects {
+            if e.host {
+                w.s("host ");
+            }
             if e.multishot {
                 w.s("multishot ");
             }
@@ -94,10 +97,30 @@ pub fn atom(a: &Atom) -> String {
     w.out
 }
 
+/// Prints a type for a message: as the source writes it, without the multiplicities `w` and the empty
+/// rows that the source leaves out.
+pub fn ty(t: &Type) -> String {
+    let mut w = Writer {
+        brief: true,
+        ..Writer::default()
+    };
+    w.ty(t);
+    w.out
+}
+
+/// Prints a row.
+pub fn row(r: &Row) -> String {
+    let mut w = Writer::default();
+    w.row(r);
+    w.out
+}
+
 #[derive(Default)]
 struct Writer {
     out: String,
     indent: usize,
+    /// For a message, and not for a golden test or a digest.
+    brief: bool,
 }
 
 /// A term laid out on lines of its own.
@@ -164,6 +187,12 @@ impl Writer {
     }
 
     fn param(&mut self, p: &Param) {
+        if self.brief && p.m == Mult::Many {
+            if let Some(n) = &p.name {
+                self.fmt(format_args!("{n}: "));
+            }
+            return self.ty(&p.ty);
+        }
         match &p.name {
             Some(n) => self.id(n),
             None => self.s("_"),
@@ -199,8 +228,10 @@ impl Writer {
             Type::Fun { params, ret, row } => {
                 self.list("(", params, ") -> ", Writer::param);
                 self.ty(ret);
-                self.s(" ! ");
-                self.row(row);
+                if !self.brief || *row != Row::default() {
+                    self.s(" ! ");
+                    self.row(row);
+                }
             }
             Type::Pair(..) => {
                 // A right-nested pair, written as the tuple it stands for.
@@ -368,6 +399,19 @@ impl Writer {
         }
     }
 
+    fn instance(&mut self, tys: &[Type], rows: &[Row]) {
+        self.list("[", tys, "", Writer::ty);
+        if !rows.is_empty() {
+            self.list(
+                if tys.is_empty() { "; " } else { " ; " },
+                rows,
+                "",
+                Writer::row,
+            );
+        }
+        self.s("]");
+    }
+
     fn call(&mut self, f: &Id, args: &[Atom]) {
         self.id(f);
         self.list("(", args, ")", Writer::atom);
@@ -415,11 +459,9 @@ impl Writer {
         {
             self.s("let ");
             self.id(x);
-            if let Some(m) = m {
-                self.fmt(format_args!(":{m}"));
-            }
+            self.fmt(format_args!(":{m}"));
             if let Some(ty) = ty {
-                self.s(if m.is_some() { " " } else { ": " });
+                self.s(" ");
                 self.ty(ty);
             }
             self.s(" =");
@@ -470,10 +512,14 @@ impl Writer {
             }
             TermKind::Inst { def, tys, rows } => {
                 self.id(def);
-                self.list("[", tys, " ; ", Writer::ty);
-                self.list("", rows, "]", Writer::row);
+                self.instance(tys, rows);
             }
-            TermKind::Prim { op, args } => match (op, &args[..]) {
+            TermKind::Prim {
+                op,
+                tys,
+                rows,
+                args,
+            } => match (op, &args[..]) {
                 (PrimOp::Bin(op), [a, b]) => {
                     self.atom(a);
                     self.fmt(format_args!(" {} ", op.as_str()));
@@ -489,7 +535,13 @@ impl Writer {
                     self.atom(a);
                     self.s(")");
                 }
-                (PrimOp::Named(p), args) => self.call(p, args),
+                (PrimOp::Named(p), args) => {
+                    self.id(p);
+                    if !(tys.is_empty() && rows.is_empty()) {
+                        self.instance(tys, rows);
+                    }
+                    self.list("(", args, ")", Writer::atom);
+                }
                 (PrimOp::Bin(op), args) => self.call(&Id::new(op.as_str()), args),
                 (PrimOp::Un(_), args) => self.call(&Id::new("unary"), args),
             },

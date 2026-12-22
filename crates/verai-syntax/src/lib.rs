@@ -28,8 +28,8 @@ pub use ast::{Ext, NoExt, Program};
 pub use diag::{Code, Diag, Group, Model, ModelEntry, Note, Severity};
 pub use lexer::{Lexed, lex, lex_with_keywords};
 pub use parser::{
-    MAX_NESTING, PARSE_STACK_SIZE, Parser, Plain, SyntaxExt, on_deep_stack, parse_fragment,
-    parse_source, parse_source_with,
+    MAX_NESTING, PARSE_STACK_SIZE, Parser, Plain, SyntaxExt, on_deep_stack, on_stack,
+    parse_fragment, parse_source, parse_source_with,
 };
 pub use printer::{
     PrintExt, Printer, format_source, format_source_with, print_expr, print_program,

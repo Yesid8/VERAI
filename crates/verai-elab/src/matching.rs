@@ -18,9 +18,9 @@
 //! wildcard after the literals, which these two do not need.
 
 use crate::Elab;
-use crate::expr::bind_to;
+use crate::infer::{BOOL, INT, Origin, STR, unknown};
 use std::sync::Arc;
-use verai_core::{Arm, Atom, CorePat, Id, Lit, Term, TermKind};
+use verai_core::{Arm, Atom, CorePat, Id, Lit, Term, TermKind, Type};
 use verai_syntax::ast::{self, Pat, PatKind};
 use verai_syntax::{Code, Diag, Span};
 
@@ -69,15 +69,43 @@ struct Cx<'c> {
     failed: bool,
 }
 
+/// The pattern of the first component of a pair, or of the second.
+pub(crate) fn pair(x: Id, first: bool) -> CorePat {
+    if first {
+        CorePat::Pair(x, Id::wildcard())
+    } else {
+        CorePat::Pair(Id::wildcard(), x)
+    }
+}
+
 impl<'a> Elab<'a> {
-    pub(crate) fn match_(&mut self, span: Span, scrut: Atom, arms: &'a [ast::Arm]) -> Term {
+    /// The match of `scrut`, a value of the type `scrut_ty`, and its type: `want` if one is expected,
+    /// and otherwise the one that its arms have in common.
+    pub(crate) fn match_(
+        &mut self,
+        span: Span,
+        scrut: Atom,
+        scrut_ty: &Type,
+        arms: &'a [ast::Arm],
+        want: Option<&Type>,
+    ) -> (Term, Type) {
+        let mark = self.order;
+        let mut ty = want.cloned();
         let mut pats = Vec::new();
         let mut bodies = Vec::new();
         for arm in arms {
             let depth = self.scope.len();
-            pats.push(self.pattern(&arm.pat, depth));
-            bodies.push((Arc::new(self.expr(&arm.body)), arm.pat.span));
+            pats.push(self.pattern(&arm.pat, depth, scrut_ty));
+            let (body, found) = self.tail(&arm.body, want);
+            bodies.push((body, arm.pat.span));
             self.scope.truncate(depth);
+            if want.is_none() {
+                let found = self.leave(&found, mark, arm.body.span);
+                ty = Some(match ty {
+                    Some(t) => self.common(&t, &found, arm.body.span),
+                    None => found,
+                });
+            }
         }
         let rows = pats.iter().enumerate();
         let rows = rows
@@ -106,26 +134,44 @@ impl<'a> Elab<'a> {
                 }
             }
         }
-        Term::new(t.kind.clone(), t.span)
+        let t = Term::new(t.kind.clone(), t.span);
+        (t, ty.unwrap_or_else(unknown))
     }
 
-    /// Resolves a pattern and binds its variables, which are those of the scope from `first` on.
-    fn pattern(&mut self, p: &'a Pat, first: usize) -> P {
+    /// Resolves a pattern for values of the type `ty` and binds its variables, which are those of the
+    /// scope from `first` on.
+    fn pattern(&mut self, p: &'a Pat, first: usize, ty: &Type) -> P {
         match &p.kind {
-            PatKind::Wildcard | PatKind::Unit => P::Any,
+            PatKind::Wildcard => P::Any,
+            PatKind::Unit => self.of_type(P::Any, &Type::UNIT, ty, p.span),
             PatKind::Var(x) => {
                 if self.scope[first..].iter().any(|(n, _)| *n == x.text) {
                     self.duplicate("pattern variable", x);
                 }
-                P::Var(self.bind(&x.text))
+                let x = self.bind(&x.text);
+                self.declare(&x, ty.clone());
+                P::Var(x)
             }
-            PatKind::Int(n) => P::Lit(Lit::Int(crate::types::int(n))),
-            PatKind::Str(s) => P::Lit(Lit::Str(s.as_str().into())),
-            PatKind::Bool(b) => P::Lit(Lit::Bool(*b)),
+            PatKind::Int(n) => {
+                let l = P::Lit(Lit::Int(crate::types::int(n)));
+                self.of_type(l, &INT, ty, p.span)
+            }
+            PatKind::Str(s) => {
+                let l = P::Lit(Lit::Str(s.as_str().into()));
+                self.of_type(l, &STR, ty, p.span)
+            }
+            PatKind::Bool(b) => self.of_type(P::Lit(Lit::Bool(*b)), &BOOL, ty, p.span),
             PatKind::Ctor { name, args } => {
                 let problems = self.problems.len();
                 let id = self.ctor(name, args.len());
-                let ps = args.iter().map(|p| self.pattern(p, first)).collect();
+                let types = if self.problems.len() == problems {
+                    self.field_types(name, ty, p.span)
+                } else {
+                    Vec::new()
+                };
+                let mut types = types.into_iter().chain(std::iter::repeat_with(unknown));
+                let ps = args.iter().zip(&mut types);
+                let ps = ps.map(|(p, t)| self.pattern(p, first, &t)).collect();
                 match self.ctors.get(&name.text) {
                     Some(c) if self.problems.len() == problems => P::Con(id, c.data.clone(), ps),
                     // Reported; the arm then matches anything, so that nothing else is.
@@ -137,7 +183,17 @@ impl<'a> Elab<'a> {
                 P::Any
             }
             PatKind::Tuple(items) => {
-                let mut ps: Vec<P> = items.iter().map(|p| self.pattern(p, first)).collect();
+                let mut rest = ty.clone();
+                let mut ps = Vec::new();
+                for (i, q) in items.iter().enumerate() {
+                    if i + 1 == items.len() {
+                        ps.push(self.pattern(q, first, &rest));
+                        break;
+                    }
+                    let (a, b) = self.pair_type(&rest, p.span);
+                    ps.push(self.pattern(q, first, &a));
+                    rest = b;
+                }
                 let mut p = ps.pop().unwrap_or(P::Any);
                 while let Some(q) = ps.pop() {
                     p = P::Pair(Box::new(q), Box::new(p));
@@ -145,6 +201,38 @@ impl<'a> Elab<'a> {
                 p
             }
         }
+    }
+
+    /// `p`, a pattern for values of the type `own`, where those of the type `ty` are matched (E-401).
+    fn of_type(&mut self, p: P, own: &Type, ty: &Type, at: Span) -> P {
+        let problems = self.problems.len();
+        self.fits(own, ty, at);
+        if self.problems.len() == problems {
+            p
+        } else {
+            P::Any
+        }
+    }
+
+    /// The types of the fields of the constructor `name` in a value of the type `ty`. The value has to
+    /// be of its datatype (E-401).
+    fn field_types(&mut self, name: &ast::Name, ty: &Type, at: Span) -> Vec<Type> {
+        let Some(info) = self.fields.get(&name.text).cloned() else {
+            return Vec::new();
+        };
+        let origin = || Origin::Ctor(name.text.clone());
+        let params = info.params.iter();
+        let own = params.map(|_| self.solver.fresh(at, origin())).collect();
+        let own = Type::Data(info.data.clone(), own);
+        self.fits(&own, ty, at);
+        info.types(&own)
+    }
+
+    /// The types of the fields of the part `occ` of a scrutinee when its constructor is `c`.
+    fn parts(&self, occ: &Atom, c: &Id) -> Vec<Type> {
+        let info = self.fields.get(c.as_str());
+        info.map(|i| i.types(&self.atom_ty(occ)))
+            .unwrap_or_default()
     }
 
     fn compile(&mut self, cx: &mut Cx<'_>, occs: &[Atom], rows: Vec<Row<'_>>) -> Arc<Term> {
@@ -208,8 +296,16 @@ impl<'a> Elab<'a> {
             lets.push((x, built.flatten().unwrap_or(TermKind::Atom(occ))));
         }
         lets.into_iter().rev().fold(body, |body, (x, rhs)| {
-            let rhs = Arc::new(Term::new(rhs, span));
-            Arc::new(bind_to(x, rhs, body, cx.span))
+            let rhs = Term::new(rhs, span);
+            let t = self.atom_ty(&Atom::Var(x.clone()));
+            let kind = TermKind::Let {
+                x,
+                m: self.ceiling(&t),
+                ty: self.needs_type(&rhs, &t).then_some(t),
+                rhs: Arc::new(rhs),
+                body,
+            };
+            cx.term(kind)
         })
     }
 
@@ -235,7 +331,9 @@ impl<'a> Elab<'a> {
                 None => x,
                 Some(t) => {
                     intact = false;
+                    let ty = self.atom_ty(&x);
                     let x = self.fresh();
+                    self.declare(&x, ty);
                     lets.push((x.clone(), t));
                     Atom::Var(x)
                 }
@@ -268,10 +366,12 @@ impl<'a> Elab<'a> {
 
     /// The names of the fields of a constructor or pair: the variable that a row gives the field, a
     /// fresh one if some row looks further into it, or `_` if no row does. With `whole`, none is `_`.
-    fn field_names(&mut self, rows: &[Row<'_>], c: usize, n: usize, whole: bool) -> Vec<Id> {
+    /// The fields have the types `tys`.
+    fn field_names(&mut self, rows: &[Row<'_>], c: usize, tys: &[Type], whole: bool) -> Vec<Id> {
         let unused = |r: &Row<'_>, j: usize| matches!(r.pats[j], P::Any);
-        (c..c + n)
-            .map(|j| {
+        (c..)
+            .zip(tys)
+            .map(|(j, ty)| {
                 // A variable is not the name of a part that may be consumed: it stands for another
                 // value then.
                 let consumed = rows.iter().any(|r| self.consumes(r.pats[j]));
@@ -282,7 +382,11 @@ impl<'a> Elab<'a> {
                 match named {
                     Some(x) if !consumed => x,
                     _ if !whole && rows.iter().all(|r| unused(r, j)) => Id::wildcard(),
-                    _ => self.fresh(),
+                    _ => {
+                        let x = self.fresh();
+                        self.declare(&x, ty.clone());
+                        x
+                    }
                 }
             })
             .collect()
@@ -327,7 +431,9 @@ impl<'a> Elab<'a> {
                 P::Con(d, _, ps) if d == *id => Some(ps.iter().collect()),
                 _ => None,
             });
-            let xs = self.field_names(&rows, c, *n, whole);
+            let mut tys = self.parts(&occs[c], id);
+            tys.resize_with(*n, unknown);
+            let xs = self.field_names(&rows, c, &tys, whole);
             let fact = Fact::Con((*id).clone(), xs.clone(), affine);
             cx.facts.push((occs[c].clone(), fact));
             let body = self.compile(cx, &replace(occs, c, &xs), rows);
@@ -370,7 +476,8 @@ impl<'a> Elab<'a> {
             P::Pair(a, b) => Some(vec![&**a, &**b]),
             _ => None,
         });
-        let xs = self.field_names(&rows, c, 2, whole);
+        let (a, b) = self.pair_type(&self.atom_ty(&occs[c]), cx.span);
+        let xs = self.field_names(&rows, c, &[a, b], whole);
         let [x, y] = &xs[..] else {
             return None;
         };

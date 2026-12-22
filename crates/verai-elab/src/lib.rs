@@ -1,10 +1,10 @@
-//! verai-elab: from the surface syntax to the core (A.7), without the steps that need types.
+//! verai-elab: from the surface syntax to the core (A.7).
 //!
-//! Stage 1 does these steps of A.7: resolution of names, desugaring, A-normalisation and the
-//! compilation of nested patterns, with their diagnostics. Three things wait for stage 2, because
-//! they are directed by types: records (a [`Problem::NotYet`]), the instantiation of polymorphic
-//! names (dropped here, since types and rows are erased at run time) and the multiplicity of a
-//! `let` that writes none (left absent in the core).
+//! It resolves names, removes the sugar, gives a name to every operand, compiles nested patterns, and
+//! infers the types that this needs: those of records, the arguments of polymorphic names, and the
+//! types that the core has to be told. It reports the errors of names, types and effects that it
+//! finds, but it has no authority: the checker of verai-types checks the core again (H.4). The use of
+//! resources is counted only there.
 //!
 //! Every binder of a definition gets a name of its own in the core, so nothing in a core term is
 //! ever shadowed: the name of the source when it is free, and otherwise that name with `$2`,
@@ -16,15 +16,23 @@
 #![deny(missing_docs)]
 
 mod expr;
+mod finish;
+mod infer;
 mod matching;
 mod types;
 
+use infer::{Solver, plain, plain_param, show};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use verai_core as core;
-use verai_core::{CtorDecl, DataDecl, Def, EffectDecl, Id, OpDecl, PrimDecl, RowKind, Type};
+use verai_core::{
+    Atom, CtorDecl, DataDecl, Def, EffectDecl, Id, Lit, OpDecl, PrimDecl, Row, RowKind, Subst,
+    Term, Type,
+};
 use verai_syntax::ast::{self, DeclKind, Name, TParamKind};
-use verai_syntax::{Code, Diag, FileId, Program, Span, on_deep_stack, parse_source};
+use verai_syntax::{Code, Diag, FileId, Program, Span, on_stack, parse_source};
+use verai_types::rows::{leq, not_permitted};
+use verai_types::{Datas, STACK_SIZE, Scheme};
 
 /// The prelude of P.1, which every program starts with.
 pub const PRELUDE: &str = include_str!("../../../prelude/prelude.verai");
@@ -97,7 +105,7 @@ pub fn program(host_prelude: &str, files: &[&str]) -> Result<Elaborated, Vec<Pro
 /// Elaborates parsed programs, in one namespace. Only those of `prelude` may declare primitives and
 /// abstract types (A.2).
 pub fn elaborate(prelude: &[Program], user: &[Program]) -> Result<Elaborated, Vec<Problem>> {
-    on_deep_stack(|| Elab::default().run(prelude, user))
+    on_stack(STACK_SIZE, || Elab::new().run(prelude, user))
 }
 
 /// A datatype or abstract type, as patterns and types need it.
@@ -116,44 +124,155 @@ struct Ctor {
 
 /// What a top-level term name is.
 #[derive(Clone, Copy)]
-enum Global<'a> {
+enum Global {
     Def,
-    Prim(&'a ast::PrimDecl),
+    Prim,
+}
+
+/// The types of a constructor. Here and in the signatures, record types keep their fields.
+#[derive(Clone)]
+struct Fields {
+    data: Id,
+    params: Vec<Id>,
+    fields: Vec<Type>,
+}
+
+impl Fields {
+    /// The types of the fields of a value of the type `t`.
+    fn types(&self, t: &Type) -> Vec<Type> {
+        let mut s = Subst::new();
+        if let Type::Data(_, args) = t.unrefined() {
+            let args = self.params.iter().zip(args);
+            args.for_each(|(a, t)| s.ty_var(a, t.clone()));
+        }
+        self.fields.iter().map(|t| s.ty(t)).collect()
+    }
+}
+
+/// A definition whose signature is elaborated and whose body is not.
+struct Pending<'a> {
+    decl: &'a ast::DefDecl,
+    def: Def,
+    /// The state after the signature.
+    state: Local,
+}
+
+/// What belongs to one declaration.
+#[derive(Clone, Default)]
+struct Local {
+    /// The variables in scope, innermost last: the name in the source and the name in the core.
+    scope: Vec<(String, Id)>,
+    /// How many binders have been made from each source name.
+    used: HashMap<String, usize>,
+    /// The type variables in scope, what each stands for (itself, or an argument of an alias) and the
+    /// size of that.
+    ty_vars: HashMap<String, (Type, usize)>,
+    row_vars: HashSet<String>,
+    /// The type of every variable of the declaration, in scope or not, and when it was declared.
+    types: HashMap<Id, (usize, Type)>,
+    order: usize,
 }
 
 /// How many nodes the expansion of aliases may produce in one type. An alias of pairs of another
 /// doubles at each step, so a short program can stand for a type of any size.
 const MAX_TYPE_NODES: usize = 300_000;
 
-#[derive(Default)]
+/// How many parts a tuple or record may have. Its type is as deep as it is long.
+const MAX_PARTS: usize = 25_000;
+
 struct Elab<'a> {
     datas: HashMap<String, Data>,
     ctors: HashMap<String, Ctor>,
     aliases: HashMap<String, &'a ast::AliasDecl>,
     effects: HashMap<String, &'a ast::EffectDecl>,
     permissions: HashSet<String>,
-    globals: HashMap<String, Global<'a>>,
+    globals: HashMap<String, Global>,
+    /// The scheme of each definition and primitive.
+    sigs: HashMap<String, Scheme>,
+    /// The types of each constructor.
+    fields: HashMap<String, Fields>,
+    /// The types of each operation of each effect.
+    ops: HashMap<(String, String), (Type, Type)>,
+    /// The datatypes, once all are known.
+    info: Datas,
+    /// The refined types written so far, with their places, for E-206.
+    refined: Vec<(Type, Span)>,
     problems: Vec<Problem>,
     warnings: Vec<Diag>,
 
-    // Of the definition being elaborated:
-    /// The variables in scope, innermost last: the name in the source and the name in the core.
-    scope: Vec<(String, Id)>,
-    /// How many binders have been made from each source name.
-    used: HashMap<String, usize>,
+    /// Of the declaration being elaborated.
+    local: Local,
     fresh: usize,
-    /// The type variables in scope, what each stands for (itself, or an argument of an alias) and the
-    /// size of that.
-    ty_vars: HashMap<String, (Type, usize)>,
-    row_vars: HashSet<String>,
-    /// The aliases being expanded.
-    expanding: Vec<String>,
+    /// What is unknown in the body being elaborated.
+    solver: Solver,
+    /// The row expected where the elaboration is; `None` where any will do.
+    allowed: Option<Row>,
+    /// The rows performed in the expression being elaborated and in those around it.
+    performed: Vec<Vec<Row>>,
+    /// The rows that could not be compared yet: performed, expected, and where.
+    waiting: Vec<(Row, Row, Span)>,
+    /// The types compared with `=`, and where.
+    compared: Vec<(Type, Span)>,
+    /// The types that were not known at a `let` without a multiplicity, by the address of what it
+    /// binds.
+    unsettled: HashMap<usize, Type>,
+    /// The variable whose type is being read, while a refinement may repeat its name.
+    refining: Option<String>,
+    /// The aliases being expanded, and where each is used.
+    expanding: Vec<(String, Span)>,
+    /// The alias being expanded is the one that is declared.
+    declaring_alias: bool,
     ty_nodes: usize,
     /// Some type was too large, which is reported once: no other is expanded.
     too_large: bool,
 }
 
+impl std::ops::Deref for Elab<'_> {
+    type Target = Local;
+
+    fn deref(&self) -> &Local {
+        &self.local
+    }
+}
+
+impl std::ops::DerefMut for Elab<'_> {
+    fn deref_mut(&mut self) -> &mut Local {
+        &mut self.local
+    }
+}
+
 impl<'a> Elab<'a> {
+    fn new() -> Elab<'a> {
+        Elab {
+            datas: HashMap::new(),
+            ctors: HashMap::new(),
+            aliases: HashMap::new(),
+            effects: HashMap::new(),
+            permissions: HashSet::new(),
+            globals: HashMap::new(),
+            sigs: HashMap::new(),
+            fields: HashMap::new(),
+            ops: HashMap::new(),
+            info: Datas::default(),
+            refined: Vec::new(),
+            problems: Vec::new(),
+            warnings: Vec::new(),
+            local: Local::default(),
+            fresh: 0,
+            solver: Solver::new(HashSet::new(), &[]),
+            allowed: None,
+            performed: Vec::new(),
+            waiting: Vec::new(),
+            compared: Vec::new(),
+            unsettled: HashMap::new(),
+            refining: None,
+            expanding: Vec::new(),
+            declaring_alias: false,
+            ty_nodes: 0,
+            too_large: false,
+        }
+    }
+
     fn error(&mut self, code: Code, span: Span, msg: impl Into<String>) {
         self.problems
             .push(Problem::Diag(Diag::new(code, span, msg)));
@@ -162,6 +281,14 @@ impl<'a> Elab<'a> {
     fn not_yet(&mut self, span: Span, msg: impl Into<String>) {
         let msg = msg.into();
         self.problems.push(Problem::NotYet { span, msg });
+    }
+
+    /// False, with a report, if a tuple or record at `span` has too many parts.
+    fn parts_fit(&mut self, n: usize, span: Span) -> bool {
+        if n > MAX_PARTS {
+            self.not_yet(span, "this tuple or record has too many parts");
+        }
+        n <= MAX_PARTS
     }
 
     fn run(
@@ -187,7 +314,19 @@ impl<'a> Elab<'a> {
             }
         }
         let mut out = core::Program::default();
-        decls().for_each(|d| self.decl(d, &mut out));
+        let mut pending = Vec::new();
+        decls().for_each(|d| pending.extend(self.decl(d, &mut out)));
+        self.info = Datas::new(&out.datas);
+        for p in pending {
+            let def = self.body(p);
+            out.defs.push(def);
+        }
+        for (t, at) in std::mem::take(&mut self.refined) {
+            if !self.info.refinable(&plain(&t)) {
+                let msg = format!("the type `{}` cannot be refined", show(&t));
+                self.error(Code::E206, at, msg);
+            }
+        }
         if self.problems.is_empty() {
             Ok(Elaborated {
                 program: out,
@@ -195,6 +334,8 @@ impl<'a> Elab<'a> {
             })
         } else {
             self.problems.sort_by_key(Problem::span);
+            // What an alias stands for is read at each use, with its faults.
+            self.problems.dedup();
             Err(self.problems)
         }
     }
@@ -264,13 +405,13 @@ impl<'a> Elab<'a> {
                     self.duplicate("permission", p);
                 }
             }
-            DeclKind::Primitive(p) => self.collect_global(&p.name, Global::Prim(p)),
+            DeclKind::Primitive(p) => self.collect_global(&p.name, Global::Prim),
             DeclKind::Def(f) => self.collect_global(&f.name, Global::Def),
             DeclKind::Ext(x) => match *x {},
         }
     }
 
-    fn collect_global(&mut self, n: &Name, g: Global<'a>) {
+    fn collect_global(&mut self, n: &Name, g: Global) {
         if self.globals.contains_key(&n.text) {
             return self.duplicate("definition", n);
         }
@@ -280,17 +421,14 @@ impl<'a> Elab<'a> {
     // ---- binders ---------------------------------------------------------------------------------
 
     fn start_declaration(&mut self) {
-        self.scope.clear();
-        self.used.clear();
+        self.local = Local::default();
         self.fresh = 0;
-        self.ty_vars.clear();
-        self.row_vars.clear();
     }
 
     /// A name of the core for a binder written `name`, different from every other one of this
     /// definition and from the top-level names.
     fn unique(&mut self, name: &str) -> Id {
-        let n = self.used.entry(name.to_string()).or_insert(0);
+        let n = self.local.used.entry(name.to_string()).or_insert(0);
         *n += 1;
         if *n == 1 && self.globals.contains_key(name) {
             *n = 2;
@@ -331,20 +469,33 @@ impl<'a> Elab<'a> {
         id
     }
 
-    fn decl(&mut self, d: &'a ast::Decl, out: &mut core::Program) {
+    /// Elaborates a declaration. The body of a definition waits until every signature is known.
+    fn decl(&mut self, d: &'a ast::Decl, out: &mut core::Program) -> Option<Pending<'a>> {
         self.start_declaration();
         match &d.kind {
             DeclKind::Type(t) => {
-                let params = t.params.iter().map(|p| self.ty_param(p)).collect();
-                let ctor = |c: &'a ast::Ctor| CtorDecl {
-                    id: Id::new(&c.name.text),
-                    fields: c.fields.iter().map(|f| self.ty(f)).collect(),
+                let params: Vec<Id> = t.params.iter().map(|p| self.ty_param(p)).collect();
+                let ctor = |c: &'a ast::Ctor| {
+                    let fields: Vec<Type> = c.fields.iter().map(|f| self.ty(f)).collect();
+                    let decl = CtorDecl {
+                        id: Id::new(&c.name.text),
+                        fields: fields.iter().map(plain).collect(),
+                    };
+                    let (data, params) = (Id::new(&t.name.text), params.clone());
+                    let info = Fields {
+                        data,
+                        params,
+                        fields,
+                    };
+                    self.fields.entry(c.name.text.clone()).or_insert(info);
+                    decl
                 };
+                let ctors = t.ctors.as_ref().map(|cs| cs.iter().map(ctor).collect());
                 out.datas.push(DataDecl {
                     id: Id::new(&t.name.text),
                     affine: t.affine,
                     params,
-                    ctors: t.ctors.as_ref().map(|cs| cs.iter().map(ctor).collect()),
+                    ctors,
                 });
             }
             DeclKind::Alias(a) => {
@@ -352,50 +503,114 @@ impl<'a> Elab<'a> {
                 a.params.iter().for_each(|p| {
                     self.ty_param(p);
                 });
-                self.expanding.push(a.name.text.clone());
+                self.expanding.push((a.name.text.clone(), a.name.span));
+                self.declaring_alias = true;
                 self.ty(&a.ty);
+                self.declaring_alias = false;
                 self.expanding.clear();
             }
             DeclKind::Effect(e) => {
-                let op = |op: &'a ast::OpSig| OpDecl {
-                    id: Id::new(&op.name.text),
-                    arg: self.ty(&op.arg),
-                    ret: self.ty(&op.ret),
+                let op = |op: &'a ast::OpSig| {
+                    let (arg, ret) = (self.ty(&op.arg), self.ty(&op.ret));
+                    let decl = OpDecl {
+                        id: Id::new(&op.name.text),
+                        arg: plain(&arg),
+                        ret: plain(&ret),
+                    };
+                    let key = (e.name.text.clone(), op.name.text.clone());
+                    self.ops.entry(key).or_insert((arg, ret));
+                    decl
                 };
                 out.effects.push(EffectDecl {
                     label: Id::new(&e.name.text),
                     multishot: e.multishot,
+                    host: d.span.file() == HOST_FILE,
                     ops: e.ops.iter().map(op).collect(),
                 });
             }
             DeclKind::Permission(p) => out.permissions.push(Id::new(&p.text)),
             DeclKind::Primitive(p) => {
                 let (ty_params, row_params) = self.tparams(&p.tparams);
+                let params = self.params(&p.params);
+                let (ret, row) = (self.ty(&p.ret), self.opt_row(p.row.as_ref()));
+                let scheme = Scheme::new(&ty_params, &row_params, &params, &ret, &row);
+                self.sigs.entry(p.name.text.clone()).or_insert(scheme);
                 out.prims.push(PrimDecl {
                     id: Id::new(&p.name.text),
                     ty_params,
                     row_params,
-                    params: self.params(&p.params),
-                    ret: self.ty(&p.ret),
-                    row: self.opt_row(p.row.as_ref()),
+                    params: params.iter().map(plain_param).collect(),
+                    ret: plain(&ret),
+                    row,
                 });
             }
             DeclKind::Def(f) => {
                 let (ty_params, row_params) = self.tparams(&f.tparams);
-                out.defs.push(Def {
+                let params = self.params(&f.params);
+                let (ret, row) = (self.ty(&f.ret), self.opt_row(f.row.as_ref()));
+                let scheme = Scheme::new(&ty_params, &row_params, &params, &ret, &row);
+                self.sigs.entry(f.name.text.clone()).or_insert(scheme);
+                let unit = Term::atom(Atom::Lit(Lit::Unit), f.body.span);
+                let def = Def {
                     id: Id::new(&f.name.text),
                     span: f.name.span,
                     total: f.total,
                     ty_params,
                     row_params,
-                    params: self.params(&f.params),
-                    ret: self.ty(&f.ret),
-                    row: self.opt_row(f.row.as_ref()),
+                    params,
+                    ret,
+                    row,
                     decreases: f.decreases.as_ref().map(|t| self.pterm(t)),
-                    body: Arc::new(self.expr(&f.body)),
+                    body: Arc::new(unit),
+                };
+                let state = std::mem::take(&mut self.local);
+                return Some(Pending {
+                    decl: f,
+                    def,
+                    state,
                 });
             }
             DeclKind::Ext(x) => match *x {},
+        }
+        None
+    }
+
+    /// Elaborates the body of a definition.
+    fn body(&mut self, p: Pending<'a>) -> Def {
+        let Pending { decl, def, state } = p;
+        self.local = state;
+        self.fresh = 0;
+        let multishot = self.effects.values().filter(|e| e.multishot);
+        let multishot = multishot.map(|e| Id::new(&e.name.text)).collect();
+        self.solver = Solver::new(multishot, &def.row_params);
+        let problems = self.problems.len();
+        let row = Some(def.row.clone());
+        let ((body, _), _) = self.collect_rows(row, |s| s.tail(&decl.body, Some(&def.ret)));
+        // What is unknown in a wrong program is not another error of it.
+        for d in self.solver.leftovers() {
+            if self.problems.len() == problems || d.code() == Code::E406 {
+                self.problems.push(Problem::Diag(d));
+            }
+        }
+        for (r, eps, at) in std::mem::take(&mut self.waiting) {
+            let (r, eps) = (self.solver.rows.apply(&r), self.solver.rows.apply(&eps));
+            if let Err(what) = leq(&r, &eps) {
+                let d = not_permitted(&what, &eps, at);
+                self.error(d.code(), at, d.msg());
+            }
+        }
+        self.check_comparisons();
+        let body = if self.problems.len() == problems {
+            self.finish(&def.params, &body)
+        } else {
+            body
+        };
+        self.unsettled.clear();
+        Def {
+            params: def.params.iter().map(plain_param).collect(),
+            ret: plain(&def.ret),
+            body,
+            ..def
         }
     }
 

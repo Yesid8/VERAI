@@ -5,22 +5,24 @@
 //! machine runs it (Appendix B). [`print`] gives its printed form, which is what golden tests
 //! compare and what [`Program::digest`] hashes.
 //!
-//! Two things are added to the shapes of H.2 (DECISIONS.md D-017). Every [`Term`] has the span of
-//! the source it comes from, so that a run that gets stuck can say where. And the multiplicity of a
-//! `let` is optional: when the source writes none it is the ceiling of a type (A.7, step 4), which
-//! stage 2 computes; until then it is absent, not guessed.
+//! Three things are added to the shapes of H.2 (DECISIONS.md D-017 and D-022). Every [`Term`] has the
+//! span of the source it comes from, so that a run that gets stuck can say where. The application of
+//! a primitive with a name has the type and row arguments of the primitive. And an effect that the
+//! host handles says so (H.5).
 
 #![deny(missing_docs)]
 
 mod mult;
 pub mod print;
 mod program;
+mod subst;
 mod term;
 mod ty;
 
 pub use mult::{Kappa, Mult, RowKind};
 pub use num_bigint::BigInt;
 pub use program::{CtorDecl, DataDecl, Def, EffectDecl, OpDecl, PrimDecl, Program};
+pub use subst::Subst;
 pub use term::{Arm, Atom, CorePat, Lit, OpClause, PrimOp, Term, TermKind};
 pub use ty::{PTerm, Param, Pred, Row, Type};
 

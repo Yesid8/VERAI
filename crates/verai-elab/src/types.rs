@@ -1,16 +1,18 @@
 //! Types, rows and predicates: names, aliases, and the sugar of A.7.
 
+use crate::infer::{fields, record, unknown};
 use crate::{Elab, MAX_TYPE_NODES};
+use std::sync::Arc;
 use verai_core::{BigInt, Id, Kappa, Lit, Mult, PTerm, Param, Pred, Row, Type};
-use verai_syntax::Code;
 use verai_syntax::ast::{self, Name, PTermKind, PredKind, RowKind, TyKind};
+use verai_syntax::{Code, Span};
 
 /// The most instances that one bounded quantifier may have (4.6).
 const MAX_INSTANCES: usize = 256;
 /// The most instances that nested quantifiers may have together.
 const MAX_NESTED_INSTANCES: usize = 256 * 256;
 
-fn mult(m: ast::Mult) -> Mult {
+pub(crate) fn mult(m: ast::Mult) -> Mult {
     match m {
         ast::Mult::Zero => Mult::Zero,
         ast::Mult::One => Mult::One,
@@ -24,17 +26,17 @@ pub(crate) fn int(digits: &str) -> BigInt {
 }
 
 /// `t1, ..., tn` as a right-nested pair.
-fn nest(mut ts: Vec<Type>) -> Type {
+pub(crate) fn nest(mut ts: Vec<Type>) -> Type {
     let mut t = ts.pop().unwrap_or(Type::UNIT);
     while let Some(s) = ts.pop() {
-        t = Type::Pair(Box::new(s), Box::new(t));
+        t = Type::Pair(Arc::new(s), Arc::new(t));
     }
     t
 }
 
 impl<'a> Elab<'a> {
     /// The ceiling of a type (Definition 2.2).
-    fn ceil(&self, t: &Type) -> Mult {
+    pub(crate) fn ceil(&self, t: &Type) -> Mult {
         let mut t = t;
         loop {
             match t {
@@ -43,6 +45,10 @@ impl<'a> Elab<'a> {
                         return Mult::One;
                     }
                     t = b;
+                }
+                Type::Data(_, ts) if fields(t).is_some() => {
+                    let one = ts.iter().any(|t| self.ceil(t) == Mult::One);
+                    return if one { Mult::One } else { Mult::Many };
                 }
                 Type::Data(d, _) if self.datas.get(d.as_str()).is_some_and(|d| d.affine) => {
                     return Mult::One;
@@ -53,12 +59,6 @@ impl<'a> Elab<'a> {
                 _ => return Mult::Many,
             }
         }
-    }
-
-    /// The multiplicity of a binder: the one written, or the ceiling of its type when that is
-    /// written. `None` when neither is.
-    pub(crate) fn mult(&self, m: Option<&ast::MultAnn>, t: Option<&Type>) -> Option<Mult> {
-        m.map(|m| mult(m.mult)).or_else(|| t.map(|t| self.ceil(t)))
     }
 
     fn param_mult(&self, m: Option<&ast::MultAnn>, t: &Type) -> Mult {
@@ -78,13 +78,15 @@ impl<'a> Elab<'a> {
         let first = self.scope.len();
         let mut out = Vec::new();
         for p in ps {
-            let ty = self.ty(&p.ty);
+            let ty = self.ty_of(Some(&p.name), &p.ty);
             if self.scope[first..].iter().any(|(n, _)| *n == p.name.text) {
                 self.duplicate("parameter", &p.name);
             }
+            let x = self.bind(&p.name.text);
+            self.declare(&x, ty.clone());
             out.push(Param {
                 m: self.param_mult(p.mult.as_ref(), &ty),
-                name: Some(self.bind(&p.name.text)),
+                name: Some(x),
                 ty,
             });
         }
@@ -142,26 +144,70 @@ impl<'a> Elab<'a> {
         self.ty_inner(t)
     }
 
-    fn boxed(&mut self, t: &'a ast::Ty) -> Box<Type> {
-        Box::new(self.ty_inner(t))
+    /// The type written for the variable `x`, whose name a refinement of that type may repeat (4.1).
+    pub(crate) fn ty_of(&mut self, x: Option<&Name>, t: &'a ast::Ty) -> Type {
+        self.ty_nodes = 0;
+        self.named_by(x, t)
+    }
+
+    fn named_by(&mut self, x: Option<&Name>, t: &'a ast::Ty) -> Type {
+        self.refining = x.map(|x| x.text.clone());
+        let t = self.ty_inner(t);
+        self.refining = None;
+        t
+    }
+
+    /// Reports a binder that repeats the name of a variable in scope (E-210). `own` is the name of the
+    /// variable whose type it is in, which it may repeat.
+    fn repeated(&mut self, x: &Name, own: Option<&str>) {
+        let taken = self.scope.iter().any(|(n, _)| *n == x.text);
+        if taken && own != Some(x.text.as_str()) {
+            let msg = format!(
+                "`{0}` is already the name of a variable in scope, and this contract would not be about \
+                 it; give the binder another name",
+                x.text
+            );
+            self.error(Code::E210, x.span, msg);
+        }
+    }
+
+    /// The place of a fault of a type: where an alias is used, if the type is what one stands for.
+    fn place(&self, span: Span) -> Span {
+        match self.expanding.first() {
+            Some((_, at)) if !self.declaring_alias => *at,
+            _ => span,
+        }
+    }
+
+    fn boxed(&mut self, t: &'a ast::Ty) -> Arc<Type> {
+        Arc::new(self.ty_inner(t))
     }
 
     fn ty_inner(&mut self, t: &'a ast::Ty) -> Type {
         if !self.count(1, t) {
-            return Type::UNIT;
+            return unknown();
         }
+        // Only a refinement around the whole type is about the variable.
+        let own = match &t.kind {
+            TyKind::Refine { .. } => self.refining.take(),
+            TyKind::Paren(_) => None,
+            _ => {
+                self.refining = None;
+                None
+            }
+        };
         match &t.kind {
             TyKind::Base(b) => Type::Base(*b),
             TyKind::Paren(t) => self.ty_inner(t),
             TyKind::Var(v) => {
                 let Some(size) = self.ty_vars.get(&v.text).map(|(_, n)| *n) else {
                     self.unbound(v, "type variable");
-                    return Type::UNIT;
+                    return unknown();
                 };
                 let fits = self.count(size, t);
                 match self.ty_vars.get(&v.text) {
                     Some((t, _)) if fits => t.clone(),
-                    _ => Type::UNIT,
+                    _ => unknown(),
                 }
             }
             TyKind::Named { name, args } => self.named(name, args),
@@ -172,11 +218,25 @@ impl<'a> Elab<'a> {
                 }
                 Type::Cap(Id::new(&p.text))
             }
+            TyKind::Tuple(ts) if !self.parts_fit(ts.len(), t.span) => unknown(),
+            TyKind::Record(fs) if !self.parts_fit(fs.len(), t.span) => unknown(),
             TyKind::Tuple(ts) => nest(ts.iter().map(|t| self.ty_inner(t)).collect()),
             // A record type denotes the right-nested pairs of its fields (A.3).
-            TyKind::Record(fs) => nest(fs.iter().map(|f| self.ty_inner(&f.ty)).collect()),
+            TyKind::Record(fs) => {
+                let mut names: Vec<&str> = Vec::new();
+                for f in fs {
+                    if names.contains(&f.name.text.as_str()) {
+                        let msg = format!("the field `{}` is written twice", f.name.text);
+                        self.error(Code::E204, f.name.span, msg);
+                    }
+                    names.push(&f.name.text);
+                }
+                record(&names, fs.iter().map(|f| self.ty_inner(&f.ty)).collect())
+            }
             TyKind::Refine { var, base, pred } => {
                 let base = self.boxed(base);
+                self.refined.push(((*base).clone(), self.place(t.span)));
+                self.repeated(var, own.as_deref());
                 let x = self.ty_binder(&var.text);
                 let pred = self.pred(pred);
                 self.scope.pop();
@@ -186,7 +246,7 @@ impl<'a> Elab<'a> {
                 let depth = self.scope.len();
                 let mut ps = Vec::new();
                 for p in params {
-                    let ty = self.ty_inner(&p.ty);
+                    let ty = self.named_by(p.name.as_ref(), &p.ty);
                     ps.push(Param {
                         m: self.param_mult(p.mult.as_ref(), &ty),
                         name: p.name.as_ref().map(|n| self.ty_binder(&n.text)),
@@ -272,7 +332,7 @@ impl<'a> Elab<'a> {
             (None, Some(d)) => d.arity,
             (None, None) => {
                 self.unbound(name, "type");
-                return Type::UNIT;
+                return unknown();
             }
         };
         if arity != args.len() {
@@ -282,15 +342,15 @@ impl<'a> Elab<'a> {
                 args.len()
             );
             self.error(Code::E204, name.span, msg);
-            return Type::UNIT;
+            return unknown();
         }
         let Some(a) = alias else {
             return Type::Data(Id::new(&name.text), args);
         };
-        if self.expanding.contains(&name.text) {
+        if self.expanding.iter().any(|(n, _)| *n == name.text) {
             let msg = format!("the alias `{}` stands for itself", name.text);
             self.error(Code::E202, name.span, msg);
-            return Type::UNIT;
+            return unknown();
         }
         // The body of an alias sees its parameters and nothing of the place that uses it.
         let names = a.params.iter().map(|p| p.text.clone());
@@ -298,7 +358,7 @@ impl<'a> Elab<'a> {
         let vars = std::mem::replace(&mut self.ty_vars, vars);
         let rows = std::mem::take(&mut self.row_vars);
         let scope = std::mem::take(&mut self.scope);
-        self.expanding.push(name.text.clone());
+        self.expanding.push((name.text.clone(), name.span));
         let t = self.ty_inner(&a.ty);
         self.expanding.pop();
         self.scope = scope;
@@ -335,7 +395,7 @@ impl<'a> Elab<'a> {
         body: &'a ast::Pred,
     ) -> Pred {
         let truth = Pred::Term(PTerm::Lit(Lit::Bool(true)));
-        if instances(p) > MAX_NESTED_INSTANCES || span(lo, hi) > MAX_INSTANCES {
+        if instances(p) > MAX_NESTED_INSTANCES || length(lo, hi) > MAX_INSTANCES {
             let msg = format!(
                 "a bounded quantifier may have at most {MAX_INSTANCES} instances; a total \
                  recursive predicate and a lemma say the same for any number (4.5)"
@@ -343,11 +403,12 @@ impl<'a> Elab<'a> {
             self.error(Code::E506, p.span, msg);
             return truth;
         }
+        self.repeated(var, None);
         let i = self.ty_binder(&var.text);
         let phi = self.pred(body);
         self.scope.pop();
         let first = int(lo);
-        let mut all = (0..span(lo, hi))
+        let mut all = (0..length(lo, hi))
             .rev()
             .map(|k| phi.instance(&i, &(&first + k)));
         let Some(last) = all.next() else {
@@ -419,7 +480,7 @@ impl<'a> Elab<'a> {
 }
 
 /// How many integers there are in `[lo, hi)`, or `usize::MAX` if they do not fit.
-fn span(lo: &str, hi: &str) -> usize {
+fn length(lo: &str, hi: &str) -> usize {
     let n = int(hi) - int(lo);
     if n < BigInt::from(0) {
         0
@@ -436,7 +497,7 @@ fn instances(p: &ast::Pred) -> usize {
             instances(a).saturating_add(instances(b))
         }
         PredKind::Forall { lo, hi, body, .. } => {
-            span(lo, hi).saturating_mul(instances(body)).max(1)
+            length(lo, hi).saturating_mul(instances(body)).max(1)
         }
         _ => 1,
     }

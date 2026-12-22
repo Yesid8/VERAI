@@ -6,3 +6,11 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+verai-syntax = { path = "../verai-syntax" }
+verai-core = { path = "../verai-core" }
+
+
+[dev-dependencies]
+verai-elab = { path = "../verai-elab" }

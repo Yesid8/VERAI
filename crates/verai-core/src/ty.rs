@@ -1,6 +1,7 @@
 //! Core types, rows and predicates (2.1, 4.1, H.2).
 
 use crate::{BigInt, Id, Kappa, Lit, Mult};
+use std::sync::Arc;
 use verai_syntax::ast::{BaseTy, BinOp};
 
 /// A row: labels with an optional variable at the end. Duplicate labels are legal and keep their
@@ -36,12 +37,12 @@ pub enum Type {
         /// The parameters, at least one.
         params: Vec<Param>,
         /// The result type.
-        ret: Box<Type>,
+        ret: Arc<Type>,
         /// The row.
         row: Row,
     },
     /// `(t1, t2)`
-    Pair(Box<Type>, Box<Type>),
+    Pair(Arc<Type>, Arc<Type>),
     /// A datatype or abstract type with its arguments.
     Data(Id, Vec<Type>),
     /// `{x: t | phi}`
@@ -49,12 +50,12 @@ pub enum Type {
         /// The bound variable.
         x: Id,
         /// The refined type.
-        base: Box<Type>,
+        base: Arc<Type>,
         /// The predicate.
         pred: Pred,
     },
     /// `Ref t`
-    RefCell(Box<Type>),
+    RefCell(Arc<Type>),
     /// `Cap[p]`
     Cap(Id),
     /// `Hnd(E, t, t', eps)`
@@ -62,9 +63,9 @@ pub enum Type {
         /// The effect handled.
         effect: Id,
         /// The type of the handled computation.
-        arg: Box<Type>,
+        arg: Arc<Type>,
         /// The type of the result.
-        ret: Box<Type>,
+        ret: Arc<Type>,
         /// The effects of the clauses.
         row: Row,
     },
@@ -73,9 +74,9 @@ pub enum Type {
         /// The discipline.
         kappa: Kappa,
         /// What the continuation is resumed with.
-        arg: Box<Type>,
+        arg: Arc<Type>,
         /// What it gives.
-        ret: Box<Type>,
+        ret: Arc<Type>,
         /// Its effects.
         row: Row,
     },
@@ -90,12 +91,19 @@ impl Type {
 /// length cannot exhaust the stack.
 impl Drop for Type {
     fn drop(&mut self) {
-        let mut next = match self {
-            Type::Pair(_, t) => std::mem::replace(&mut **t, Type::UNIT),
-            _ => return,
-        };
-        while let Type::Pair(_, t) = &mut next {
-            next = std::mem::replace(&mut **t, Type::UNIT);
+        // The rest of the tuple, if nothing else has it.
+        fn rest(t: &mut Type) -> Option<Type> {
+            match t {
+                Type::Pair(_, t) => {
+                    let t = Arc::get_mut(t)?;
+                    matches!(t, Type::Pair(..)).then(|| std::mem::replace(t, Type::UNIT))
+                }
+                _ => None,
+            }
+        }
+        let mut next = rest(self);
+        while let Some(mut t) = next {
+            next = rest(&mut t);
         }
     }
 }

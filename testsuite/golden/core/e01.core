@@ -2,9 +2,9 @@ def safeDiv(n:w Int, d:w {d: Int | d != 0}) : Int ! <> =
   n / d
 
 def use(x:w Int, y:w Int) : Int ! <> =
-  let $1 = y = 0 in
+  let $1:w = y = 0 in
   if $1 then 0 else safeDiv(x, y)
 
 def max(x:w Int, y:w Int) : {r: Int | r >= x && r >= y} ! <> =
-  let $1 = x >= y in
+  let $1:w = x >= y in
   if $1 then x else y

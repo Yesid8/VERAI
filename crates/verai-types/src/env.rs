@@ -1,0 +1,248 @@
+//! What the declarations of a program say: the environment G of C.1, and the properties of types that
+//! depend on the datatypes (ceilings, refinable types, equality types).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use verai_core::{
+    CtorDecl, DataDecl, EffectDecl, Id, Kappa, Mult, OpDecl, Param, Program, Row, RowKind, Type,
+};
+
+/// A type scheme (2.1, H.2): `forall a1..aj, r1..rk. t`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scheme {
+    /// The type parameters.
+    pub ty_params: Vec<Id>,
+    /// The row parameters with their kinds.
+    pub row_params: Vec<(Id, RowKind)>,
+    /// The type, always a function type.
+    pub ty: Type,
+}
+
+impl Scheme {
+    /// The scheme of a definition or primitive with this signature.
+    pub fn new(
+        ty_params: &[Id],
+        row_params: &[(Id, RowKind)],
+        params: &[Param],
+        ret: &Type,
+        row: &Row,
+    ) -> Scheme {
+        let mut params = params.to_vec();
+        for p in &mut params {
+            // `_` names nothing.
+            p.name = p.name.take().filter(|n| !n.is_wildcard());
+        }
+        Scheme {
+            ty_params: ty_params.to_vec(),
+            row_params: row_params.to_vec(),
+            ty: Type::Fun {
+                params,
+                ret: Arc::new(ret.clone()),
+                row: row.clone(),
+            },
+        }
+    }
+
+    /// True if it has parameters, so that a use of the name must be an instantiation.
+    pub fn is_polymorphic(&self) -> bool {
+        !(self.ty_params.is_empty() && self.row_params.is_empty())
+    }
+}
+
+/// The datatypes and abstract types of a program.
+#[derive(Clone, Debug, Default)]
+pub struct Datas {
+    datas: HashMap<Id, DataDecl>,
+    /// The datatype of each constructor and its position in it.
+    ctors: HashMap<Id, (Id, usize)>,
+    /// The datatypes whose fields are refinable when their arguments are.
+    refinable: HashSet<Id>,
+    /// The datatypes whose fields are equality types when their arguments are.
+    equality: HashSet<Id>,
+}
+
+impl Datas {
+    /// Collects declarations.
+    pub fn new(decls: &[DataDecl]) -> Datas {
+        let mut out = Datas::default();
+        for d in decls {
+            for (i, c) in d.ctors.iter().flatten().enumerate() {
+                out.ctors.insert(c.id.clone(), (d.id.clone(), i));
+            }
+            out.datas.insert(d.id.clone(), d.clone());
+        }
+        out.refinable = out.closed(Datas::refinable_in);
+        out.equality = out.closed(|d, t, set| d.equality_in(t, set, true));
+        out
+    }
+
+    /// The largest set of datatypes, none of them affine, all of whose fields have the property when
+    /// the datatypes of the set and the type parameters have it. An abstract type has no constructors
+    /// that would say what its values are made of, so it is not in the set.
+    fn closed(&self, holds: impl Fn(&Datas, &Type, &HashSet<Id>) -> bool) -> HashSet<Id> {
+        let first = self.datas.values().filter(|d| !d.affine);
+        let first = first.filter(|d| d.ctors.is_some());
+        let mut set: HashSet<Id> = first.map(|d| d.id.clone()).collect();
+        loop {
+            let fields = |d: &Id| {
+                let ctors = self.datas.get(d).and_then(|d| d.ctors.as_ref());
+                ctors.into_iter().flatten().flat_map(|c| &c.fields)
+            };
+            let fails = |d: &&Id| !fields(d).all(|t| holds(self, t, &set));
+            let out: Vec<Id> = set.iter().filter(fails).cloned().collect();
+            if out.is_empty() {
+                return set;
+            }
+            out.iter().for_each(|d| {
+                set.remove(d);
+            });
+        }
+    }
+
+    /// The datatype named `d`.
+    pub fn get(&self, d: &Id) -> Option<&DataDecl> {
+        self.datas.get(d)
+    }
+
+    /// The constructor named `c`, with its datatype.
+    pub fn ctor(&self, c: &Id) -> Option<(&DataDecl, &CtorDecl)> {
+        let (d, i) = self.ctors.get(c)?;
+        let d = self.datas.get(d)?;
+        Some((d, d.ctors.as_ref()?.get(*i)?))
+    }
+
+    /// The usage ceiling of a type (Definition 2.2).
+    pub fn ceil(&self, t: &Type) -> Mult {
+        let mut t = t;
+        loop {
+            match t {
+                Type::Pair(a, b) => {
+                    if self.ceil(a) == Mult::One {
+                        return Mult::One;
+                    }
+                    t = b;
+                }
+                Type::Data(d, _) if self.datas.get(d).is_some_and(|d| d.affine) => {
+                    return Mult::One;
+                }
+                Type::Cont {
+                    kappa: Kappa::One, ..
+                } => return Mult::One,
+                _ => return Mult::Many,
+            }
+        }
+    }
+
+    /// True for the types that can be refined (Definition 4.1).
+    pub fn refinable(&self, t: &Type) -> bool {
+        self.refinable_in(t, &self.refinable)
+    }
+
+    fn refinable_in(&self, t: &Type, set: &HashSet<Id>) -> bool {
+        match t {
+            Type::Base(_) | Type::Var(_) => true,
+            Type::Pair(a, b) => self.refinable_in(a, set) && self.refinable_in(b, set),
+            Type::Data(d, args) => {
+                set.contains(d) && args.iter().all(|t| self.refinable_in(t, set))
+            }
+            Type::Refined { base, .. } => self.refinable_in(base, set),
+            _ => false,
+        }
+    }
+
+    /// True for the types at which `=` is defined (P.2). A refinement compares as its base type.
+    pub fn equality(&self, t: &Type) -> bool {
+        self.equality_in(t, &self.equality, false)
+    }
+
+    fn equality_in(&self, t: &Type, set: &HashSet<Id>, vars: bool) -> bool {
+        match t {
+            Type::Base(_) => true,
+            Type::Var(_) => vars,
+            Type::Pair(a, b) => self.equality_in(a, set, vars) && self.equality_in(b, set, vars),
+            Type::Data(d, args) => {
+                set.contains(d) && args.iter().all(|t| self.equality_in(t, set, vars))
+            }
+            Type::Refined { base, .. } => self.equality_in(base, set, vars),
+            _ => false,
+        }
+    }
+}
+
+/// The environment of a program: its declarations and the signature of every definition.
+#[derive(Clone, Debug, Default)]
+pub struct Env {
+    /// The datatypes and abstract types.
+    pub datas: Datas,
+    effects: HashMap<Id, EffectDecl>,
+    permissions: HashSet<Id>,
+    prims: HashMap<Id, Scheme>,
+    defs: HashMap<Id, Scheme>,
+}
+
+impl Env {
+    /// The environment of `p`.
+    pub fn new(p: &Program) -> Env {
+        let prim = |q: &verai_core::PrimDecl| {
+            let s = Scheme::new(&q.ty_params, &q.row_params, &q.params, &q.ret, &q.row);
+            (q.id.clone(), s)
+        };
+        let def = |d: &verai_core::Def| {
+            let s = Scheme::new(&d.ty_params, &d.row_params, &d.params, &d.ret, &d.row);
+            (d.id.clone(), s)
+        };
+        let effects = p.effects.iter().map(|e| (e.label.clone(), e.clone()));
+        Env {
+            datas: Datas::new(&p.datas),
+            effects: effects.collect(),
+            permissions: p.permissions.iter().cloned().collect(),
+            prims: p.prims.iter().map(prim).collect(),
+            defs: p.defs.iter().map(def).collect(),
+        }
+    }
+
+    /// The scheme of the definition `g`.
+    pub fn def(&self, g: &Id) -> Option<&Scheme> {
+        self.defs.get(g)
+    }
+
+    /// The scheme of the primitive `p`.
+    pub fn prim(&self, p: &Id) -> Option<&Scheme> {
+        self.prims.get(p)
+    }
+
+    /// The effect with the label `l`.
+    pub fn effect(&self, l: &Id) -> Option<&EffectDecl> {
+        self.effects.get(l)
+    }
+
+    /// The operation `op` of the effect `l`.
+    pub fn op(&self, l: &Id, op: &Id) -> Option<&OpDecl> {
+        self.effects.get(l)?.ops.iter().find(|o| o.id == *op)
+    }
+
+    /// True if there is a permission `p`.
+    pub fn permission(&self, p: &Id) -> bool {
+        self.permissions.contains(p)
+    }
+
+    /// True for the labels that a row can have: a declared effect, `IO` or `ST`.
+    pub fn is_label(&self, l: &Id) -> bool {
+        is_primitive(l) || self.effects.contains_key(l)
+    }
+
+    /// True if the effect `l` is declared `multishot`.
+    pub fn is_multishot(&self, l: &Id) -> bool {
+        self.effects.get(l).is_some_and(|e| e.multishot)
+    }
+}
+
+/// True for the primitive labels, `IO` and `ST` (2.7).
+pub fn is_primitive(l: &Id) -> bool {
+    matches!(l.as_str(), "IO" | "ST")
+}
+
+/// The usage ceiling of a type (Definition 2.2).
+pub fn ceil(env: &Env, t: &Type) -> Mult {
+    env.datas.ceil(t)
+}
