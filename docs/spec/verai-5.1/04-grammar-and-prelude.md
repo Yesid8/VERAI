@@ -236,7 +236,7 @@ A host that embeds the interpreter may add declarations to the prelude: abstract
 
 ## P.3 Pure primitives
 
-All have row `<>` and are callable from total functions. Their parameters have the ceiling of their types, which is w (A.7, step 4), as those of any other primitive. The operands of an operator are the exception: an operator uses each of them once, so its parameters have multiplicity 1, and with `x:1 Int`, `x + 1` is accepted and `x + x` is E-301. "Reflection" is the predicate term used for H2 (4.2); UF means an uninterpreted function symbol of that name.
+All have row `<>` and are callable from total functions. Their parameters have the ceiling of their types, which is w (A.7, step 4), as those of any other primitive. The operands of an operator are the exception: an operator uses each of them once, so its parameters have multiplicity 1, and with `x:1 Int`, `x + 1` is accepted and `x + x` is E-301. "Reflection" is the predicate term used for H2 (4.2); UF means an uninterpreted function symbol. Those of the operators, `mul`, `div`, `mod` and `strConcat`, are written here with a name for the reader only: no definition of a program is the same symbol, even if it has that name (4.7).
 
 | Surface | Type | Reflection | Runtime precondition |
 |---|---|---|---|

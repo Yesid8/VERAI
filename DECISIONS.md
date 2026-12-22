@@ -956,3 +956,32 @@ nothing that AT-1 names, in 54,000 changed programs. The others found S-22 to S-
 
 Repaired in the code after round 4, without a change of the rules: a `match` on the field of a record with one field was
 E-401 or E-903. The minor findings are in issue #64.
+
+The audit AT-1, round 5 (five other new subagents, on 2026-12-22): the same areas as round 4. The one who read the rules
+found three gaps in the text for stage 3 (S-28 to S-30), and none in the checker. The one of hosts found two ways to make the
+interpreter crash, which need a host, and two others found one that does not (S-31). And two repairs of round 4 were
+incomplete: that of S-22 (S-32) and that of S-26 (S-33).
+42. **Each thing that the solver knows has a symbol of its own** (4.7, S-28), whatever the names in the program are. *Rejected:* to
+    forbid definitions with those names, because the list grows with each datatype and `mul` is a good name.
+43. **Every name that a rule makes is new** (C.1, S-29), said once for all the rules, and written in (Exact) and (Unfold). The
+    rules were read again one by one for this: those that make a name are (Exact), (Unfold), (S-Refine) and (S-Fun). The
+    variables of a pattern and those of a clause are also distinct (E-203), and so are the parameters of a datatype, an alias and a
+    primitive; both checkers did it. *Rejected:* a condition in the one rule that failed, which is how S-21 left S-23
+    and S-29.
+44. **The hypotheses are part of the order and of the sum of contexts** (C.1, S-30): both ask for the same ones. *Rejected:* an order
+    where the larger context may have more hypotheses, which is sound and which no rule needs.
+45. **What the interpreter does with the values of a host** (S-31): a pair knows from its making whether it holds a
+    once-only value, so only `Value::pair` makes one, and `Value::data` the others; and the queue that frees values lives as long
+    as the thread. The machine now also compares the names of the operations and primitives of the host, refuses a row with a label twice in
+    `Machine::call`, and does not resume a run that ended with a trap. *Rejected:* to look only at the outermost pair, which
+    lets a ticket into the store.
+46. **The binder of an alias is renamed until its name is free** (S-32) in every scope around the place that uses the alias. The regression
+    compares each program with the one where the alias is written out by hand, for seven aliases, ten places and seven
+    names. *Rejected:* to rename every binder of every alias, which makes the messages harder to read.
+47. **A parameter without a name has none in a comparison** (S-33), in place of a name that nothing else should have. A test
+    compares every pair of 576 small types with what their names mean, and DT-2 now puts names of the checker inside types.
+    *Rejected:* to refuse such names inside types too, which adds a rule to C.1 for no program.
+48. **The digest walks the chain of `let`s by a loop** (S-31), as the checker and the machine do.
+
+Repaired in the code after round 5, without a change of the rules: a `match` on the field of a one-field record, when the
+field is itself a record. The minor findings are in issues #64 and #65.

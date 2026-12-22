@@ -262,3 +262,56 @@ regressions, F-01 to F-10 of H.8.
   same review.
 - State: fixed in the code by D-025, point 40: the digest is that of the program itself
 - Regression: crates/verai-types/tests/checker.rs::s27_a_digest_tells_a_variable_from_a_definition
+
+## S-28 (2026-12-22) — A definition could be a symbol of the logic
+- Claim: V3
+- Defect: P.3 says that `x * y` is the function `mul` of the solver, and a total definition is the function of its name. So a
+  program that defines `total def mul(a: Int, b: Int) : Int = a + b` proved by `unfold` that a product is a sum. The same held of
+  `div`, `mod`, `strConcat`, and of the testers and selectors of datatypes: `is_Nil` is a name that a program can write.
+  Found by the audit AT-1, round 5, reading the rules.
+- State: fixed in the specification (4.7, 4.1, P.3) by D-025, point 42. The code that talks to the solver is of stage 3
+- Regression: crates/verai-eval/tests/soundness.rs::s28_a_definition_is_not_a_symbol_of_the_logic
+
+## S-29 (2026-12-22) — (Exact) could bind a variable of its own equation
+- Claim: V3
+- Defect: (Exact) gives `e` the type `{v: t | v = q}`, and nothing said that v does not occur in q. With a variable `v` in scope,
+  `v + 1` had by the letter the type `{v: Int | v = v + 1}`, which is false, so it proved everything. S-21 and S-23 were
+  repaired for the names that a term binds and for those that a rule takes from a type, and not for those that a
+  rule makes. (Unfold) had the same gap, which could only reject a correct program. Found by the audit AT-1, round 5,
+  reading the rules.
+- State: fixed in the specification (C.1, C.3, C.4) by D-025, point 43, for every rule. The code of (Exact) is of stage 3
+- Regression: crates/verai-eval/tests/soundness.rs::s29_the_name_in_an_exact_result_is_new
+
+## S-30 (2026-12-22) — (Weaken) could drop a hypothesis
+- Claim: V3
+- Defect: C.1 compared two contexts by their variables, types and multiplicities, and did not mention the hypotheses. By the
+  letter a program checked under the hypothesis `false` was accepted without it. The sum of two contexts had the
+  same silence. Found by the audit AT-1, round 5, reading the rules.
+- State: fixed in the specification (C.1) by D-025, point 44. The code of hypotheses is of stage 3
+- Regression: crates/verai-eval/tests/soundness.rs::s30_a_context_keeps_its_hypotheses
+
+## S-31 (2026-12-22) — An accepted program, or a correct host, could make the interpreter crash
+- Claim: V1
+- Defect: the digest of S-27 walked through a chain of `let`s by recursion, so a program of 600,000 of them, a few
+  megabytes of source, was accepted and overflowed the stack before its first step. The two others need a host: the check of what a host writes in the store walked through the pairs of the value, which a program makes as deep as
+  it likes and which share their parts, so it did not end, or overflowed the stack. And a value that a host kept in a
+  variable of its thread was let go after the queue that frees values was gone, and the process stopped. Found by the audit AT-1, round 5.
+- State: fixed in the code by D-025, point 45
+- Regression: crates/verai-core/src/term.rs::a_very_deep_term_has_a_digest, crates/verai-eval/tests/host.rs::s31_a_host_writes_pairs_of_any_size, crates/verai-eval/tests/host.rs::s31_a_host_keeps_a_value_to_the_end_of_its_thread
+
+## S-32 (2026-12-22) — An alias still captured what its arguments mention
+- Claim: V1, V3
+- Defect: the repair of S-22 gave the binder of an alias a new name, and the names that types bind were not counted
+  when it was made. So `(n: Int) -> P (Ref {v: Int | v = n})`, with the alias of S-22, was read as before, and `give()(5)(7)`
+  was a reference to 7 with the type of one to 5. A.3 was right. Found by the audit AT-1, round 5.
+- State: fixed in the code by D-025, point 46
+- Regression: crates/verai-types/tests/regressions.rs::s32_the_verdict_does_not_depend_on_the_names_inside_an_alias
+
+## S-33 (2026-12-22) — A parameter called `$` was taken for one without a name
+- Claim: V1, V3
+- Defect: S-26 was repaired for the variables of a program, and not for the names that a type binds, which are never in
+  the context. Where two types were compared, a parameter without a name was called `$`, so in a core term built by hand
+  one with that name was confused with it: a variable of type `{v: Int | v > 100}` held 6. No name of the source
+  is `$`. Found by the audit AT-1, round 5.
+- State: fixed in the code by D-025, point 47: such a parameter has no name there either
+- Regression: crates/verai-types/tests/checker.rs::s33_a_parameter_without_a_name_is_no_name_at_all, crates/verai-core/src/subst.rs::types_are_the_same_when_their_names_mean_the_same
