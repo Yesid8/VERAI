@@ -16,22 +16,32 @@ fn doc_check(dir: &Path) -> Output {
         .expect("cannot run veraic")
 }
 
-/// The test that SOUNDNESS.md names by its file.
-const PATTERNS: &str = "crates/verai-eval/tests/patterns.rs";
+/// The files of the tests that the text of SOUNDNESS.md names as `path::name`.
+fn named_tests(record: &str) -> std::collections::BTreeSet<&str> {
+    let lists = record
+        .lines()
+        .filter_map(|l| l.strip_prefix("- Regression: "));
+    let named = lists.flat_map(|l| l.split(','));
+    named
+        .filter_map(|r| Some(r.trim().split_once("::")?.0))
+        .collect()
+}
 
-/// A copy of the specification, with SOUNDNESS.md and the test it names where the repository has them,
+/// A copy of the specification, with SOUNDNESS.md and the tests it names where the repository has them,
 /// in which `file` has `from` replaced by `to` (once).
 fn faulty(name: &str, file: &str, from: &str, to: &str) -> PathBuf {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("spec-{name}"));
     let dir = root.join("docs/spec/verai-5.1");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&dir).expect("a test directory");
-    std::fs::create_dir_all(root.join("crates/verai-eval/tests")).expect("a test directory");
     let repo = spec_dir().join("../../..");
-    let mut copies = vec![
-        (repo.join("SOUNDNESS.md"), root.join("SOUNDNESS.md")),
-        (repo.join(PATTERNS), root.join(PATTERNS)),
-    ];
+    let mut copies = vec![(repo.join("SOUNDNESS.md"), root.join("SOUNDNESS.md"))];
+    let record = std::fs::read_to_string(repo.join("SOUNDNESS.md")).expect("the record");
+    for test in named_tests(&record) {
+        let copy = root.join(test);
+        std::fs::create_dir_all(copy.parent().expect("a directory")).expect("a test directory");
+        copies.push((repo.join(test), copy));
+    }
     for entry in std::fs::read_dir(spec_dir()).expect("the specification") {
         let path = entry.expect("an entry").path();
         if path.extension().is_some_and(|x| x == "md") {
