@@ -87,7 +87,7 @@ regressions, F-01 to F-10 of H.8.
 ## S-10 (2026-12-22) — A parameter of a definition could be declared above the ceiling of its type
 - Claim: V5
 - Defect: section 2.2 says that no binder has a multiplicity above the ceiling of its type, but Appendix C,
-  which prevails, asked for it in (Let) and (Abs) and not in (Def). By its letter,
+  which prevails, asked for it in (Let) and (Abs), and neither in (Def) nor for primitives. By its letter,
   `def f(h:w FileH) : Unit ! <IO> = closeFile(h); closeFile(h)` was accepted and closed the file twice. Found
   while the count of uses was compared with the rules, for issue #54. No checker accepted it.
 - State: fixed in the specification (C.1) and in the code by D-024, point 5

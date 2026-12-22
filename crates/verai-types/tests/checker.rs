@@ -642,7 +642,7 @@ fn uses_and_multiplicities() {
     }
 }
 
-/// S-10: a definition cannot say that it uses a once-only parameter many times, whatever its body does.
+/// S-10: neither a definition nor a primitive can say that it uses a once-only parameter many times.
 #[test]
 fn s10_a_parameter_has_at_most_the_ceiling_of_its_type() {
     let src = "def f(h: FileH) : Unit ! <IO> = closeFile(h)\ndef main() : Unit = ()";
@@ -650,9 +650,24 @@ fn s10_a_parameter_has_at_most_the_ceiling_of_its_type() {
         .expect("it elaborates")
         .program;
     assert!(check_program(&p).is_ok());
-    let f = p.defs.iter_mut().find(|d| d.id.as_str() == "f").expect("f");
+    let codes = |p: &verai_core::Program| -> Vec<&str> {
+        let ds = check_program(p).expect_err("it is not accepted");
+        ds.iter().map(|d| d.code().as_str()).collect()
+    };
+    let mut q = p.clone();
+    let f = q.defs.iter_mut().find(|d| d.id.as_str() == "f").expect("f");
     f.params[0].m = Mult::Many;
-    let ds = check_program(&p).expect_err("it is not accepted");
-    let ds: Vec<&str> = ds.iter().map(|d| d.code().as_str()).collect();
-    assert_eq!(ds, ["E-306"]);
+    assert_eq!(codes(&q), ["E-306"]);
+    // Without `f`, whose call of it would be another error.
+    p.defs.retain(|d| d.id.as_str() != "f");
+    let close = p.prims.iter_mut().find(|q| q.id.as_str() == "closeFile");
+    close.expect("closeFile").params[0].m = Mult::Many;
+    assert_eq!(codes(&p), ["E-306"]);
+    // The same for a primitive that a host declares (H.5).
+    let host = "primitive peek(h:w FileH) : Int ! <IO>";
+    let Err(ps) = verai_elab::check(host, &[src]) else {
+        panic!("{host} is accepted")
+    };
+    let text = format!("{ps:?}");
+    assert!(ps.len() == 1 && text.contains("E306"), "{text}");
 }

@@ -763,14 +763,14 @@ Found in this task, and choices of the implementation:
 5. **E-306 in definitions and in function types** (C.1; S-10 of SOUNDNESS.md). Section 2.2 asks for
    `m <= ceil(t)` in every binder, and Appendix C asked for it only in (Let) and (Abs). By the letter of (Def),
    which wins over 2.2, `def f(h:w FileH) = closeFile(h); closeFile(h)` was accepted. C.1 now has the premise,
-   for the parameters of a definition and for those of a function type. **This changes Appendix C, and the owner
-   has to approve it.**
+   for the parameters of a definition or of a primitive, which a host may declare (H.5), and for those of a
+   function type. Approved by the owner on 2026-12-22, with point 6.
 6. **E-309 through an instantiation.** In the core a call of a polymorphic definition is a call of the variable
    bound to its instance. That is a call of a total definition if the definition is total. Any other call of a
    variable is E-309, also when the function value that it holds would be total.
 7. **All the errors of usage are reported**, not only the first one of each definition: the count goes on after
    an error, because the types are known.
-8. **`veraic check FILE...`** checks the program that the files make together, in mode NoRefinements. A program
+8. **`veraic check FILE...`** (#59 proposes to change what follows) checks the program that the files make together, in mode NoRefinements. A program
    without `main` is E-209, by rule (Main): to check declarations alone, add a `main` that does nothing.
 9. **`veraic run --unchecked`** runs only what the checker accepts (P.5), and gives the machine the digest that
    the checker computed (F-09). The trap E-902 is now reached only by the tests that skip the checker.

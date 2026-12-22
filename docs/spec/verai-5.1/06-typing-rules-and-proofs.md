@@ -10,7 +10,7 @@ A context Gamma is a finite map from variables to (multiplicity, type), together
 
 A type is **well-formed** in Gamma when: every name in it is declared and applied to the right number of arguments [E-202, E-204]; every type argument and the content type of every `Ref` has ceiling w [E-308]; every parameter `x:m t` of a function type has m <= ceil(t) [E-306]; every refinement `{x: t | phi}` has a refinable t [E-206] and a predicate phi that is well-sorted over x and the variables of Gamma of refinable type [E-501], within phi-0 [E-503]; every row variable is in scope with its kind.
 
-A declaration is well-formed when its types are, and: every parameter `x:m t` of a definition has m <= ceil(t) [E-306]; a datatype with a field of ceiling 1 is declared `affine` [E-308]; the operation types of an effect are closed and monomorphic; the type and row parameters of a definition are distinct.
+A declaration is well-formed when its types are, and: every parameter `x:m t` of a definition or of a primitive has m <= ceil(t) [E-306]; a datatype with a field of ceiling 1 is declared `affine` [E-308]; the operation types of an effect are closed and monomorphic; the type and row parameters of a definition are distinct.
 
 `ceil` is Definition 2.2. `ms(eps)` is defined in B.5.
 

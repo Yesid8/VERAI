@@ -65,7 +65,7 @@ R-19). What it changed: D-015 and D-016. Components: [pilot/](pilot/README.md).
   not written yet: they wait for TCLP and for the totality check; the others are green
 - Open specification changes: #49 (adversarial audit; stage 2), #50 (cache of obligations, empty contracts, diagnostics and assumptions; stage 3), #51 (probe for
   weak contracts; stage 4)
-- Open specification defects: #33 (AURA: no style variants for selected or checked nodes), #38 (AURA: an
+- Open specification defects: #59 (`veraic check` on files without `main`), #33 (AURA: no style variants for selected or checked nodes), #38 (AURA: an
   expanded combobox whose list is not rendered)
 - Benchmarks (tracked, never gated): the interpreter, built with `--release`, takes about 1.5 microseconds
   for each turn of a loop `def loop(n: Int) : Int = if n = 0 then 0 else loop(n - 1)` (4.6 s of CPU for 3
