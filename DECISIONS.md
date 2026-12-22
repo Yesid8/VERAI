@@ -547,7 +547,7 @@ Spec sections affected: P.1.
 
 ## D-018 (2026-12-21) — The machine, what `veraic run --unchecked` runs, and what the primitives do outside
 Issue #42 (S1-B). The first two points were approved in advance by the owners. The third fills a gap of
-the specification that a program can see.
+the specification that a program can see, and the owners approved it, with point 9, in the review of #45.
 1. **P.5.** `veraic run --unchecked` asked for a program that has passed the checker, and at stage 1 there
    is none. At stage 1 it runs every program that passes elaboration; from stage 2 on, the program must
    also have passed the checker without refinement obligations.
@@ -557,7 +557,7 @@ the specification that a program can see.
    break and `readLine` removes it; `now` is in milliseconds since 1970; `openFile` creates a missing file
    and falls back to reading only; `readFile` and `writeFile` take the whole content, as UTF-8.
 
-The rest are choices of implementation. None changes the language.
+The rest are choices of implementation. None changes the language; A.7, step 5, now states point 9.
 4. **Environments** in place of substitution, which H.5 permits with an entry here. Every binder of a
    definition has a name of its own (D-017), so an environment and a substitution find the same value.
    (let-val) is extended to a bound computation that gives a value in one step, which saves a frame.
@@ -586,4 +586,5 @@ Alternatives considered: for point 3, `print` without a line break (E.10 "prints
 a missing file (no program could then create one); for point 6, a limit on the depth of calls (it would
 reject deep recursions that fit in memory); for point 9, a match that does not consume when an arm is `_`
 (it changes B.4).
-Spec sections affected: P.4, P.5, B.6, the introduction of Appendix E, README of the specification.
+Spec sections affected: A.7 (step 5), P.4, P.5, B.6, the introduction of Appendix E, README of the
+specification.
