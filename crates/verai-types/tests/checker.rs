@@ -928,3 +928,91 @@ fn s21_a_binder_does_not_hide_a_variable() {
     assert_eq!(binds(above("x")), "");
     assert_eq!(binds(above("_")), "E-501");
 }
+
+/// A definition of `base` with other parameters, result and body.
+fn redefine(p: &mut Program, d: &str, params: Vec<Param>, ret: Type, body: Arc<Term>) {
+    let d = p.defs.iter_mut().find(|e| e.id.as_str() == d).expect(d);
+    (d.params, d.ret, d.body) = (params, ret, body);
+}
+
+/// S-26: no variable of a program has a name that the checker makes. With the two programs of the
+/// audit, for each of these names, and a name that is only a name.
+#[test]
+fn s26_the_names_that_the_checker_makes_are_its_own() {
+    let above = |y: &str| {
+        let (v, y) = (PTerm::Var(Id::new("v")), PTerm::Var(Id::new(y)));
+        Type::RefCell(Arc::new(Type::Refined {
+            x: Id::new("v"),
+            base: Arc::new(INT),
+            pred: Pred::Cmp(BinOp::Gt, v, y),
+        }))
+    };
+    // `(x: Int) -> Ref {v: Int | v > y}`
+    let fun = |x: Option<&str>, y: &str| Type::Fun {
+        params: vec![Param {
+            name: x.map(Id::new),
+            m: Mult::Many,
+            ty: INT,
+        }],
+        ret: Arc::new(above(y)),
+        row: Row::default(),
+    };
+    let list = |t: Type| Type::Data(Id::new("List"), vec![t]);
+    let base = verai_elab::program("", &["def f(a: Int) : Unit = ()\ndef main() : Unit = ()"]);
+    let base = base.expect("a program").program;
+    let verdict = |params: Vec<Param>, ret: Type, body: Atom| {
+        let mut p = base.clone();
+        redefine(&mut p, "f", params, ret, arc(at(body)));
+        check_program(&p).map_or_else(|ds| ds[0].code().to_string(), |_| String::new())
+    };
+    for (free, want) in [
+        ("parameter 1", "E-203"),
+        ("parameter 2", "E-203"),
+        ("$", "E-203"),
+        ("_ 1", "E-203"),
+        ("other", "E-401"),
+    ] {
+        for x in [None, Some("y")] {
+            // What gives something above its own argument, where something above `free` is expected.
+            let (is, wanted) = (fun(Some("y"), "y"), fun(x, free));
+            for wrap in [false, true] {
+                let (is, wanted) = match wrap {
+                    true => (list(is.clone()), list(wanted.clone())),
+                    false => (is.clone(), wanted.clone()),
+                };
+                let params = vec![param(free, Mult::Many, INT), param("g", Mult::Many, is)];
+                let found = verdict(params, wanted, var("g"));
+                assert_eq!(found, want, "{free}, {x:?}, {wrap}");
+            }
+        }
+        // As the name of a variable that nothing mentions, too.
+        let found = verdict(vec![param(free, Mult::Many, INT)], INT, var(free));
+        assert_eq!(found, if want == "E-203" { want } else { "" }, "{free}");
+    }
+}
+
+/// S-27: two programs that are not the same have different digests (F-09), also where they print alike.
+#[test]
+fn s27_a_digest_tells_a_variable_from_a_definition() {
+    let src = "def g(x: Int) : Int = x\ndef f(x: Void) : Int = 0\ndef main() : Unit = ()";
+    let base = verai_elab::program("type Void", &[src]).expect("a program");
+    let base = base.program;
+    // `let g = 7 in g + 1`, about the variable and about the definition.
+    let with = |g: Atom| {
+        let mut p = base.clone();
+        let sum = prim(PrimOp::Bin(BinOp::Add), &[g, int(1)]);
+        let params = vec![param("x", Mult::Many, Type::Data(Id::new("Void"), vec![]))];
+        let body = arc(let_in("g", None, at(int(7)), sum));
+        redefine(&mut p, "f", params, INT, body);
+        p
+    };
+    let (a, b) = (with(var("g")), with(Atom::Global(Id::new("g"))));
+    assert!(check_program(&a).is_ok() && check_program(&b).is_err());
+    assert_ne!(a.digest(), b.digest());
+    // An abstract type, and a datatype without constructors.
+    let mut c = a.clone();
+    let void = c.datas.iter_mut().find(|d| d.id.as_str() == "Void");
+    void.expect("Void").ctors = Some(Vec::new());
+    assert_ne!(a.digest(), c.digest());
+    assert_eq!(a.digest(), a.clone().digest());
+}

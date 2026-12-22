@@ -1,12 +1,12 @@
 //! Core programs: the declarations and the definitions.
 
-use crate::{Id, PTerm, Param, Row, RowKind, Term, Type, print};
-use std::hash::{DefaultHasher, Hasher};
+use crate::{Id, PTerm, Param, Row, RowKind, Term, Type};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
-use verai_syntax::Span;
+use verai_syntax::{Span, on_deep_stack};
 
 /// A constructor of a datatype.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CtorDecl {
     /// Its name.
     pub id: Id,
@@ -15,7 +15,7 @@ pub struct CtorDecl {
 }
 
 /// A datatype, or an abstract type.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DataDecl {
     /// Its name.
     pub id: Id,
@@ -28,7 +28,7 @@ pub struct DataDecl {
 }
 
 /// An operation of an effect.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct OpDecl {
     /// Its name.
     pub id: Id,
@@ -39,7 +39,7 @@ pub struct OpDecl {
 }
 
 /// An effect.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct EffectDecl {
     /// Its label.
     pub label: Id,
@@ -52,7 +52,7 @@ pub struct EffectDecl {
 }
 
 /// A primitive with a name.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PrimDecl {
     /// Its name.
     pub id: Id,
@@ -93,8 +93,28 @@ pub struct Def {
     pub body: Arc<Term>,
 }
 
+/// The place in the source is left out: a digest does not see it (F-09).
+impl Hash for Def {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        let Def {
+            id,
+            span: _,
+            total,
+            ty_params,
+            row_params,
+            params,
+            ret,
+            row,
+            decreases,
+            body,
+        } = self;
+        (id, total, ty_params, row_params).hash(h);
+        (params, ret, row, decreases, body).hash(h);
+    }
+}
+
 /// A core program: the prelude and the files, in one namespace (H.1), in source order.
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
 pub struct Program {
     /// The datatypes and abstract types.
     pub datas: Vec<DataDecl>,
@@ -114,11 +134,14 @@ impl Program {
         self.defs.iter().find(|d| d.id.as_str() == id)
     }
 
-    /// A hash of the printed form, spans aside. Two passes that must see the same program (F-09)
-    /// compare it.
+    /// A hash of the whole program, spans aside. Two passes that must see the same program (F-09)
+    /// compare it. It is not the hash of the printed form, where a variable and a definition of one name
+    /// look alike.
     pub fn digest(&self) -> u64 {
-        let mut h = DefaultHasher::new();
-        h.write(print::program(self).as_bytes());
-        h.finish()
+        on_deep_stack(|| {
+            let mut h = DefaultHasher::new();
+            self.hash(&mut h);
+            h.finish()
+        })
     }
 }

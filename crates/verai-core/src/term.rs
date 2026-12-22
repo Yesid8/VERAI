@@ -6,7 +6,7 @@ use verai_syntax::ast::{BinOp, UnOp};
 use verai_syntax::{FileId, Span};
 
 /// A literal.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Lit {
     /// An integer, of any size.
     Int(BigInt),
@@ -19,7 +19,7 @@ pub enum Lit {
 }
 
 /// An atom: what can be an argument, an operand, a scrutinee or a condition.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Atom {
     /// A variable.
     Var(Id),
@@ -30,7 +30,7 @@ pub enum Atom {
 }
 
 /// A primitive of Appendix P: an operator of the language, or a declared `primitive`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PrimOp {
     /// A binary operator other than `&&` and `||`, which are `if`s in the core (A.7).
     Bin(BinOp),
@@ -41,7 +41,7 @@ pub enum PrimOp {
 }
 
 /// A core pattern: one constructor level.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum CorePat {
     /// `C(x1, ..., xn)`; `_` for a field that the arm does not use.
     Con(Id, Vec<Id>),
@@ -54,7 +54,7 @@ pub enum CorePat {
 }
 
 /// An arm of a match.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Arm {
     /// The pattern.
     pub pat: CorePat,
@@ -63,7 +63,7 @@ pub struct Arm {
 }
 
 /// A clause of a handler: `op(x, k) => e`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct OpClause {
     /// The operation.
     pub op: Id,
@@ -85,7 +85,7 @@ pub struct Term {
 }
 
 /// The forms of a core term.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TermKind {
     /// An atom.
     Atom(Atom),
@@ -266,6 +266,13 @@ impl Term {
 
 /// A-normal form turns a long argument list into as many nested `let`s, so a term can be much
 /// deeper than its source: it is dropped by iteration.
+/// The place in the source is left out: a digest does not see it (F-09).
+impl std::hash::Hash for Term {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        self.kind.hash(h);
+    }
+}
+
 impl Drop for Term {
     fn drop(&mut self) {
         if !self.has_children() {

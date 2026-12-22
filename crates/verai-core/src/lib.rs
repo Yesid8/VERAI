@@ -3,7 +3,7 @@
 //! The core is in A-normal form: every argument, operand and scrutinee is an [`Atom`]. The surface
 //! language elaborates into it (A.7, crate verai-elab), the checker checks it (Appendix C) and the
 //! machine runs it (Appendix B). [`print`] gives its printed form, which is what golden tests
-//! compare and what [`Program::digest`] hashes.
+//! compare.
 //!
 //! Three things are added to the shapes of H.2 (DECISIONS.md D-017 and D-022). Every [`Term`] has the
 //! span of the source it comes from, so that a run that gets stuck can say where. The application of
@@ -61,6 +61,13 @@ impl Id {
         Arc::ptr_eq(&self.0, &other.0)
     }
 }
+
+/// What the names begin with that the checker makes for parameters without one (C.1). Neither this
+/// nor [`NO_NAME`] is the name of a variable of an accepted program.
+pub const UNNAMED: &str = "_ ";
+
+/// What stands for a parameter without a name where two types are compared.
+pub const NO_NAME: &str = "$";
 
 impl fmt::Display for Id {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

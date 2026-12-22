@@ -1,10 +1,10 @@
 //! The printed form of the core: the notation of 2.1, with every multiplicity, type and row that
-//! the core holds. Two programs have the same printed form only if they are the same, spans aside,
-//! so golden tests compare it and [`Program::digest`] hashes it.
+//! the core holds. Golden tests compare it. Two programs may print alike: a variable and a definition of
+//! one name, or a datatype without constructors and an abstract type.
 
 use crate::{
     Arm, Atom, CorePat, Id, Kappa, Lit, Mult, PTerm, Param, Pred, PrimOp, Program, Row, RowKind,
-    Term, TermKind, Type,
+    Term, TermKind, Type, UNNAMED,
 };
 use std::fmt::Write;
 use verai_syntax::ast::{BaseTy, UnOp};
@@ -140,7 +140,7 @@ impl Writer {
 
     fn id(&mut self, i: &Id) {
         // The checker calls `_ 1`, `_ 2` and so on the parameters without a name.
-        let unnamed = self.brief && i.as_str().starts_with("_ ");
+        let unnamed = self.brief && i.as_str().starts_with(UNNAMED);
         self.s(if unnamed { "_" } else { i.as_str() });
     }
 

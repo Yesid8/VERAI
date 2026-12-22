@@ -6,7 +6,7 @@
 //! variable may mention the variables of the place that uses the type, so a binder with one of those
 //! names is renamed first.
 
-use crate::{Atom, Id, PTerm, Param, Pred, Row, Type};
+use crate::{Atom, Id, NO_NAME, PTerm, Param, Pred, Row, Type};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -387,9 +387,9 @@ fn same_ty(a: &Type, b: &Type, names: &mut Names) -> bool {
             let mut same = p1.len() == p2.len() && e1.same(e2);
             for (a, b) in p1.iter().zip(p2) {
                 same = same && a.m == b.m && same_ty(&a.ty, &b.ty, names);
-                // A name that only one side writes is one that the other cannot refer to. `$` is not a
-                // name, so nothing is equal to it.
-                let name = |p: &Param| p.name.clone().unwrap_or_else(|| Id::new("$"));
+                // A name that only one side writes is one that the other cannot refer to. No
+                // variable is called `$`, so nothing is equal to it.
+                let name = |p: &Param| p.name.clone().unwrap_or_else(|| Id::new(NO_NAME));
                 names.push((name(a), name(b)));
             }
             same = same && same_ty(r1, r2, names);

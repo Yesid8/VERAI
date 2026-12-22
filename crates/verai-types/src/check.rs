@@ -8,7 +8,7 @@
 //! rule expects comes from the outside, so that an effect that is not permitted is reported where it
 //! is performed.
 
-use crate::ctx::{Ctx, Delta};
+use crate::ctx::{COMPARED, Ctx, Delta, is_reserved};
 use crate::env::{Env, Scheme};
 use crate::rows;
 use crate::usage::{Usage, Use, Why};
@@ -17,7 +17,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use verai_core::{
     Arm, Atom, CorePat, Id, Kappa, Lit, Mult, OpClause, PTerm, Param, PrimOp, Row, RowKind, Subst,
-    Term, TermKind, Type, print,
+    Term, TermKind, Type, UNNAMED, print,
 };
 use verai_syntax::ast::{BaseTy, BinOp, UnOp};
 use verai_syntax::{Code, Diag, Note, Span};
@@ -110,7 +110,7 @@ fn is_subtype(t1: &Type, t2: &Type, fresh: &mut usize) -> bool {
                     return false;
                 }
                 *fresh += 1;
-                let z = Atom::Var(Id::new(&format!("parameter {fresh}")));
+                let z = Atom::Var(Id::new(&format!("{COMPARED}{fresh}")));
                 for (s, p) in [(&mut s1, p), (&mut s2, q)] {
                     if let Some(x) = &p.name {
                         s.atom(x, &z);
@@ -190,7 +190,7 @@ impl<'a> Checker<'a> {
     /// others given here, and from those of [`is_subtype`]. A message shows it as `_`.
     fn unnamed(&mut self) -> Id {
         self.unnamed += 1;
-        Id::new(&format!("_ {}", self.unnamed))
+        Id::new(&format!("{UNNAMED}{}", self.unnamed))
     }
 
     fn first_error(&mut self) -> Option<Diag> {
@@ -244,6 +244,9 @@ impl<'a> Checker<'a> {
     fn push(&mut self, x: &Id, m: Mult, t: Type, at: Span) -> Result<(), Diag> {
         if self.ctx.push(x, m, t) {
             Ok(())
+        } else if is_reserved(x) {
+            let msg = format!("`{x}` is a name that the checker keeps for itself");
+            error(Code::E203, at, msg)
         } else {
             error(Code::E203, at, format!("`{x}` is bound twice"))
         }

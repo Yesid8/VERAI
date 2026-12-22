@@ -845,3 +845,96 @@ def answered(q: Request) : Response =
 def main() : Unit = ()";
     assert_eq!(codes_with(&host, src), ["W-310"]);
 }
+
+/// S-22: what an alias stands for binds a name that one of its arguments mentions. The verdict does not
+/// depend on the name that the alias uses.
+#[test]
+fn s22_an_alias_does_not_capture_what_its_arguments_mention() {
+    for n in ["n", "m"] {
+        let cases = [
+            // The program of the audit: `pick(5)(7)` gave a reference to 7.
+            (
+                format!("alias P a = ({n}: Int) -> a ! <ST>"),
+                "def make(z: Int) : Ref {v: Int | v = z} ! <ST> = new(z)
+                 def pick(n: Int) : P (Ref {v: Int | v = n}) = make",
+                &["E-401"] as &[&str],
+            ),
+            (
+                format!("alias P a = ({n}: Int) -> a ! <ST>"),
+                "def same(n: Int, r: Ref {v: Int | v = n}) : P (Ref {v: Int | v = n}) = fn(z: Int) => r",
+                &[],
+            ),
+            // In a later parameter, and through another alias.
+            (
+                format!("alias K a = ({n}: Int, r: Ref a) -> Int"),
+                "def f(n: Int, g: (z: Int, r: Ref {v: Int | v = z}) -> Int) : K {v: Int | v = n} = g",
+                &["E-401"],
+            ),
+            (
+                format!("alias I a = ({n}: Int) -> a\nalias O b = (k: Int) -> I b"),
+                "def f(n: Int, g: (k: Int) -> (z: Int) -> Ref {v: Int | v = z}) : O (Ref {v: Int | v = n}) = g",
+                &["E-401"],
+            ),
+            (
+                format!("alias I a = (k: Int) -> a\nalias O b = ({n}: Int) -> I b"),
+                "def f(n: Int, g: (z: Int) -> (k: Int) -> Ref {v: Int | v = z}) : O (Ref {v: Int | v = n}) = g",
+                &["E-401"],
+            ),
+        ];
+        for (alias, defs, want) in &cases {
+            let src = format!("{alias}\n{defs}");
+            check(&[(&src, want)]);
+        }
+    }
+}
+
+/// S-23: the parameters of two function types that are compared are new names, though a variable in
+/// scope has the name of one.
+#[test]
+fn s23_a_parameter_of_a_function_type_is_not_the_variable_of_that_name() {
+    check(&[
+        (
+            "def f(x: Int, g: (x: Int) -> Ref {v: Int | v = x}) : Int =
+               let h: (y: Int) -> Ref {v: Int | v = x} = g in 1",
+            &["E-401"],
+        ),
+        (
+            "def f(x: Int, g: (x: Int) -> Ref {v: Int | v = x}) : Int =
+               let h: (y: Int) -> Ref {v: Int | v = y} = g in 1",
+            &[],
+        ),
+    ]);
+}
+
+/// S-24: a constructor gives a well-formed type, or it is an error.
+#[test]
+fn s24_a_constructor_does_not_give_a_type_that_is_not_well_formed() {
+    let data = "type Box a = Box({y: a | true})\n";
+    let bad = format!("{data}def f(r: Ref Int) : Unit = let b = Box(r) in ()");
+    let good = format!("{data}def f(r: Int) : Unit = let b = Box(r) in ()");
+    check(&[(&bad, &["E-206"]), (&good, &[])]);
+}
+
+/// Found by round 4 of the audit: a `match` on the field of a record with one field was E-401, or E-903.
+#[test]
+fn a_match_on_the_field_of_a_record_with_one_field_has_the_type_of_the_field() {
+    check(&[
+        (
+            "def f(r: {p: (Int, Int)}) : Int = match r.p with | (a, b) => a + b end",
+            &[],
+        ),
+        (
+            "affine type U a = U(a) | O
+             affine type V a b = V(a, U b) | Z
+             def g(z: V Int Str) : Str = match z with | V(_, U(s)) => s | _ => \"z\" end
+             def f(r: {p: V Int Str}) : Str =
+               match r.p with | V(1, _) => \"one\" | V(_, U(\"a\")) => \"a\" | x => g(x) end",
+            &[],
+        ),
+        (
+            "affine type U a = U(a)
+             def f(r: {p: U Int}) : (U Int, U Int) = (r.p, r.p)",
+            &["E-301"],
+        ),
+    ]);
+}
