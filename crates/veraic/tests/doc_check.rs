@@ -240,8 +240,9 @@ fn every_kind_of_fault_is_caught() {
         (
             "reference of the record",
             "SOUNDNESS.md",
-            "- Claim: V2\n",
-            "- Claim: Theorem 3.9\n",
+            // The heading makes the place the only one, whatever the other entries claim.
+            "## S-04 (2026-11-24) — A handler passed through a variable lost its effects\n- Claim: V2\n",
+            "## S-04 (2026-11-24) — A handler passed through a variable lost its effects\n- Claim: Theorem 3.9\n",
             "statement Theorem 3.9 is not defined",
         ),
     ];
