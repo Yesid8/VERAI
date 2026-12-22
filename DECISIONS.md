@@ -668,7 +668,8 @@ Approved in advance by the owner:
    variable in scope. The refinement that is the whole type of a parameter or of a `let` may repeat the
    name of that variable. Names that come from an alias, and those of definitions, do not count.
 
-Clarifications of the specification that the implementation needed, for the owner to approve:
+Clarifications of the specification that the implementation needed, approved by the owner, who changed
+point 8:
 4. **The row of a handler** (C.2) is the least one that contains what its clauses perform and what the
    handled expression performs besides the effect. The text took it from the expected row or from the
    return clause; the first gives a handler more effects than it has, and the second can miss some.
@@ -679,7 +680,10 @@ Clarifications of the specification that the implementation needed, for the owne
    E-404 is also the error for two rows with different labels that end in the same variable.
 7. **An `fn` without a written row or result type** gets those of its body (A.4).
 8. **Records** (A.3). Two record types with different field names are different types, as those with
-   another order of the fields already were. A record type and the pair type that it denotes are the same.
+   another order of the fields already were. A record type and the pair type that it denotes are different
+   types too, in the surface language; a pair pattern takes a record apart, and in the core all are pairs.
+   In the first version of this change they were the same type. Equality was then not transitive: with
+   `q: (Int, Int)`, the list `[q, {x, y}, {a, b}]` was rejected and `[{a, b}, {x, y}, q]` accepted.
 9. **What is not determined** (A.7, step 6) is E-406 for a definition or a primitive and E-205 for a
    constructor. A row argument is the least row that contains what the arguments require.
 
@@ -702,6 +706,9 @@ on a type would depend on it, also in mode NoRefinements); for point 4, the expe
 name would need another annotation in each place that uses it); for point 7, `<>`, as for a `def` (every
 `fn` that performs an effect would need its row written); for point 8, comparing only the pairs (`{x, y}`
 would be accepted for `{width, height}`).
-Two variants of Appendix E also give E-403 besides their stated code: the first of E.10 (its row lacks the
-`ST` of `runCounter`) and the fourth of E.3 (`new` performs `ST`). The examples are not edited.
-Spec sections affected: 4.1, A.3, A.4, A.7 (steps 6 and 7), B.5, C.2, C.6, F.5 (E-210), H.2.
+**Two variants of Appendix E corrected**, at the owner's request. They had a second error besides the one
+that they are about, E-403: the first variant of E.10 lacked the `ST` of `runCounter` in its row, and the
+fourth of E.3 lacked the `ST` that `new` performs. Their rows are now `<IO, ST, Counter>` and `<IO, ST>`.
+Their stated codes, E-209 and E-308, do not change.
+Spec sections affected: 4.1, A.3, A.4, A.7 (steps 6 and 7), B.5, C.2, C.6, E.3 and E.10 (one
+rejected variant each), F.5 (E-210), H.2.

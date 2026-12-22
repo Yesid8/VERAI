@@ -200,12 +200,10 @@ impl Solver {
         self.row_result(r)
     }
 
-    /// The components of two types that are both pairs. Records with different fields are different
-    /// types (A.3), and a record is compared with a tuple as the pairs that it denotes.
+    /// The components of two types that are both pairs, or both records with the same fields. A record
+    /// type is no other type, not even the pair type that it denotes (A.3).
     fn pairs(&self, a: &Type, b: &Type) -> Option<(Type, Type, Type, Type)> {
-        if let (Some(f), Some(g)) = (fields(a), fields(b))
-            && f != g
-        {
+        if fields(a) != fields(b) {
             return None;
         }
         let ((a1, b1), (a2, b2)) = (as_pair(a)?, as_pair(b)?);
@@ -322,7 +320,7 @@ impl Solver {
         if let Some((a1, b1, a2, b2)) = self.pairs(u, v) {
             let (l, r) = (self.join(&a1, &a2)?, self.join(&b1, &b2)?);
             return Some(match u {
-                Type::Data(..) if fields(u) == fields(v) => record_of(u, l, r),
+                Type::Data(..) => record_of(u, l, r),
                 _ => Type::Pair(Arc::new(l), Arc::new(r)),
             });
         }

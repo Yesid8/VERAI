@@ -95,8 +95,8 @@ fn the_elaborator_and_the_checker_agree() {
              def h(p: P) : Int = id(p).x",
             "",
         ),
-        ("def f(p: {x: Int, y: Str}) : (Int, Str) = p", ""),
-        ("def f(p: (Int, Str)) : {x: Int, y: Str} = p", ""),
+        ("def f(p: {x: Int, y: Str}) : (Int, Str) = p", "E-401"),
+        ("def f(p: (Int, Str)) : {x: Int, y: Str} = p", "E-401"),
         (
             "def f(p: {x: Int, y: Str}) : Int = match p with | (1, s) => strLen(s) | (n, _) => n end",
             "",

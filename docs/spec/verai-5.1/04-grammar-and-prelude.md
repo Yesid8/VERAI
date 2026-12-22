@@ -81,7 +81,7 @@ row     ::= '<' '>'
           | ident                                          a row variable alone
 ```
 
-A parenthesised list followed by `->` is a parameter list; otherwise it is a pair type or a parenthesised type. After the first `ident ':' ty` inside braces, `|` makes a refinement and `,` or `}` makes a record. A record type denotes right-nested pairs of its field types in the written order; two record types with different field names, or with the same fields in different orders, are different types (E-401), although they may denote the same pairs. A record type and the pair type that it denotes are the same. Function types are right-nested: `(a) -> (b) -> c` is a function returning a function.
+A parenthesised list followed by `->` is a parameter list; otherwise it is a pair type or a parenthesised type. After the first `ident ':' ty` inside braces, `|` makes a refinement and `,` or `}` makes a record. A record type denotes right-nested pairs of its field types in the written order; two record types with different field names, or with the same fields in different orders, are different types (E-401), although they may denote the same pairs. A record type and the pair type that it denotes are also different types: neither can be used where the other is expected, and a pair expression does not make a record. A pair pattern does take a record apart, field by field in the written order; if it has fewer components than the record has fields, its last one is the record of the fields that remain. The difference exists only in the surface language: in the core all of them are pairs. Function types are right-nested: `(a) -> (b) -> c` is a function returning a function.
 
 ## A.4 Expressions
 

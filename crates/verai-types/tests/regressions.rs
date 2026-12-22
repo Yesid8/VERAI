@@ -264,3 +264,69 @@ fn e210_is_about_the_variables_in_scope_and_not_about_definitions_or_aliases() {
         ),
     ]);
 }
+
+/// A.3: a record type is no other type, not even the pair type that it denotes. While it was that one,
+/// equality was not transitive, and the verdict on a list depended on the order of its elements.
+#[test]
+fn a_record_type_is_neither_another_record_type_nor_a_pair_type() {
+    let items = ["q", "{x = 1, y = 2}", "{a = 1, b = 2}"];
+    let result = ["(Int, Int)", "{x: Int, y: Int}", "{a: Int, b: Int}"];
+    for [i, j, k] in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let list = format!(
+            "Cons({}, Cons({}, Cons({}, Nil)))",
+            items[i], items[j], items[k]
+        );
+        let written = result.map(|t| format!("def f(q: (Int, Int)) : List {t} = {list}"));
+        let free = format!("def f(q: (Int, Int)) : Unit = let xs = {list} in ()");
+        for src in written.iter().chain([&free]) {
+            // Each element that does not fit is reported.
+            let got = common::codes(&[src]);
+            assert!(
+                !got.is_empty() && got.iter().all(|c| *c == "E-401"),
+                "{got:?}"
+            );
+        }
+        let two = |a: &str, b: &str| {
+            format!("def f(c: Bool, q: (Int, Int)) : Unit = let v = if c then {a} else {b} in ()")
+        };
+        check(&[(&two(items[i], items[j]), &["E-401"])]);
+    }
+    let decls = "alias R = {x: Int, y: Int}\nalias T = {x: Int, y: Int, z: Int}\n\
+                 def fst[a, b](p: (a, b)) : a = let (x, _y) = p in x\n";
+    for (src, want) in [
+        ("def f(r: R) : (Int, Int) = r", "E-401"),
+        ("def f(q: (Int, Int)) : R = q", "E-401"),
+        ("def f() : R = (1, 2)", "E-401"),
+        ("def f() : (Int, Int) = {x = 1, y = 2}", "E-401"),
+        ("def f(r: R) : Int = fst(r)", "E-401"),
+        ("def f(r: Ref R) : Ref (Int, Int) = r", "E-401"),
+        ("def f(r: R, q: (Int, Int)) : Bool = r = q", "E-401"),
+        ("def f(r: R, q: (Int, Int)) : Bool = q = r", "E-401"),
+        (
+            "def f(g: (r: R) -> Int) : (q: (Int, Int)) -> Int = g",
+            "E-401",
+        ),
+        ("def f(r: {x: Int}) : Int = r", "E-401"),
+        // A pair pattern takes a record apart.
+        ("def f(r: R) : Int = let (a, b) = r in a + b", ""),
+        (
+            "def f(t: T) : Int = match t with | (a, b, c) => a + b + c end",
+            "",
+        ),
+        ("def f(t: T) : Int = let (_a, r) = t in r.y + r.z", ""),
+        ("def f(t: T) : (Int, Int) = let (_a, r) = t in r", "E-401"),
+        ("def f(r: R) : R = r", ""),
+        ("def f(r: R, s: R) : List R = Cons(r, Cons(s, Nil))", ""),
+        ("def f(r: R) : Bool = r = {x = 1, y = 2}", ""),
+    ] {
+        let want: &[&str] = if want.is_empty() { &[] } else { &[want] };
+        check(&[(&format!("{decls}{src}"), want)]);
+    }
+}

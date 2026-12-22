@@ -34,20 +34,11 @@ fn every_rejected_variant_gives_its_code() {
         let group = Code::lookup(want).expect("a code of F.5").group();
         if matches!(group, Group::NamesAndDeclarations | Group::TypesAndEffects) {
             assert!(got.contains(&want), "{name}: {got:?}");
-            // The row of the first variant of E.10 also lacks the `ST` that `runCounter` performs.
-            let other =
-                |c: &&str| *c != want && (name.as_str(), *c) != ("e10-rejected-1.verai", "E-403");
-            assert!(!got.iter().any(other), "{name}: {got:?}");
+            assert!(got.iter().all(|c| *c == want), "{name}: {got:?}");
             checked += 1;
         } else {
-            // The rules on usage and refinements are not checked yet. Nothing else is wrong, but for the
-            // `new` of the fourth variant of E.3, which performs `ST` in a definition of row `<IO>`.
-            let also: &[&str] = if name == "e03-rejected-4.verai" {
-                &["E-403"]
-            } else {
-                &[]
-            };
-            assert_eq!(got, also, "{name}");
+            // The rules on usage and refinements are not checked yet. Nothing else is wrong.
+            assert!(got.is_empty(), "{name}: {got:?}");
             later.push(want.to_string());
         }
     }

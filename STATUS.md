@@ -56,7 +56,7 @@ R-19). What it changed: D-015 and D-016. Components: [pilot/](pilot/README.md).
 - [ ] UC-1 models and baseline tool versions
 
 ## Counts
-- Tests: 101 golden by code (E-101..E-107, E-201..E-207, W-208, E-209, E-210, E-401..E-409), 11 printed
+- Tests: 102 golden by code (E-101..E-107, E-201..E-207, W-208, E-209, E-210, E-401..E-409), 11 printed
   cores and 10 programs with their output / 0 property (PT) / 0 differential (DT) / 5 audit regressions
   (F-02, F-03, F-06, F-08, F-09) / 4 review regressions (RV-06, RV-12, RV-16, RV-17)
 - DECISIONS delta since last update: D-022

@@ -900,7 +900,10 @@ impl<'a> Elab<'a> {
             let want = if i + 1 == items.len() {
                 rest.take()
             } else {
-                let parts = rest.as_ref().and_then(|t| as_pair(t.unrefined()));
+                let parts = match rest.as_ref().map(Type::unrefined) {
+                    Some(t @ Type::Pair(..)) => as_pair(t),
+                    _ => None,
+                };
                 rest = parts.as_ref().map(|(_, b)| b.clone());
                 parts.map(|(a, _)| a)
             };
