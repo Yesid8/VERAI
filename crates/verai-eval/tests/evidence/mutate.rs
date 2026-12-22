@@ -1,10 +1,11 @@
 //! Changes to core programs. The random ones may give anything, and most of what they give is wrong:
 //! DT-2 compares the two checkers on it. Those of [`DOUBLE`] always use a once-only value twice (PT-4).
+//! [`Mutator::rename`] changes only names, and with them what a type means (S-20).
 
 use crate::random::Random;
 use std::sync::Arc;
 use verai_core::{
-    Arm, Atom, CorePat, Id, Kappa, Lit, Mult, OpClause, PTerm, Param, Pred, PrimDecl, PrimOp,
+    Arm, Atom, CorePat, Def, Id, Kappa, Lit, Mult, OpClause, PTerm, Param, Pred, PrimDecl, PrimOp,
     Program, Row, RowKind, Term, TermKind, Type,
 };
 use verai_syntax::Span;
@@ -527,6 +528,185 @@ impl Mutator<'_> {
         }
         arc(kind, t.span)
     }
+}
+
+/// A place where a definition has a name.
+enum Name<'a> {
+    /// That of a parameter, which may have none.
+    Param(&'a mut Option<Id>),
+    /// Another binder, or a variable in a predicate.
+    Other(&'a mut Id),
+}
+
+/// Goes through the names of a definition, and gives each one to `f` with the variables in scope.
+struct Names<'f> {
+    scope: Vec<Id>,
+    f: &'f mut dyn FnMut(Name, &[Id]),
+}
+
+impl Names<'_> {
+    fn def(&mut self, d: &mut Def) {
+        self.params(&mut d.params);
+        self.ty(&mut d.ret);
+        self.term(&mut d.body);
+    }
+
+    fn params(&mut self, ps: &mut [Param]) {
+        for p in ps {
+            self.ty(&mut p.ty);
+            (self.f)(Name::Param(&mut p.name), &self.scope);
+            self.scope.extend(p.name.clone());
+        }
+    }
+
+    fn binder(&mut self, x: &mut Id) {
+        (self.f)(Name::Other(x), &self.scope);
+        self.scope.push(x.clone());
+    }
+
+    fn ty(&mut self, t: &mut Type) {
+        let depth = self.scope.len();
+        match t {
+            Type::Fun { params, ret, .. } => {
+                self.params(params);
+                self.ty(Arc::make_mut(ret));
+            }
+            Type::Refined { x, base, pred } => {
+                self.ty(Arc::make_mut(base));
+                self.binder(x);
+                self.pred(pred);
+            }
+            Type::Pair(a, b)
+            | Type::Hnd { arg: a, ret: b, .. }
+            | Type::Cont { arg: a, ret: b, .. } => {
+                self.ty(Arc::make_mut(a));
+                self.ty(Arc::make_mut(b));
+            }
+            Type::Data(_, ts) => ts.iter_mut().for_each(|t| self.ty(t)),
+            Type::RefCell(t) => self.ty(Arc::make_mut(t)),
+            Type::Base(_) | Type::Var(_) | Type::Cap(_) => {}
+        }
+        self.scope.truncate(depth);
+    }
+
+    /// The variables of the comparisons. Those of the other forms stay as they are.
+    fn pred(&mut self, p: &mut Pred) {
+        match p {
+            Pred::Cmp(_, a, b) => [a, b].into_iter().for_each(|q| self.pterm(q)),
+            Pred::Term(q) => self.pterm(q),
+            _ => {}
+        }
+    }
+
+    fn pterm(&mut self, q: &mut PTerm) {
+        if let PTerm::Var(x) = q {
+            (self.f)(Name::Other(x), &self.scope);
+        }
+    }
+
+    fn term(&mut self, t: &mut Arc<Term>) {
+        let depth = self.scope.len();
+        match &mut Arc::make_mut(t).kind {
+            TermKind::Fn { params, body } => {
+                self.params(params);
+                self.term(body);
+            }
+            TermKind::Handle { body, .. } => self.term(body),
+            TermKind::Handler { ret, ops, .. } => {
+                self.binder(&mut ret.0);
+                self.term(&mut ret.1);
+                for c in ops {
+                    self.scope.truncate(depth);
+                    self.binder(&mut c.x);
+                    self.binder(&mut c.k);
+                    self.term(&mut c.body);
+                }
+            }
+            TermKind::Let {
+                x, ty, rhs, body, ..
+            } => {
+                ty.iter_mut().for_each(|t| self.ty(t));
+                self.term(rhs);
+                self.binder(x);
+                self.term(body);
+            }
+            TermKind::If { t, e, .. } => {
+                self.term(t);
+                self.term(e);
+            }
+            TermKind::Match { arms, .. } => {
+                for a in arms {
+                    match &mut a.pat {
+                        CorePat::Con(_, xs) => xs.iter_mut().for_each(|x| self.binder(x)),
+                        CorePat::Pair(x, y) => [x, y].into_iter().for_each(|x| self.binder(x)),
+                        CorePat::Lit(_) | CorePat::Wild => {}
+                    }
+                    self.term(&mut a.body);
+                    self.scope.truncate(depth);
+                }
+            }
+            TermKind::Inst { tys, .. } | TermKind::Prim { tys, .. } => {
+                tys.iter_mut().for_each(|t| self.ty(t));
+            }
+            _ => {}
+        }
+        self.scope.truncate(depth);
+    }
+}
+
+impl Mutator<'_> {
+    /// Changes a name in a definition after `first`, and no use of it: to `_`, to none, or to that of
+    /// another variable in scope.
+    pub fn rename(&mut self, p: &mut Program, first: usize) {
+        let i = first + self.r.below(p.defs.len() - first);
+        let mut n = 0;
+        let mut go = |f: &mut dyn FnMut(Name, &[Id])| {
+            let scope = Vec::new();
+            Names { scope, f }.def(&mut p.defs[i]);
+        };
+        go(&mut |_, _| n += 1);
+        if n == 0 {
+            return;
+        }
+        let at = self.r.below(n);
+        let mut now = 0;
+        go(&mut |name, scope| {
+            now += 1;
+            if now != at + 1 {
+                return;
+            }
+            let new = match self.r.below(4) {
+                0 => Id::wildcard(),
+                _ if scope.is_empty() => Id::wildcard(),
+                _ => self.r.pick(scope).clone(),
+            };
+            match name {
+                Name::Param(x) => *x = (!self.r.one_in(4)).then_some(new),
+                Name::Other(x) => *x = new,
+            }
+        });
+    }
+}
+
+/// Gives the parameters of the function values of `d` the name `_`, or none.
+pub fn unname(d: &mut Def, wild: bool) {
+    fn go(t: &mut Arc<Term>, wild: bool) {
+        let kind = &mut Arc::make_mut(t).kind;
+        if let TermKind::Fn { params, .. } = kind {
+            params
+                .iter_mut()
+                .for_each(|p| p.name = wild.then(Id::wildcard));
+        }
+        match kind {
+            TermKind::Fn { body, .. } | TermKind::Handle { body, .. } => go(body, wild),
+            TermKind::Let { rhs, body, .. } => {
+                go(rhs, wild);
+                go(body, wild);
+            }
+            _ => {}
+        }
+    }
+    go(&mut d.body, wild);
 }
 
 /// The changes that use a once-only value twice, and the code that each must give (H.8, PT-4).

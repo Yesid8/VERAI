@@ -81,11 +81,10 @@ enum Why {
     Captured,
 }
 
-/// `name : m ty`. A binder that hides another has a different name in types: `uniq`.
+/// `name : m ty`. The names in a context are distinct, and none is `_` (C.1).
 #[derive(Clone)]
 struct Bind {
     name: Id,
-    uniq: Id,
     m: Mult,
     why: Why,
     ty: Rc<Type>,
@@ -242,10 +241,13 @@ fn ty_mentions(t: &Type, x: &Id) -> bool {
     }
 }
 
-/// A name that nothing else has.
+/// A name that nothing else has: the character in it is in no name of a program.
 fn fresh(x: &str) -> Id {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    Id::new(&format!("{x}~{}", NEXT.fetch_add(1, Ordering::Relaxed)))
+    Id::new(&format!(
+        "{x}\u{1f}{}",
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ))
 }
 
 /// A simultaneous substitution `[at/x, s/a, eps/r]`.
@@ -800,7 +802,11 @@ impl<'p> Slow<'p> {
                 for p in params {
                     self.wf(g, inner, &p.ty)?;
                     self.fits(p.m, &p.ty)?;
-                    if let Some(x) = &p.name {
+                    if let Some(x) = p.name.as_ref().filter(|x| !x.is_wildcard()) {
+                        // The parameters of one function type have distinct names.
+                        if inner[n..].iter().any(|(y, _)| x == y) {
+                            return no("E-203", format!("two parameters {x}"));
+                        }
                         inner.push((x.clone(), self.refinable(&p.ty)));
                     }
                 }
@@ -835,9 +841,12 @@ impl<'p> Slow<'p> {
                 if !self.refinable(base) {
                     return no("E-206", format!("{} is not refinable", show(base)));
                 }
-                inner.push((x.clone(), true));
+                let n = inner.len();
+                if !x.is_wildcard() {
+                    inner.push((x.clone(), true));
+                }
                 self.wf_pred(g, inner, pred)?;
-                inner.pop();
+                inner.truncate(n);
                 Ok(())
             }
             Type::RefCell(t) => {
@@ -968,13 +977,11 @@ impl<'p> Slow<'p> {
         if avars.len() != tys.len() || rvars.len() != rows.len() {
             return no("E-204", "wrong number of type or row arguments");
         }
-        // With the names of the source and with those of the context.
-        let (mut s, mut s2) = (Subst::default(), Subst::default());
+        let mut s = Subst::default();
         for (a, t) in avars.iter().zip(tys) {
-            let t2 = self.written(g, t)?;
-            self.copyable(&t2)?;
+            self.written(g, t)?;
+            self.copyable(t)?;
             s.tys.push((a.clone(), t.clone()));
-            s2.tys.push((a.clone(), t2));
         }
         for ((r, k), e) in rvars.iter().zip(rows) {
             self.wf_row(e)?;
@@ -985,42 +992,37 @@ impl<'p> Slow<'p> {
                 );
             }
             s.rows.push((r.clone(), e.clone()));
-            s2.rows.push((r.clone(), e.clone()));
         }
         // t[s/a, eps/r] is well-formed.
-        self.wf(g, &mut vec![], &s.ty(t))?;
-        Ok(s2.ty(t))
+        let t = s.ty(t);
+        self.written(g, &t)?;
+        Ok(t)
     }
 
-    /// A type written in a term: well-formed, and then with the names that the context gives.
-    fn written(&self, g: &Gamma, t: &Type) -> R<Type> {
-        self.wf(g, &mut vec![], t)?;
-        Ok(renaming(g).ty(t))
+    /// A type written in a term is well-formed.
+    fn written(&self, g: &Gamma, t: &Type) -> R<()> {
+        self.wf(g, &mut vec![], t)
     }
 
     // -----------------------------------------------------------------------------------------
     // Contexts
 
-    /// `Gamma, x:m t`. The binder is the `i`-th of the term at path `n`.
-    fn bind(&self, g: &mut Gamma, x: &Id, m: Mult, t: Type, (n, i): (u32, usize)) -> Id {
+    /// `Gamma, x:m t`, where x is not in Gamma. `_` is not a name, so nothing refers to it.
+    fn bind(&self, g: &mut Gamma, x: &Id, m: Mult, t: Type) -> R<()> {
         if x.is_wildcard() {
-            return x.clone();
+            return Ok(());
         }
-        let mut uniq = x.clone();
-        if let Some(old) = g.iter().position(|b| b.name == *x) {
-            // Nothing in the scope of the new variable can refer to the old one, except types.
-            g.remove(old);
-            uniq = Id::new(&format!("{x}%{n}.{i}"));
+        if lookup(g, x).is_some() {
+            return no("E-203", format!("{x} is bound while it is in scope"));
         }
         g.push(Bind {
             name: x.clone(),
-            uniq: uniq.clone(),
             m,
             why: Why::Zero,
             ty: Rc::new(t),
             inst: None,
         });
-        uniq
+        Ok(())
     }
 
     /// Looks for `Gamma_1 + ... + Gamma_n <= g` such that each premise `i..` holds in its part.
@@ -1196,7 +1198,7 @@ impl<'p> Slow<'p> {
             all.push((**base).clone());
         }
         if exact {
-            let q = renaming(g).pt(&at_pt(a));
+            let q = at_pt(a);
             let more: Vec<Type> = all.iter().filter_map(|t| self.exactly(t, &q)).collect();
             all.extend(more);
         }
@@ -1215,7 +1217,7 @@ impl<'p> Slow<'p> {
     }
 
     /// The predicate term of table H2 for `e`.
-    fn exact_term(&self, g: &Gamma, e: &Term) -> Option<PTerm> {
+    fn exact_term(&self, e: &Term) -> Option<PTerm> {
         let all = |ts: &[Atom]| ts.iter().map(at_pt).collect::<Vec<_>>();
         let q = match &e.kind {
             TermKind::Atom(a) => at_pt(a),
@@ -1238,7 +1240,7 @@ impl<'p> Slow<'p> {
             },
             _ => return None,
         };
-        Some(renaming(g).pt(&q))
+        Some(q)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1326,7 +1328,7 @@ impl<'p> Slow<'p> {
             }
         };
         if self.exact
-            && let Some(q) = self.exact_term(g, e)
+            && let Some(q) = self.exact_term(e)
         {
             types.extend(self.exactly(&types[0], &q));
         }
@@ -1354,14 +1356,18 @@ impl<'p> Slow<'p> {
         // w * Gamma
         let mut g = unscale(Mult::Many, g, Why::Captured);
         let mut ps = vec![];
-        for (i, p) in params.iter().enumerate() {
-            let ty = self.written(&g, &p.ty)?;
-            self.fits(p.m, &ty)?;
-            let wild = Id::wildcard();
-            let x = p.name.as_ref().unwrap_or(&wild);
-            let x = self.bind(&mut g, x, p.m, ty.clone(), (n, i));
-            let name = Some(if x.is_wildcard() { fresh("_") } else { x });
-            ps.push(Param { name, m: p.m, ty });
+        for p in params {
+            self.written(&g, &p.ty)?;
+            self.fits(p.m, &p.ty)?;
+            // One without a name is a variable of its own all the same.
+            let named = p.name.clone().filter(|x| !x.is_wildcard());
+            let x = named.unwrap_or_else(|| fresh("_"));
+            self.bind(&mut g, &x, p.m, p.ty.clone())?;
+            ps.push(Param {
+                name: Some(x),
+                m: p.m,
+                ty: p.ty.clone(),
+            });
         }
         let n = self.child(n, 0);
         let Some((qs, s, eps)) = goal else {
@@ -1374,12 +1380,8 @@ impl<'p> Slow<'p> {
             });
             return Ok(made.collect());
         };
-        let same_name = |(p, q): (&Param, &Param)| {
-            Some((
-                q.name.clone()?,
-                PTerm::Var(p.name.clone().unwrap_or(Id::wildcard())),
-            ))
-        };
+        let same_name =
+            |(p, q): (&Param, &Param)| Some((q.name.clone()?, PTerm::Var(p.name.clone()?)));
         let vars = ps.iter().zip(qs).filter_map(same_name).collect();
         let s = Subst {
             vars,
@@ -1463,7 +1465,7 @@ impl<'p> Slow<'p> {
                 t => no("E-402", format!("(App) {} is not a function type", show(t))),
             }
         })?;
-        Ok(result(g, &fty, args))
+        Ok(result(&fty, args))
     }
 
     /// The premise of (App) and (Prim) for the `i`-th argument: `m_i * Gamma_i` is within `g`, and
@@ -1472,7 +1474,7 @@ impl<'p> Slow<'p> {
         let Type::Fun { params, .. } = fty else {
             return no("E-402", "not a function type");
         };
-        let ty = earlier(g, params, args, i).ty(&params[i].ty);
+        let ty = earlier(params, args, i).ty(&params[i].ty);
         self.atom_is(&unscale(params[i].m, g, Why::Spent), &args[i], &ty)
     }
 
@@ -1535,7 +1537,7 @@ impl<'p> Slow<'p> {
             _ => return no("E-402", "(Prim) wrong number of arguments"),
         }
         self.split(g, &uses, 0, &mut |me, i, g| me.arg(g, &fty, args, i))?;
-        Ok(result(g, &fty, args))
+        Ok(result(&fty, args))
     }
 
     /// (Do)
@@ -1736,9 +1738,8 @@ impl<'p> Slow<'p> {
                 one = match ty {
                     None => me.synth(&g1, rhs, n1)?,
                     Some(t) => {
-                        let t = me.written(&g1, t)?;
-                        let eff = me.check(&g1, rhs, n1, &t, eps)?;
-                        (vec![t], eff)
+                        me.written(&g1, t)?;
+                        (vec![t.clone()], me.check(&g1, rhs, n1, t, eps)?)
                     }
                 };
                 // eps1 <= eps
@@ -1761,7 +1762,7 @@ impl<'p> Slow<'p> {
             let mut failed = None;
             for (j, t1) in one.0.iter().enumerate() {
                 let mut g2 = g2.clone();
-                me.bind(&mut g2, x, *m, t1.clone(), (n, 0));
+                me.bind(&mut g2, x, *m, t1.clone())?;
                 if let (TermKind::Inst { def, .. }, Some(b)) = (&rhs.kind, g2.last_mut())
                     && b.name == *x
                 {
@@ -1917,8 +1918,8 @@ impl<'p> Slow<'p> {
             for (j, a) in arms.iter().enumerate() {
                 let mut g = g.clone();
                 let nj = me.child(n, j);
-                for (k, (x, u)) in binders[j].iter().enumerate() {
-                    me.bind(&mut g, x, me.ceil(u), u.clone(), (nj, k));
+                for (x, u) in &binders[j] {
+                    me.bind(&mut g, x, me.ceil(u), u.clone())?;
                 }
                 let eff = me.check(&g, &a.body, nj, t, eps)?;
                 out = std::mem::take(&mut out).or(&eff);
@@ -2080,7 +2081,7 @@ impl<'p> Slow<'p> {
         let g = unscale(Mult::Many, g, Why::Captured);
         let mut gr = g.clone();
         let nr = self.child(n, 0);
-        self.bind(&mut gr, &ret.0, self.ceil(t), (**t).clone(), (nr, 0));
+        self.bind(&mut gr, &ret.0, self.ceil(t), (**t).clone())?;
         self.check(&gr, &ret.1, nr, t2, eps)?;
         let (kappa, km) = if decl.multishot {
             (Kappa::Many, Mult::Many)
@@ -2093,7 +2094,7 @@ impl<'p> Slow<'p> {
             };
             let mut gj = g.clone();
             let nj = self.child(n, j + 1);
-            self.bind(&mut gj, &c.x, self.ceil(&o.arg), o.arg.clone(), (nj, 0));
+            self.bind(&mut gj, &c.x, self.ceil(&o.arg), o.arg.clone())?;
             let (arg, ret) = (Arc::new(o.ret.clone()), t2.clone());
             self.bind(
                 &mut gj,
@@ -2105,8 +2106,7 @@ impl<'p> Slow<'p> {
                     ret,
                     row: eps.clone(),
                 },
-                (nj, 1),
-            );
+            )?;
             self.check(&gj, &c.body, nj, t2, eps)?;
         }
         Ok(())
@@ -2211,13 +2211,12 @@ impl<'p> Slow<'p> {
         self.checked.clear();
         self.synthesised.clear();
         let mut g = vec![];
-        for (i, p) in d.params.iter().enumerate() {
-            let t = renaming(&g).ty(&p.ty);
-            let wild = Id::wildcard();
-            self.bind(&mut g, p.name.as_ref().unwrap_or(&wild), p.m, t, (0, i));
+        for p in &d.params {
+            if let Some(x) = &p.name {
+                self.bind(&mut g, x, p.m, p.ty.clone())?;
+            }
         }
-        let s = renaming(&g).ty(&d.ret);
-        self.check(&g, &d.body, 0, &s, &d.row).map(|_| ())
+        self.check(&g, &d.body, 0, &d.ret, &d.row).map(|_| ())
     }
 
     /// (Main). A `main` without capabilities has one parameter, of type Unit (A.2).
@@ -2274,18 +2273,6 @@ impl<'p> Slow<'p> {
 
 fn lookup<'a>(g: &'a Gamma, x: &Id) -> Option<&'a Bind> {
     g.iter().rev().find(|b| b.name == *x)
-}
-
-/// From the names in the source of a term to those in the types of the context.
-fn renaming(g: &Gamma) -> Subst {
-    let hides = g.iter().filter(|b| b.name != b.uniq);
-    let vars = hides
-        .map(|b| (b.name.clone(), PTerm::Var(b.uniq.clone())))
-        .collect();
-    Subst {
-        vars,
-        ..Subst::default()
-    }
 }
 
 /// A fault that another split of the context could repair.
@@ -2345,9 +2332,8 @@ fn fun(ps: &[&Type], ret: Type) -> Type {
 }
 
 /// `[at_1..at_i / x_1..x_i]`
-fn earlier(g: &Gamma, params: &[Param], args: &[Atom], i: usize) -> Subst {
-    let names = renaming(g);
-    let one = |(p, a): (&Param, &Atom)| Some((p.name.clone()?, names.pt(&at_pt(a))));
+fn earlier(params: &[Param], args: &[Atom], i: usize) -> Subst {
+    let one = |(p, a): (&Param, &Atom)| Some((p.name.clone()?, at_pt(a)));
     let vars = params.iter().zip(args).take(i).filter_map(one).collect();
     Subst {
         vars,
@@ -2356,11 +2342,9 @@ fn earlier(g: &Gamma, params: &[Param], args: &[Atom], i: usize) -> Subst {
 }
 
 /// `s[at/x] ! eps`
-fn result(g: &Gamma, fty: &Type, args: &[Atom]) -> (Type, Eff) {
+fn result(fty: &Type, args: &[Atom]) -> (Type, Eff) {
     match fty {
-        Type::Fun { params, ret, row } => {
-            (earlier(g, params, args, args.len()).ty(ret), Eff::of(row))
-        }
+        Type::Fun { params, ret, row } => (earlier(params, args, args.len()).ty(ret), Eff::of(row)),
         _ => (Type::UNIT, Eff::default()),
     }
 }

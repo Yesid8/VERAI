@@ -180,6 +180,10 @@ impl Scope<'_> {
     pub(crate) fn pterm(&self, t: &PTerm, bound: &[(Id, bool)]) -> Result<(), Diag> {
         let all = |ts: &[PTerm]| ts.iter().try_for_each(|t| self.pterm(t, bound));
         match t {
+            PTerm::Var(x) if x.is_wildcard() => {
+                let msg = "a predicate uses `_`, which is not a name";
+                self.error(Code::E501, msg)
+            }
             PTerm::Var(x) => {
                 let inner = bound.iter().rev().find(|(y, _)| x == y).map(|(_, ok)| *ok);
                 let outer = || (self.vars)(x).map(|t| self.env.datas.refinable(t));

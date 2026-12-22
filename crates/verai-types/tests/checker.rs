@@ -5,7 +5,8 @@ mod common;
 
 use std::sync::Arc;
 use verai_core::{
-    Arm, Atom, CorePat, Id, Lit, Mult, OpClause, Param, PrimOp, Row, Term, TermKind, Type,
+    Arm, Atom, CorePat, Id, Lit, Mult, OpClause, PTerm, Param, Pred, PrimOp, Program, Row, Term,
+    TermKind, Type,
 };
 use verai_syntax::ast::{BaseTy, BinOp, UnOp};
 use verai_syntax::{FileId, Span};
@@ -774,4 +775,156 @@ fn s11_a_name_bound_again_is_not_total() {
         let found = codes("(c: Bool) : Unit", term(program(second)));
         assert_eq!(found, "E-309", "{second}");
     }
+}
+
+/// S-20, with the two programs of the audit: a function value whose parameters are `_`, or have no name,
+/// where a function type with names is expected. Each parameter is a variable of its own (C.1).
+#[test]
+fn s20_parameters_without_a_name_are_not_mixed_up() {
+    fn def<'p>(p: &'p mut Program, d: &str) -> &'p mut verai_core::Def {
+        p.defs.iter_mut().find(|e| e.id.as_str() == d).expect(d)
+    }
+    fn function(t: &mut Arc<Term>) -> &mut [Param] {
+        match &mut Arc::make_mut(t).kind {
+            TermKind::Fn { params, .. } => params,
+            _ => panic!("a function"),
+        }
+    }
+    // `Ref {v: Int | v > x}`
+    let above = |x: &str| {
+        let (v, x) = (PTerm::Var(Id::new("v")), PTerm::Var(Id::new(x)));
+        Type::RefCell(Arc::new(Type::Refined {
+            x: Id::new("v"),
+            base: Arc::new(INT),
+            pred: Pred::Cmp(BinOp::Gt, v, x),
+        }))
+    };
+    let verdict = |p: &Program| match check_program(p) {
+        Ok(_) => String::new(),
+        Err(ds) => ds.iter().map(|d| d.to_string()).collect(),
+    };
+    let wild = Some(Id::wildcard());
+
+    // The handler that `mk` gives takes a reference above `y` and says that it gives one above `z`.
+    let src = "effect Ask { ask : Unit -> Int }
+        def mk(u: Unit) : (y: Int, z: Int) -> Hnd(Ask, Ref {v: Int | v > y}, Ref {v: Int | v > y}, <>) =
+          fn(a: Int, b: Int) => handler Ask { | return(x) => x | ask(q, k) => resume k(0) }
+        def main() : Unit = ()";
+    let base = verai_elab::program("", &[src]).expect("a program").program;
+    for names in [None, Some([None, None]), Some([wild.clone(), wild.clone()])] {
+        let mut p = base.clone();
+        let d = def(&mut p, "mk");
+        if let Some(names) = &names {
+            for (q, name) in function(&mut d.body).iter_mut().zip(names) {
+                q.name = name.clone();
+            }
+        }
+        assert_eq!(verdict(&p), "", "{names:?}");
+        let Type::Fun { params, ret, .. } = &mut def(&mut p, "mk").ret else {
+            panic!("a function type")
+        };
+        let z = params[1].name.clone().expect("z");
+        let Type::Hnd { ret, .. } = Arc::make_mut(ret) else {
+            panic!("a handler")
+        };
+        *ret = Arc::new(above(z.as_str()));
+        let found = verdict(&p);
+        assert!(found.contains("E-401"), "{names:?}: {found}");
+        // The new names are not shown.
+        assert!(!found.contains("_ "), "{found}");
+    }
+
+    // The function that `cast` gives says that its result is above its own argument, and gives a
+    // reference above the first argument of `cast`. Then the same inside another function.
+    for deep in [false, true] {
+        let (ty, body) = match deep {
+            false => ("", ""),
+            true => ("(j: Int) -> ", "fn(b: Int) => "),
+        };
+        let src = format!(
+            "def cast(y: Int, r: Ref {{v: Int | v > y}}) : {ty}(z: Int) -> Ref {{v: Int | v > y}} =
+               {body}fn(a: Int) => r
+             def main() : Unit = ()"
+        );
+        let base = verai_elab::program("", &[&src]).expect("a program").program;
+        for name in [None, wild.clone(), Some(Id::new("a"))] {
+            for of in ["y", "z", "j"] {
+                if of == "j" && !deep {
+                    continue;
+                }
+                let mut p = base.clone();
+                let d = def(&mut p, "cast");
+                let y = d.params[0].name.clone().expect("y");
+                let (mut t, mut body) = (&mut d.ret, &mut d.body);
+                let mut inner = String::new();
+                if deep {
+                    let Type::Fun { params, ret, .. } = t else {
+                        panic!("a function type")
+                    };
+                    inner = params[0].name.clone().expect("j").to_string();
+                    t = Arc::make_mut(ret);
+                    let kind = &mut Arc::make_mut(body).kind;
+                    let TermKind::Fn { params, body: b } = kind else {
+                        panic!("a function")
+                    };
+                    params[0].name = name.clone().map(|_| Id::wildcard());
+                    body = b;
+                }
+                function(body)[0].name = name.clone();
+                let Type::Fun { params, ret, .. } = t else {
+                    panic!("a function type")
+                };
+                // The type names its parameter as `cast` does its own, which has another meaning.
+                params[0].name = Some(if of == "z" { y } else { Id::new("z") });
+                let bad = match of {
+                    "z" => None,
+                    "j" => Some(inner),
+                    _ => Some("z".to_string()),
+                };
+                if let Some(x) = bad {
+                    *ret = Arc::new(above(&x));
+                }
+                let found = verdict(&p);
+                assert!(found.contains("E-401"), "{name:?}, {of}, {deep}: {found}");
+            }
+        }
+    }
+}
+
+/// C.1: a name means one thing. The elaborator renames, and the core says E-203 or E-501.
+#[test]
+fn s21_a_binder_does_not_hide_a_variable() {
+    let above = |x: &str| {
+        let (v, x) = (PTerm::Var(Id::new("v")), PTerm::Var(Id::new(x)));
+        Type::Refined {
+            x: Id::new("v"),
+            base: Arc::new(INT),
+            pred: Pred::Cmp(BinOp::Eq, v, x),
+        }
+    };
+    let add = |x: &str| prim(PrimOp::Bin(BinOp::Add), &[var(x), int(1)]);
+    // `def f(x: Int) : {v: Int | v = x} = let x = x + 1 in x` gives 2 for 1.
+    let sig = "(x: Int) : {v: Int | v = x}";
+    let hides = let_in("x", None, add("x"), at(var("x")));
+    assert_eq!(codes(sig, term(hides)), "E-203");
+    let other = let_in("y", None, add("x"), at(var("y")));
+    assert_eq!(codes(sig, term(other)), "");
+    // The parameters of a function type, and a predicate about `_`.
+    let binds = |ty: Type| {
+        let id = TermKind::Fn {
+            params: vec![param("n", Mult::Many, ty)],
+            body: arc(at(UNIT)),
+        };
+        codes("(x: Int) : Unit", term(let_in("g", None, id, at(UNIT))))
+    };
+    let fun = |a: &str, b: &str| Type::Fun {
+        params: vec![param(a, Mult::Many, INT), param(b, Mult::Many, INT)],
+        ret: Arc::new(INT),
+        row: Row::default(),
+    };
+    assert_eq!(binds(fun("a", "b")), "");
+    assert_eq!(binds(fun("_", "_")), "");
+    assert_eq!(binds(fun("a", "a")), "E-203");
+    assert_eq!(binds(above("x")), "");
+    assert_eq!(binds(above("_")), "E-501");
 }

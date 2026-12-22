@@ -153,6 +153,8 @@ pub(crate) struct Checker<'a> {
     /// The variables that stand for an instantiation of a total definition: applying one is a call of
     /// that definition (E-309).
     total: HashSet<Id>,
+    /// How many parameters without a name were given one.
+    unnamed: usize,
     /// The errors in the use of variables, which do not stop the check.
     pub(crate) errors: Vec<Diag>,
     /// The resources that are never used (W-310).
@@ -178,9 +180,17 @@ impl<'a> Checker<'a> {
             ctx,
             delta,
             total: HashSet::new(),
+            unnamed: 0,
             errors: Vec::new(),
             warnings: Vec::new(),
         }
+    }
+
+    /// A name for a parameter that has none, or `_` (C.1): different from every name of a program, from the
+    /// others given here, and from those of [`is_subtype`]. A message shows it as `_`.
+    fn unnamed(&mut self) -> Id {
+        self.unnamed += 1;
+        Id::new(&format!("_ {}", self.unnamed))
     }
 
     fn first_error(&mut self) -> Option<Diag> {
@@ -850,8 +860,10 @@ impl<'a> Checker<'a> {
                         return error(Code::E401, at, msg);
                     }
                     self.params(std::slice::from_ref(p), at)?;
-                    if let (Some(x), Some(y)) = (&p.name, &q.name) {
-                        names.atom(y, &Atom::Var(x.clone()));
+                    if let Some(y) = &q.name {
+                        let x = p.name.clone().filter(|x| !x.is_wildcard());
+                        let x = x.unwrap_or_else(|| self.unnamed());
+                        names.atom(y, &Atom::Var(x));
                     }
                 }
                 let ret = names.ty(ret);

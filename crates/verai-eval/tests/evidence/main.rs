@@ -325,6 +325,59 @@ fn dt2_every_small_term() {
     );
 }
 
+/// Definitions whose types speak of variables, where a type is compared as it is (C.6): with a name that
+/// is taken for another one, two of them are equal that are not.
+const DEPENDENT: &str = "
+effect Ask { ask : Unit -> Int }
+type Box a = Box(a)
+def main() : Unit = ()
+def made(u: Unit) : (y: Int, z: Int) -> Hnd(Ask, Ref {v: Int | v > y}, Ref {v: Int | v > y}, <>) =
+  fn(a: Int, b: Int) => handler Ask { | return(x) => x | ask(q, k) => resume k(0) }
+def cast(y: Int, r: Ref {v: Int | v > y}) : (z: Int) -> Ref {v: Int | v > y} = fn(a: Int) => r
+def twice(y: Int, r: Ref {v: Int | v > y}) : (z: Int) -> (j: Int) -> Ref {v: Int | v > y} =
+  fn(a: Int) => fn(b: Int) => r
+def taken(y: Int, z: Int, f: (n: Int, r: Ref {v: Int | v > n}) -> Ref {v: Int | v > n}, r: Ref {v: Int | v > y})
+  : Ref {v: Int | v > y} = f(y, r)
+def passed(y: Int, z: Int, b: Box {v: Int | v = y}) : (n: Int, c: Box {v: Int | v = n}) -> Box {v: Int | v = n} =
+  let g: (n: Int, c: Box {v: Int | v = n}) -> Box {v: Int | v = n} = fn(m: Int, c: Box {v: Int | v = m}) => c in
+  match b with | Box(x) => g end
+def bound(n: Int, m: Int) : (List {v: Int | v < n}, Int) =
+  let xs: List {v: Int | v < n} = Nil in
+  let ys: List {j: Int | j < n} = match xs with | Nil => xs | Cons(h, t) => t end in (ys, m)
+";
+
+/// DT-2 on names: a name changed to `_`, to none or to another one in scope (S-20).
+#[test]
+fn dt2_changed_names() {
+    let e = verai_elab::program("", &[DEPENDENT]).unwrap_or_else(|ps| panic!("{ps:#?}"));
+    let from = e.program.defs.iter().position(|d| d.id.as_str() == "made");
+    let from = from.expect("made");
+    let t = each(20_000, |i, t| {
+        let mut p = e.program.clone();
+        // One definition at a time, so that the others do not hide a verdict.
+        let one = from + usize::try_from(i).expect("small") % (p.defs.len() - from);
+        let mut d = p.defs.swap_remove(one);
+        if d.id.as_str() != "passed" && i % 3 != 0 {
+            mutate::unname(&mut d, i % 3 == 1);
+        }
+        p.defs.truncate(from);
+        p.defs.push(d);
+        let mut r = Random::new(i);
+        let mut m = Mutator {
+            r: &mut r,
+            fresh: 0,
+        };
+        for _ in 0..1 + i % 2 {
+            m.rename(&mut p, from);
+        }
+        same_verdict(&p, &format!("names {i}"), t);
+    });
+    at_least(
+        &t,
+        &[("accepted by both", 2000), ("rejected by both", 2000)],
+    );
+}
+
 /// DT-2, PT-2 and PT-4 on core programs changed at random. RV-18.
 #[test]
 fn dt2_rv18_random_changes() {

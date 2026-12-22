@@ -143,7 +143,7 @@ This is the complete table. 5.0 gave its table as a delta against a superseded d
 |---|---|
 | E-201 | Unbound variable |
 | E-202 | Unbound type, constructor, effect, operation or permission |
-| E-203 | Duplicate declaration; a variable bound twice in one pattern |
+| E-203 | Duplicate declaration; a variable bound twice in one pattern, or, in the core, while it is in scope |
 | E-204 | Wrong number of arguments to a type or constructor; record field missing, extra or duplicated |
 | E-205 | Type annotation required here |
 | E-206 | Refinement of a type that is not refinable |

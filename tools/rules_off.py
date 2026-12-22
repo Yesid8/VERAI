@@ -103,6 +103,12 @@ RULES = {
     "native-effects-have-no-handler": [  # C.1: no `Hnd(E, ..)` for an effect that a primitive performs (S-16)
         (WF, "if let Some(p) = self.env.native(effect) {", "if let Some(p) = self.env.native(effect).filter(|_| false) {"),
     ],
+    "unnamed-parameters": [  # C.1, (Abs): a parameter `_` or without a name is a new variable (S-20)
+        (CHECK, "if let Some(y) = &q.name {\n                        let x = p.name.clone().filter(|x| !x.is_wildcard());\n"
+                "                        let x = x.unwrap_or_else(|| self.unnamed());",
+         "if let (Some(x), Some(y)) = (&p.name, &q.name) {\n                        let x = x.clone();\n"
+         "                        let _ = Self::unnamed;"),
+    ],
     "kinds-of-row-variables": [  # (Inst): E-407
         (CHECK, "if *kind == RowKind::OneShot && self.ms(eps) {", "if false {"),
     ],
@@ -113,6 +119,7 @@ TESTS = {
     "pt4_rv05_double_uses_are_rejected": "PT-4",
     "dt2_every_small_term": "DT-2",
     "dt2_rv18_random_changes": "DT-2",
+    "dt2_changed_names": "DT-2",
 }
 
 

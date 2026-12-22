@@ -111,7 +111,7 @@ codes! {
 
     E201 = "E-201", NamesAndDeclarations, "Unbound variable";
     E202 = "E-202", NamesAndDeclarations, "Unbound type, constructor, effect, operation or permission";
-    E203 = "E-203", NamesAndDeclarations, "Duplicate declaration; a variable bound twice in one pattern";
+    E203 = "E-203", NamesAndDeclarations, "Duplicate declaration; a variable bound twice in one pattern, or, in the core, while it is in scope";
     E204 = "E-204", NamesAndDeclarations, "Wrong number of arguments to a type or constructor; record field missing, extra or duplicated";
     E205 = "E-205", NamesAndDeclarations, "Type annotation required here";
     E206 = "E-206", NamesAndDeclarations, "Refinement of a type that is not refinable";

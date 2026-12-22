@@ -139,7 +139,9 @@ impl Writer {
     }
 
     fn id(&mut self, i: &Id) {
-        self.s(i.as_str());
+        // The checker calls `_ 1`, `_ 2` and so on the parameters without a name.
+        let unnamed = self.brief && i.as_str().starts_with("_ ");
+        self.s(if unnamed { "_" } else { i.as_str() });
     }
 
     fn spaced(&mut self, i: &Id) {

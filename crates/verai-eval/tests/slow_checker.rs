@@ -499,6 +499,7 @@ fn var_lit_global_inst_weaken() {
 #[test]
 fn abs_con_pair() {
     let f = |b| fun(&[("u", W, "Unit")], b);
+    let f2 = |b| fun(&[("v", W, "Unit")], b);
     let thunk = |r: &str| {
         Some(ty(&format!(
             "(u: Unit) -> Int{}{r}",
@@ -672,7 +673,7 @@ fn abs_con_pair() {
             ),
             (
                 "(x: Int) : Int",
-                let_("g", W, f(f(if_("true", a("1"), a("2")))), a("x")),
+                let_("g", W, f(f2(if_("true", a("1"), a("2")))), a("x")),
                 "E-205",
             ),
             (
@@ -690,7 +691,7 @@ fn abs_con_pair() {
                 let_(
                     "g",
                     W,
-                    f(f(a("x"))),
+                    f(f2(a("x"))),
                     let_("k", W, app("g", &["()"]), app("k", &["()"])),
                 ),
                 OK,
@@ -972,16 +973,26 @@ fn let_and_the_gate() {
                 let_("y", W, let_("z", W, a("x"), a("z")), a("y")),
                 "E-205",
             ),
-            // Shadowing.
             (
                 "(x: Int) : Bool",
-                let_("x", W, bin(BinOp::Lt, "x", "1"), a("x")),
+                let_("y", W, bin(BinOp::Lt, "x", "1"), a("y")),
                 OK,
             ),
             (
                 "(h: FileH) : Unit ! <IO>",
-                let_("h", I, prim("writeFile", &["h", "\"\""]), close("h")),
+                let_("k", I, prim("writeFile", &["h", "\"\""]), close("k")),
                 OK,
+            ),
+            // No shadowing (C.1).
+            (
+                "(x: Int) : Bool",
+                let_("x", W, bin(BinOp::Lt, "x", "1"), a("x")),
+                "E-203",
+            ),
+            (
+                "(h: FileH) : Unit ! <IO>",
+                let_("h", I, prim("writeFile", &["h", "\"\""]), close("h")),
+                "E-203",
             ),
         ],
     );
@@ -1179,7 +1190,17 @@ fn let_and_the_gate() {
                 let_("y", O, app("f", &["x"]), a("x")),
                 "E-309",
             ),
-            // The name bound again, to something else.
+            // Another name for a definition.
+            (
+                "(x: Int) : Int",
+                let_(
+                    "f",
+                    W,
+                    inst("lem", &["Int"], &[]),
+                    let_("g", W, a("@tot"), let_("y", O, app("g", &["x"]), a("x"))),
+                ),
+                "E-309",
+            ),
             (
                 "(x: Int) : Int",
                 let_(
@@ -1188,7 +1209,7 @@ fn let_and_the_gate() {
                     inst("lem", &["Int"], &[]),
                     let_("f", W, a("@tot"), let_("y", O, app("f", &["x"]), a("x"))),
                 ),
-                "E-309",
+                "E-203",
             ),
             // The row is that of the call, which an annotation can make larger.
             (
@@ -1445,7 +1466,20 @@ fn erasable_computations() {
                 ),
                 OK,
             ),
-            // Bound again inside, to something else.
+            // Bound inside, to something else.
+            (
+                int,
+                let_(
+                    "f",
+                    W,
+                    lem(),
+                    gone(
+                        "Unit",
+                        let_("g", W, inst("notTotal", &["Int"], &[]), app("g", &["x"])),
+                    ),
+                ),
+                "E-309",
+            ),
             (
                 int,
                 let_(
@@ -1457,7 +1491,7 @@ fn erasable_computations() {
                         let_("f", W, inst("notTotal", &["Int"], &[]), app("f", &["x"])),
                     ),
                 ),
-                "E-309",
+                "E-203",
             ),
             (
                 "(p: ((x: Int) -> Unit, Int)) : Int",
@@ -1465,7 +1499,7 @@ fn erasable_computations() {
                     "f",
                     W,
                     lem(),
-                    gone("Unit", match_("p", vec![(pp("f", "n"), app("f", &["n"]))])),
+                    gone("Unit", match_("p", vec![(pp("g", "n"), app("g", &["n"]))])),
                 ),
                 "E-309",
             ),
@@ -1480,7 +1514,7 @@ fn erasable_computations() {
                         match_(
                             "o",
                             vec![
-                                (pc("Some", &["f"]), app("f", &["1"])),
+                                (pc("Some", &["g"]), app("g", &["1"])),
                                 (CorePat::Wild, a("()")),
                             ],
                         ),
@@ -1511,7 +1545,7 @@ fn erasable_computations() {
             // Bound inside to an instantiation, where outside it is not.
             (
                 "(f: (x: Int) -> Unit) : Int",
-                gone("Unit", let_("f", W, lem(), app("f", &["1"]))),
+                gone("Unit", let_("g", W, lem(), app("g", &["1"]))),
                 OK,
             ),
             // A binding in one part does not reach the others.
@@ -1523,7 +1557,7 @@ fn erasable_computations() {
                         "z",
                         W,
                         Some(Type::UNIT),
-                        let_("f", W, lem(), app("f", &["1"])),
+                        let_("g", W, lem(), app("g", &["1"])),
                         app("f", &["2"]),
                     ),
                 ),
@@ -1533,14 +1567,14 @@ fn erasable_computations() {
                 "(f: (x: Int) -> Unit, b: Bool) : Int",
                 gone(
                     "Unit",
-                    if_("b", let_("f", W, lem(), app("f", &["1"])), app("f", &["2"])),
+                    if_("b", let_("g", W, lem(), app("g", &["1"])), app("f", &["2"])),
                 ),
                 "E-309",
             ),
             // The right-hand side is outside the scope of the variable.
             (
                 "(f: (x: Int) -> Unit) : Int",
-                gone("Unit", let_("f", W, app("f", &["1"]), a("()"))),
+                gone("Unit", let_("g", W, app("f", &["1"]), a("()"))),
                 "E-309",
             ),
         ],
@@ -1955,7 +1989,7 @@ fn effects() {
                 run(clause(let_(
                     "f",
                     W,
-                    fun(&[("u", W, "Unit")], resume("k", "()")),
+                    fun(&[("v", W, "Unit")], resume("k", "()")),
                     app("f", &["()"]),
                 ))),
                 "E-307",
@@ -2076,6 +2110,267 @@ fn effects() {
     );
 }
 
+/// C.1: a name means one thing.
+#[test]
+fn names() {
+    let int = "(x: Int) : Int";
+    let hnd = || Some(ty("Hnd(Tick, Int, Int, <>)"));
+    let run = |ret: &str, (u, k): (&str, &str)| {
+        let done = if k == "_" { a("1") } else { resume(k, "()") };
+        let h = handler("Tick", (ret, a("1")), vec![("tick", u, k, done)]);
+        let_t("h", W, hnd(), h, handle(a("1"), "h"))
+    };
+    let some = |x: &str| {
+        match_(
+            "o",
+            vec![(pc("Some", &[x]), a("1")), (CorePat::Wild, a("2"))],
+        )
+    };
+    let o = "(x: Int, o: Option Int) : Int";
+    let p = "(x: Int, p: (Int, Int)) : Int";
+    let two = |x, y| fun(&[(x, W, "Int"), (y, W, "Int")], a("1"));
+    cases(
+        "a binder whose name is in Gamma",
+        vec![
+            (int, let_("x", W, a("1"), a("x")), "E-203"),
+            (int, let_("x", O, a("1"), a("1")), "E-203"),
+            // The variable outside may have multiplicity 0, or be used already.
+            ("(x:0 Int) : Int", let_("x", W, a("1"), a("1")), "E-203"),
+            ("(x:1 Int) : Int", let_("x", W, a("x"), a("1")), "E-203"),
+            (
+                int,
+                let_("f", W, fun(&[("x", W, "Int")], a("x")), a("1")),
+                "E-203",
+            ),
+            (int, let_("f", W, two("y", "y"), a("1")), "E-203"),
+            (int, let_("f", W, two("y", "z"), a("1")), OK),
+            (
+                "(x: Int) : (y: Int) -> Int",
+                fun(&[("x", W, "Int")], a("x")),
+                "E-203",
+            ),
+            (o, some("y"), OK),
+            (o, some("x"), "E-203"),
+            (o, some("o"), "E-203"),
+            (p, match_("p", vec![(pp("a", "x"), a("1"))]), "E-203"),
+            (p, match_("p", vec![(pp("a", "a"), a("1"))]), "E-203"),
+            (int, run("r", ("u", "k")), OK),
+            (int, run("x", ("u", "k")), "E-203"),
+            (int, run("r", ("x", "k")), "E-203"),
+            (int, run("r", ("u", "x")), "E-203"),
+            (int, run("r", ("u", "u")), "E-203"),
+            // Out of the scope of the other, the name is free again.
+            (
+                int,
+                let_("a", W, let_t("b", W, None, a("1"), a("b")), a("1")),
+                "E-205",
+            ),
+            (
+                int,
+                let_t(
+                    "a",
+                    W,
+                    Some(ty("Int")),
+                    let_("b", W, a("1"), a("b")),
+                    let_("b", W, a("2"), a("b")),
+                ),
+                OK,
+            ),
+            (
+                "(c: Bool) : Int",
+                if_(
+                    "c",
+                    let_("b", W, a("1"), a("b")),
+                    let_("b", W, a("2"), a("b")),
+                ),
+                OK,
+            ),
+            (int, run("r", ("r", "k")), OK),
+            // A type may bind a name of the context for itself.
+            (
+                int,
+                let_t("y", W, Some(ty("{x: Int | x > 0}")), a("x"), a("y")),
+                OK,
+            ),
+            (
+                int,
+                let_t(
+                    "f",
+                    W,
+                    Some(ty("(x: Int) -> Int")),
+                    a("@part"),
+                    app("f", &["x"]),
+                ),
+                OK,
+            ),
+        ],
+    );
+    cases(
+        "`_` is not a name",
+        vec![
+            (int, let_("_", W, a("1"), let_("_", W, a("2"), a("x"))), OK),
+            (int, let_("_", W, a("1"), a("_")), "E-201"),
+            (int, let_("f", W, two("_", "_"), app("f", &["x", "x"])), OK),
+            (
+                int,
+                let_("f", W, fun(&[("_", W, "Int")], a("_")), a("1")),
+                "E-201",
+            ),
+            (p, match_("p", vec![(pp("_", "_"), a("1"))]), OK),
+            (o, let_("_", W, a("1"), some("_")), OK),
+            (int, let_("_", W, a("1"), run("_", ("_", "_"))), OK),
+        ],
+    );
+
+    // Types that the elaborator does not make.
+    let var = |x: &str| PTerm::Var(id(x));
+    let cmp = |op, l: PTerm, r: PTerm| verai_core::Pred::Cmp(op, l, r);
+    let refined = |x: &str, pred| Type::Refined {
+        x: id(x),
+        base: Arc::new(ty("Int")),
+        pred,
+    };
+    // {v: Int | v = x}
+    let is = |x: &str| refined("v", cmp(BinOp::Eq, var("v"), var(x)));
+    let param = |x: Option<&str>| Param {
+        name: x.map(id),
+        m: W,
+        ty: ty("Int"),
+    };
+    let arrow = |xs: &[Option<&str>], ret: Type| Type::Fun {
+        params: xs.iter().map(|x| param(*x)).collect(),
+        ret: Arc::new(ret),
+        row: Row::default(),
+    };
+    let lambda = |xs: &[Option<&str>], body: Term| {
+        term(TermKind::Fn {
+            params: xs.iter().map(|x| param(*x)).collect(),
+            body: Arc::new(body),
+        })
+    };
+    let with = |t: Type| let_t("f", O, Some(t.clone()), a("x"), a("1"));
+    // Only whether the type is well-formed: a number is of no function type, which is E-401.
+    let (fine, y) = ("E-401", Some("y"));
+    cases(
+        "the parameters of one function type",
+        vec![
+            (int, with(arrow(&[y, Some("z")], ty("Int"))), fine),
+            (int, with(arrow(&[y, y], ty("Int"))), "E-203"),
+            (
+                int,
+                with(arrow(&[Some("_"), Some("_"), None, None], ty("Int"))),
+                fine,
+            ),
+            // Two function types, one in the result of the other.
+            (int, with(arrow(&[y], arrow(&[y], ty("Int")))), fine),
+            // Within another type.
+            (
+                int,
+                with(Type::Data(id("Option"), vec![arrow(&[y, y], ty("Int"))])),
+                "E-203",
+            ),
+        ],
+    );
+    let gt = |x: &str, y: &str| refined(x, cmp(BinOp::Gt, var(y), PTerm::Lit(Lit::Int(3.into()))));
+    cases(
+        "`_` in a predicate",
+        vec![
+            (int, let_t("y", W, Some(gt("v", "v")), a("x"), a("y")), OK),
+            (int, let_t("y", W, Some(gt("_", "x")), a("x"), a("y")), OK),
+            (
+                int,
+                let_t("y", W, Some(gt("_", "_")), a("x"), a("y")),
+                "E-501",
+            ),
+            (
+                int,
+                let_t("y", W, Some(gt("v", "_")), a("x"), a("y")),
+                "E-501",
+            ),
+            (
+                int,
+                let_(
+                    "_",
+                    W,
+                    a("1"),
+                    let_t("y", W, Some(gt("v", "_")), a("x"), a("y")),
+                ),
+                "E-501",
+            ),
+            (int, with(arrow(&[y], is("y"))), fine),
+            (int, with(arrow(&[Some("_")], is("_"))), "E-501"),
+            (int, with(arrow(&[None], is("_"))), "E-501"),
+        ],
+    );
+
+    // `t(x: Int, z: Ref {v: Int | v = x}) : Int`, with another name `x` perhaps, and in it a function
+    // `fn(..) => z` against a type `(y: Int) -> Ref {v: Int | v = ..}`.
+    let cell = |x: &str| Type::RefCell(Arc::new(is(x)));
+    let mut wrong = vec![];
+    let mut check = |x: &str, code: &str, param_is: Option<&str>, (y, about): (&str, &str)| {
+        let goal = arrow(&[Some(y)], cell(about));
+        let body = let_t("f", W, Some(goal), lambda(&[param_is], a("z")), a("1"));
+        let mut p = program(int, body);
+        let d = p.defs.iter_mut().find(|d| d.id.as_str() == "t").expect("t");
+        d.params[0].name = Some(id(x));
+        d.params.push(Param {
+            name: Some(id("z")),
+            m: W,
+            ty: cell(x),
+        });
+        let got = slow::check(&p);
+        if got.as_ref().map_or_else(|r| r.code, |()| OK) != code {
+            wrong.push(format!(
+                "{param_is:?} for {y}, about {about}: {code:?} expected, {got:?}"
+            ));
+        }
+    };
+    for param_is in [Some("_"), None, Some("y"), Some("w")] {
+        // About the variable outside.
+        check("x", OK, param_is, ("y", "x"));
+        // About the parameter, which may have the name of the variable outside.
+        check("x", "E-401", param_is, ("y", "y"));
+        check("x", "E-401", param_is, ("x", "x"));
+    }
+    check("x", "E-203", Some("x"), ("y", "x"));
+    // A name like those that a checker makes for itself is a name like any other (S-20).
+    for x in ["x~0", "_~0", "v~1", "x%1.0", "parameter 0", "parameter 1"] {
+        for param_is in [Some("_"), None, Some("w")] {
+            check(x, OK, param_is, ("y", x));
+            check(x, "E-401", param_is, ("y", "y"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+    // Declarations.
+    let mut p = program(int, a("x"));
+    let d = p
+        .prims
+        .iter_mut()
+        .find(|d| d.id.as_str() == "blob")
+        .expect("blob");
+    d.params = vec![param(Some("n")), param(Some("n"))];
+    assert_eq!(slow::check(&p).map_err(|r| r.code), Err("E-203"));
+    let d = p
+        .prims
+        .iter_mut()
+        .find(|d| d.id.as_str() == "blob")
+        .expect("blob");
+    d.params = vec![param(Some("_")), param(Some("_")), param(None)];
+    assert_eq!(slow::check(&p), Ok(()));
+    let mut p = program(int, a("x"));
+    let d = p.defs.iter_mut().find(|d| d.id.as_str() == "t").expect("t");
+    d.params.push(param(Some("x")));
+    assert_eq!(slow::check(&p).map_err(|r| r.code), Err("E-203"));
+    let mut p = program(int, a("1"));
+    let d = p.defs.iter_mut().find(|d| d.id.as_str() == "t").expect("t");
+    d.params = vec![param(Some("_")), param(Some("_")), param(None)];
+    assert_eq!(slow::check(&p), Ok(()));
+    let d = p.defs.iter_mut().find(|d| d.id.as_str() == "t").expect("t");
+    d.ret = gt("v", "_");
+    assert_eq!(slow::check(&p).map_err(|r| r.code), Err("E-501"));
+}
+
 /// Native effects (C.1): those in the row of a primitive itself. There is no type of a handler for
 /// one, wherever it is written.
 #[test]
@@ -2084,7 +2379,7 @@ fn native_effects() {
     let hnd = |e: &str| ty(&format!("Hnd({e}, Int, Int, <>)"));
     let tick = |t: Type| {
         let clauses = vec![("tick", "u", "k", resume("k", "()"))];
-        let h = handler("Tick", ("x", a("x")), clauses);
+        let h = handler("Tick", ("z", a("z")), clauses);
         let body = then(do_("Tick", "tick", "()"), a("1"));
         let_t("h", W, Some(t), h, handle(body, "h"))
     };
@@ -2200,7 +2495,7 @@ fn native_effects() {
     let sig = "(f: Unit -w-> Int ! <Tick>) : Int";
     let clauses = vec![("tick", "u", "k", resume("k", "()"))];
     let run = |body| {
-        let h = handler("Tick", ("x", a("x")), clauses.clone());
+        let h = handler("Tick", ("z", a("z")), clauses.clone());
         let_t("h", W, Some(hnd("Tick")), h, handle(body, "h"))
     };
     let call = || prim_at("run", &[], &[row(&["Tick"], None)], &["f"]);
@@ -2591,15 +2886,19 @@ fn declarations_and_main() {
         p.defs.retain(|d| d.id.as_str() != "main")
     });
     let cap = |c: &str| Param {
-        name: Some(id("c")),
+        name: Some(id(&c.to_lowercase())),
         m: W,
         ty: Type::Cap(id(c)),
     };
     case("capabilities", OK, &|p| {
         t(p, &|d| d.params = vec![cap("FS"), cap("Console")], "main")
     });
+    let again = Param {
+        name: Some(id("again")),
+        ..cap("FS")
+    };
     case("the same twice", "E-209", &|p| {
-        t(p, &|d| d.params = vec![cap("FS"), cap("FS")], "main")
+        t(p, &|d| d.params = vec![cap("FS"), again.clone()], "main")
     });
     case("an empty parameter list", "E-209", &|p| {
         t(p, &|d| d.params.clear(), "main")
