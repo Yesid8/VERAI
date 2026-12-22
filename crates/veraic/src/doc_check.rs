@@ -1,7 +1,7 @@
 //! `veraic doc-check` (D23, regression RV-16): the specification is the source, and the code
 //! mirrors it.
 //!
-//! Two checks, on the Markdown files of a specification directory (docs/spec/verai-5.1/), which
+//! Three checks, on the Markdown files of a specification directory (docs/spec/verai-5.1/), which
 //! together are one document:
 //!
 //! 1. **Mirrors.** Every table that a crate mirrors equals the document. At stage 0 these are
@@ -32,6 +32,11 @@
 //!    E-304 are not used`; `DT-1 of 5.0 ... is retired`; `5.0's "(S-Ref) via (R-Sub)" is
 //!    withdrawn`) resolves too: the sentence is its definition. Numbers that name a version
 //!    (`VERAI 4.1`, `5.0`) are not sections.
+//! 3. **Soundness defects.** `SOUNDNESS.md`, at the root of the repository of the specification
+//!    (I.4), has entries `## S-01`, `## S-02`, ... in order. Each has a line `- State: ` with `open`
+//!    or `fixed`, and a line `- Regression: ` with a list of regressions that exist: rows of H.8, or
+//!    `path::name` for a test function `name` of a file of the repository. Its references are checked
+//!    as those of the document.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -54,7 +59,7 @@ struct File {
     text: String,
 }
 
-/// Runs both checks on the specification in `dir`. `Err` when it cannot be read.
+/// Runs the three checks on the specification in `dir`. `Err` when it cannot be read.
 pub fn check(dir: &Path) -> Result<Vec<Problem>, String> {
     let mut names: Vec<PathBuf> = std::fs::read_dir(dir)
         .map_err(|e| format!("cannot read {}: {e}", dir.display()))?
@@ -77,8 +82,102 @@ pub fn check(dir: &Path) -> Result<Vec<Problem>, String> {
         return Err(format!("{} holds no Markdown file", dir.display()));
     }
     let mut problems = mirrors(&files);
-    problems.extend(references(&files));
+    let defined = definitions(&files);
+    problems.extend(references(&files, &defined));
+    // The specification is in docs/spec/verai-5.1/ (H.1).
+    let root = dir.join("../../..");
+    let path = root.join(SOUNDNESS);
+    let name = format!("../../../{SOUNDNESS}");
+    match std::fs::read_to_string(&path) {
+        Err(e) => problems.push(Problem {
+            file: name,
+            line: 0,
+            msg: format!("cannot be read: {e}"),
+        }),
+        Ok(text) => {
+            let text = text.replace("\r\n", "\n");
+            let file = File { name, path, text };
+            problems.extend(soundness(&file, &files, &root));
+            problems.extend(references(std::slice::from_ref(&file), &defined));
+        }
+    }
     Ok(problems)
+}
+
+// ---- soundness defects --------------------------------------------------------------------------
+
+/// The record of soundness defects (I.4), at the root of the repository.
+const SOUNDNESS: &str = "SOUNDNESS.md";
+
+/// What is wrong with the entries of the record.
+fn soundness(record: &File, spec: &[File], root: &Path) -> Vec<Problem> {
+    let h8 = section(spec, "H.8").map_or("", |s| s.2);
+    let mut out = Vec::new();
+    let mut entries = 0;
+    let mut lines = record.text.lines().enumerate().peekable();
+    while let Some((n, line)) = lines.next() {
+        let Some(heading) = line.strip_prefix("## ") else {
+            continue;
+        };
+        entries += 1;
+        let id = format!("S-{entries:02}");
+        let mut wrong = |line: usize, msg: String| out.push(problem(record, line + 1, msg));
+        if heading.split_whitespace().next() != Some(id.as_str()) {
+            wrong(
+                n,
+                format!("the entry after S-{:02} is not {id}", entries - 1),
+            );
+        }
+        let (mut state, mut regression) = (None, None);
+        while let Some((n, line)) = lines.next_if(|(_, l)| !l.starts_with("## ")) {
+            if let Some(s) = line.strip_prefix("- State: ") {
+                state = Some((n, s));
+            } else if let Some(s) = line.strip_prefix("- Regression: ") {
+                regression = Some((n, s));
+            }
+        }
+        match state {
+            None => wrong(n, format!("{id} has no state")),
+            Some((n, s)) if !matches!(s.split_whitespace().next(), Some("open" | "fixed")) => {
+                wrong(
+                    n,
+                    format!("the state of {id} is neither `open` nor `fixed`"),
+                );
+            }
+            Some(_) => {}
+        }
+        let Some((n, list)) = regression else {
+            wrong(n, format!("{id} names no regression"));
+            continue;
+        };
+        for r in list.split(',').map(str::trim) {
+            let exists = match r.split_once("::") {
+                Some((path, name)) => has_test(&root.join(path), name),
+                None => is_test(r) && h8.lines().any(|l| l.starts_with(&format!("| {r} |"))),
+            };
+            if !exists {
+                wrong(n, format!("the regression `{r}` of {id} does not exist"));
+            }
+        }
+    }
+    if entries == 0 {
+        out.push(problem(record, 1, "the record has no entry"));
+    }
+    out
+}
+
+/// Whether the Rust file at `path` has a test function `name`.
+fn has_test(path: &Path, name: &str) -> bool {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut test = false;
+    for line in text.lines().map(str::trim) {
+        if test && line.starts_with(&format!("fn {name}(")) {
+            return true;
+        }
+        // Other attributes and comments may stand between `#[test]` and the function.
+        test = line == "#[test]" || (test && (line.starts_with('#') || line.starts_with("//")));
+    }
+    false
 }
 
 // ---- mirrors ------------------------------------------------------------------------------------
@@ -649,8 +748,8 @@ fn definitions(files: &[File]) -> Defined {
     d
 }
 
-fn references(files: &[File]) -> Vec<Problem> {
-    let defined = definitions(files);
+/// The references of `files` that `defined` does not resolve.
+fn references(files: &[File], defined: &Defined) -> Vec<Problem> {
     let mut out = Vec::new();
     for f in files {
         let mut in_block = false;

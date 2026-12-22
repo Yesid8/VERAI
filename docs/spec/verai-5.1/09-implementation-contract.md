@@ -17,7 +17,7 @@ This annex is written to be executed by contributors working in small pieces, hu
 
 ```
 verai/
-  CLAUDE.md  CONTRIBUTING.md  DECISIONS.md  STATUS.md  verai.lock
+  CLAUDE.md  CONTRIBUTING.md  DECISIONS.md  SOUNDNESS.md  STATUS.md  verai.lock
   crates/verai-syntax     lexer, recursive-descent parser, surface AST with spans, pretty-printer,
                           extension points (H.3). No semantic knowledge.
   crates/verai-core       core AST of 2.1 (A-normal form, holes), substitution, named printing.
@@ -196,6 +196,7 @@ A session is a persistent checker state: the program text, its elaborated core, 
 | PT-3 | Usage maps respect the semiring and lattice laws under random context splits. |
 | PT-4 | Generated accepted programs that use affine types, one-shot and multishot effects never reach `trap(E-902)`; and each of a fixed set of seeded double-use mutations of an accepted program is rejected (a probe of Theorem 3.6). |
 | PT-5 | In a TCLP session driven by random admissible fillings, the session-state judgement holds after every Commit. |
+| PT-6 | In every session of PT-5 that reaches Done, the final program has the declarations of the GenerationRequest, in the same order, each with the same signature, contract and `decreases` measure (Theorem 5.5). |
 
 **Differential and fuzz tests.**
 
@@ -242,7 +243,7 @@ DT-1 of 5.0 compared two evaluators and is retired with the big-step evaluator (
 | RV-13 | In `(?a, ?b)` with a once-only variable in scope, only the focus is offered it; a filling of the second hole that uses it after the first consumed it is rejected. |
 | RV-14 | With alternatives off, no CheckReply carries any; with them on, every alternative returned passes the checker, and none is deeper than one node. |
 | RV-15 | The C-1 harness refuses to run unless all five arms are configured, hidden tests are present, and the protocol hash matches the pinned value. |
-| RV-16 | `veraic doc-check` is green: every mirrored table equals the document, and every reference in the specification to a section, rule, theorem, test, regression or diagnostic code resolves to a definition in it. |
+| RV-16 | `veraic doc-check` is green: every mirrored table equals the document, and every reference in the specification to a section, rule, theorem, test, regression or diagnostic code resolves to a definition in it; and every entry of `SOUNDNESS.md` has a state and names a regression that exists: a row of H.8 or a test function of the repository. |
 | RV-17 | `Ref {v: Int \| v > 0}` is not a subtype of `Ref {v: Int \| v >= 0}`: E-401. |
 | RV-18 | DT-2 is green in the form stated above. |
 | RV-19 | `let x:0 = e in ...` with e a call to a non-total function is E-309. |
@@ -276,6 +277,7 @@ A conflict is a deliverable: DECISIONS.md entry, flag in STATUS.md.
 
 ## Hard rules
 - Never weaken, delete or special-case a failing test.
+- A soundness defect gets an entry in SOUNDNESS.md, with a regression, in the pull request that repairs it.
 - testsuite/audit/F-01..F-10 and testsuite/review/RV-01..RV-22 may only be strengthened.
 - A PT-4 counterexample (trap E-902 on an accepted program) is stop-the-line: it is a hole in the type system.
 - Never complete a spec table in code. Change the spec first; `veraic doc-check` must pass.

@@ -627,3 +627,30 @@ Alternatives considered: keeping the grammar and suggesting parentheses in a dia
 still not mean what it looks like); suffixes after every argument (`do E.op ().body` and `do E.op (r).body`
 would change, and AURA programs put the argument in parentheses to end it there).
 Spec sections affected: A.4, A.6 (nesting limit).
+
+## D-021 (2026-12-21) — Threat model, record of soundness defects, and contract preservation
+Issue #43: proposals P1 and P2 of docs/reviews/Revision_Rattle_y_VERAI_5_1.md. Approved in advance by the
+owners.
+1. **Section 1.7** says what an accepted verdict guarantees, what is trusted, who the adversary is and what
+   is not claimed. It gathers what 1.3, 1.5, 4.7, H.5 and H.6 said apart.
+2. **`SOUNDNESS.md`** is an append-only list of the soundness defects found, each with its state and its
+   regression (I.4). It starts with the seven that the review of 5.0 found and the one of D-018, point 9.
+   The report of the audit of 4.1 is not in this repository, so its findings are not described there.
+   `veraic doc-check` checks that each entry has a state and names a regression that exists: a row of H.8 or
+   a test function (RV-16). That a regression exists does not mean that it is green: STATUS.md says that.
+3. **Claim V6 and Theorem 5.5.** In a session that reaches Done, every declaration keeps the signature, the
+   contract and the `decreases` measure of the GenerationRequest. It follows from the grammar, because a
+   hole is an expression and only the body of a `def` holds expressions. PT-6 will check it at stage 4, on
+   the sessions of PT-5.
+Two limits that the proposals did not state are written in 1.7, because the claims would otherwise say more
+than they do:
+- The elaborator is outside the trusted base because the core checker checks what it produces. That check
+  does not see a contract that the elaborator read wrongly; tests do.
+- V6 is about the text of a contract. If the contract names a total function whose body has a hole, the
+  model writes part of what the contract means.
+Checked by: crates/veraic/tests/doc_check.rs, which plants faults in a copy of SOUNDNESS.md and of the test
+it names.
+Alternatives considered: a new regression RV-23 in place of PT-6 (the RV regressions are the findings of the
+review of 5.0, and this is a property of random sessions, as PT-5); requiring that the regression of a
+`fixed` entry be green (seven of the eight need the checker, which does not exist yet).
+Spec sections affected: 1.1, 1.3, 1.7 (new), 5.2, D.5, H.1, H.8 (PT-6, RV-16), H.10, I.2 (stage 4), I.4.

@@ -43,6 +43,8 @@ Invariants, machine-checked in the server: **I-1** a Commit is accepted only in 
 
 **Theorem 5.4 (session soundness).** Every reachable session state is a session state in the sense of Definition 5.1, and a session that reaches Done has an empty hole context and a program accepted by the checker. Argument: induction on protocol steps, using Lemma 5.3 at each Commit. D.5.
 
+**Theorem 5.5 (contract preservation).** In a session that reaches Done, the final program has the declarations of the program in the GenerationRequest, in the same order, each with the same signature, contract and `decreases` measure. Only the bodies of its definitions can differ, and only where the request had a hole. Argument: a hole is an expression, and the grammar admits expressions only in the body of a `def` (A.2, A.4), so a Commit replaces part of a body and nothing else; induction on protocol steps. D.5.
+
 The server is trusted and the client is not: a term the client asks to commit is the term the server checked, identified by the server, never by a client-supplied hash.
 
 ## 5.3 Alternatives (optional)

@@ -23,7 +23,7 @@ VERAI is a small functional language in which three things usually left to tests
 
 | File | Contains | Sections | Load it when |
 |---|---|---|---|
-| `00-decisions-and-product.md` | Why 5.1; review findings RV-01..RV-22; decisions D1..D25; consequences for AURA; product thesis; claims V1..V5; non-claims; removed features | Part 0 (0.x), Part I (1.x) | First, always. Any question of scope or "is this claimed?" |
+| `00-decisions-and-product.md` | Why 5.1; review findings RV-01..RV-22; decisions D1..D25; consequences for AURA; product thesis; claims V1..V6; non-claims; removed features; threat model and trusted base | Part 0 (0.x), Part I (1.x) | First, always. Any question of scope or "is this claimed?" |
 | `01-core-calculus.md` | Core syntax; multiplicities and usage ceilings; functions, let and the multishot gate; data; effects, handlers, continuations; references, capabilities, main; polymorphism; theorem statements | Part II (2.x), Part III (3.x) | Understanding why a rule is the way it is |
 | `02-refinements.md` | phi-0; hypotheses; obligations; total functions, reflection, unfold; lemmas; encoding and solver discipline | Part IV (4.x) | Working on refinements, verai-smt, the totality check |
 | `03-tclp-and-limits.md` | Hole calculus, focus and offered variables; protocol; alternatives; limitations; open problems OP-1..OP-10 | Part V (5.x), Part VI (6.x) | Working on verai-tclp; asking what the language cannot do |

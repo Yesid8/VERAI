@@ -87,7 +87,7 @@ The checker of the next stage is to refuse that program before it runs.
 
 ```
 $ cargo run -q -p veraic -- doc-check
-doc-check: the mirrors of Appendices A, B and P and of F.5 equal docs/spec/verai-5.1, and every reference in it resolves
+doc-check: the mirrors of Appendices A, B and P and of F.5 equal docs/spec/verai-5.1, every reference in it resolves, and every entry of SOUNDNESS.md names a regression that exists
 ```
 
 Running is not checking: a program that uses a file twice, or adds a number to a text, starts today, and
@@ -152,6 +152,7 @@ python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
 | `experiments/` | Where the measurement of stage 5 will go. |
 | `STATUS.md` | The current stage and its exit criteria. |
 | `DECISIONS.md` | The log of decisions, with the alternatives considered. |
+| `SOUNDNESS.md` | Every soundness defect found, with its state and its regression. |
 | `CLAUDE.md`, `KICKOFF_PROMPT.md` | Rules and starting prompt for AI coding agents. |
 
 ## Take part

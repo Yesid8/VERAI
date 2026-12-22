@@ -21,6 +21,7 @@ A conflict is a deliverable: DECISIONS.md entry, flag in STATUS.md.
 
 ## Hard rules
 - Never weaken, delete or special-case a failing test.
+- A soundness defect gets an entry in SOUNDNESS.md, with a regression, in the pull request that repairs it.
 - testsuite/audit/F-01..F-10 and testsuite/review/RV-01..RV-22 may only be strengthened.
 - A PT-4 counterexample (trap E-902 on an accepted program) is stop-the-line: it is a hole in the type system.
 - Never complete a spec table in code. Change the spec first; `veraic doc-check` must pass.
