@@ -276,9 +276,8 @@ impl<'a> Elab<'a> {
                 let (mut scrut, ty) = self.operand(scrut, None, binds);
                 // The field of a record with one field is the variable of the record, which is known by
                 // the type of the record. The patterns need a variable of the type of the field.
-                if infer::fields(self.atom_ty(&scrut).unrefined()).is_some_and(|f| f.len() == 1)
-                    && infer::fields(self.solver.apply(&ty).unrefined()).is_none()
-                {
+                let one = |t: &Type| infer::fields(t.unrefined()).is_some_and(|f| f.len() == 1);
+                if one(&self.atom_ty(&scrut)) && !one(&self.solver.apply(&ty)) {
                     let x = self.fresh();
                     let out = Out::atom(scrut, ty.clone(), at);
                     self.bind_term(x.clone(), None, None, out, None, binds);

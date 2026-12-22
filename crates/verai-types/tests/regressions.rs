@@ -888,6 +888,74 @@ fn s22_an_alias_does_not_capture_what_its_arguments_mention() {
     }
 }
 
+/// S-32: S-22 came back where a type binds the name around the alias, and not a term. Each program is
+/// written with an alias whose binder has one name after another, and with what the alias stands for in
+/// its place, with a name that nothing else has: the verdict is always that one.
+#[test]
+fn s32_the_verdict_does_not_depend_on_the_names_inside_an_alias() {
+    // `X` is the binder and `A` the parameter of the alias.
+    let bodies = [
+        "(X: Int) -> A ! <ST>",
+        "(k: Int, X: Int) -> A ! <ST>",
+        "(X: Int, f: A) -> Unit",
+        "(X: Int) -> (Int) -> A",
+        "(k: Int) -> (X: Int) -> A",
+        "(X: {X: Int | X > 0}) -> A",
+        "({X: Int | X > 0}) -> A",
+    ];
+    // `P[T]` is the alias at T, and `Q[T]` the same with a binder that can be told from all others.
+    let refs = "Ref {v: Int | v = n}";
+    let places = [
+        "def f(n: Int, g: G) : P[R] = g",
+        "def f(g: (n: Int) -> G) : (n: Int) -> P[R] = g",
+        "def f(g: (k: Int) -> G) : (n: Int) -> P[R] = g",
+        "def f(g: (n: Int) -> P[R]) : (m: Int) -> P[Ref {v: Int | v = m}] = g",
+        "def f(g: (n: Int) -> G) : Int = let h: (n: Int) -> P[R] = g in 1",
+        "type Box = Box((n: Int) -> P[R])\ndef f(g: (n: Int) -> G) : Box = Box(g)",
+        "effect E { op : Int -> (n: Int) -> P[R] }
+         def f(g: (n: Int) -> G) : Int = handle let h = do E.op 1 in 1 with handler E {
+           | return(x) => x | op(a, k) => resume k(g) }",
+        "def f(g: (n: Int) -> (z: Int) -> G) : (n: Int) -> (z: Int) -> P[Ref {v: Int | v = n + z}] = g",
+        "def f(g: (n: Int) -> P[G]) : (n: Int) -> P[P[R]] = g",
+        "def f(n: Int, g: (n: Int) -> G) : (n: Int) -> P[R] = g",
+    ];
+    // What `g` gives: the right type, one about the binder of the alias, and one about another number.
+    let given = |body: &str, about: &str| {
+        let r = format!("Ref {{v: Int | v = {about}}}");
+        body.replace('X', "q").replace('A', &r)
+    };
+    let expand = |place: &str, with: &dyn Fn(&str) -> String| {
+        // From the innermost one out.
+        let mut s = place.replace("[R]", &format!("[{refs}]"));
+        while let Some(i) = s.rfind("P[") {
+            let end = i + s[i..].find(']').expect("closed");
+            s = format!("{}{}{}", &s[..i], with(&s[i + 2..end]), &s[end + 1..]);
+        }
+        s
+    };
+    let mut counts = [0, 0];
+    for body in bodies {
+        for place in places {
+            for about in ["n", "q", "0"] {
+                let place = place.replace('G', &given(body, about));
+                let plain = expand(&place, &|t| {
+                    format!("({})", body.replace('X', "q").replace('A', t))
+                });
+                let want = codes(&[&plain]);
+                counts[usize::from(want.is_empty())] += 1;
+                for x in ["q", "n", "m", "v", "z", "g", "f"] {
+                    // `v` is the binder of the refinement in the argument, and `k` that of the alias.
+                    let alias = format!("alias P a = {}", body.replace('X', x).replace('A', "a"));
+                    let used = expand(&place, &|t| format!("P ({t})"));
+                    let src = format!("{alias}\n{used}");
+                    assert_eq!(codes(&[&src]), want, "{src}\n\n{plain}");
+                }
+            }
+        }
+    }
+    assert!(counts[0] >= 60 && counts[1] >= 40, "{counts:?}");
+}
+
 /// S-23: the parameters of two function types that are compared are new names, though a variable in
 /// scope has the name of one.
 #[test]
@@ -929,6 +997,12 @@ fn a_match_on_the_field_of_a_record_with_one_field_has_the_type_of_the_field() {
              def g(z: V Int Str) : Str = match z with | V(_, U(s)) => s | _ => \"z\" end
              def f(r: {p: V Int Str}) : Str =
                match r.p with | V(1, _) => \"one\" | V(_, U(\"a\")) => \"a\" | x => g(x) end",
+            &[],
+        ),
+        (
+            "def f(r: {a: {b: {c: Int, d: Int}}}) : Int = match r.a.b with | (x, y) => x - y end
+             def g(r: {a: {b: Int, c: Int}}) : Int = let (x, y) = r.a in x - y
+             def h(r: {a: {b: Int}}) : Int = match r.a with | x => x.b end",
             &[],
         ),
         (

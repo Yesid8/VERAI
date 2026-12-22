@@ -6,7 +6,7 @@
 //! variable may mention the variables of the place that uses the type, so a binder with one of those
 //! names is renamed first.
 
-use crate::{Atom, Id, NO_NAME, PTerm, Param, Pred, Row, Type};
+use crate::{Atom, Id, PTerm, Param, Pred, Row, Type};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -319,13 +319,15 @@ impl Row {
 
 // ---- equality up to bound names -------------------------------------------------------------------
 
-/// The binders passed so far, on each side, innermost last.
-type Names = Vec<(Id, Id)>;
+/// The binders passed so far, on each side, innermost last. A parameter without a name is `None`, and
+/// nothing refers to it: any name in its place would be one that a type can bind.
+type Names = Vec<(Option<Id>, Option<Id>)>;
 
 fn same_var(x: &Id, y: &Id, names: &Names) -> bool {
-    let bound = names.iter().rev().find(|(a, b)| a == x || b == y);
+    let is = |a: &Option<Id>, x: &Id| a.as_ref() == Some(x);
+    let bound = names.iter().rev().find(|(a, b)| is(a, x) || is(b, y));
     match bound {
-        Some((a, b)) => a == x && b == y,
+        Some((a, b)) => is(a, x) && is(b, y),
         None => x == y,
     }
 }
@@ -366,7 +368,7 @@ fn same_ty(a: &Type, b: &Type, names: &mut Names) -> bool {
             if !same_ty(b1, b2, names) {
                 return false;
             }
-            names.push((x1.clone(), x2.clone()));
+            names.push((Some(x1.clone()), Some(x2.clone())));
             let same = same_pred(p1, p2, names);
             names.pop();
             same
@@ -387,10 +389,7 @@ fn same_ty(a: &Type, b: &Type, names: &mut Names) -> bool {
             let mut same = p1.len() == p2.len() && e1.same(e2);
             for (a, b) in p1.iter().zip(p2) {
                 same = same && a.m == b.m && same_ty(&a.ty, &b.ty, names);
-                // A name that only one side writes is one that the other cannot refer to. No
-                // variable is called `$`, so nothing is equal to it.
-                let name = |p: &Param| p.name.clone().unwrap_or_else(|| Id::new(NO_NAME));
-                names.push((name(a), name(b)));
+                names.push((a.name.clone(), b.name.clone()));
             }
             same = same && same_ty(r1, r2, names);
             names.truncate(depth);
@@ -565,5 +564,56 @@ mod tests {
         };
         assert!(row(&["A", "B", "A"]).same(&row(&["B", "A", "A"])));
         assert!(!row(&["A", "B", "A"]).same(&row(&["B", "B", "A"])));
+    }
+
+    /// S-33: every pair of types `(p: Int, q: Int) -> (r: Int) -> {b: Int | b > y}`, where each name is one of
+    /// three, or there is none. They are the same exactly when `b` and `y` mean the same binder in both, or
+    /// the same free variable: that is found here from their places alone.
+    #[test]
+    fn types_are_the_same_when_their_names_mean_the_same() {
+        let names = [None, Some("x"), Some("$"), Some("_ 1")];
+        let int = Type::Base(verai_syntax::ast::BaseTy::Int);
+        let fun = |ps: &[Option<&str>], ret: Type| Type::Fun {
+            params: ps
+                .iter()
+                .map(|x| Param {
+                    name: x.map(Id::new),
+                    m: crate::Mult::Many,
+                    ty: int.clone(),
+                })
+                .collect(),
+            ret: Arc::new(ret),
+            row: Row::default(),
+        };
+        let mut all = Vec::new();
+        for p in names {
+            for q in names {
+                for r in names {
+                    for b in names.into_iter().flatten() {
+                        for y in names.into_iter().flatten() {
+                            let var = |x| PTerm::Var(Id::new(x));
+                            let pred = Pred::Cmp(verai_syntax::ast::BinOp::Gt, var(b), var(y));
+                            let ret = Type::Refined {
+                                x: Id::new(b),
+                                base: Arc::new(int.clone()),
+                                pred,
+                            };
+                            // The place of the innermost binder of that name, or the name.
+                            let place = [p, q, r, Some(b)].iter().rposition(|x| *x == Some(y));
+                            let means = place.ok_or(y);
+                            all.push((fun(&[p, q], fun(&[r], ret)), means));
+                        }
+                    }
+                }
+            }
+        }
+        let mut same = 0;
+        for (a, x) in &all {
+            for (b, y) in &all {
+                assert_eq!(a.same(b), x == y, "{a:?}\n{b:?}");
+                same += usize::from(x == y);
+            }
+        }
+        assert!(same > 10_000 && all.len() == 576, "{same}");
     }
 }

@@ -1,7 +1,7 @@
 //! The context Gamma (C.1, H.2) and the goals of holes.
 
 use std::collections::{BTreeMap, HashMap};
-use verai_core::{Id, Mult, NO_NAME, Row, RowKind, Type, UNNAMED};
+use verai_core::{Id, Mult, Row, RowKind, Type, UNNAMED};
 
 /// A context: the variables in scope with their multiplicities and types, and the type and row
 /// parameters of the definition. The hypotheses of 4.2 join it at stage 3.
@@ -74,11 +74,11 @@ impl Ctx {
 }
 
 /// True if `x` is a name that the checker makes for itself, which no variable of a program may have (C.1):
-/// a parameter in the comparison of two function types, one that has no name, and `$` for one that has no
-/// name where two types must be equal. A free name of a well-formed type is always in the context, so to
+/// a parameter in the comparison of two function types, and one that has no name. `$` was one, and stays
+/// refused: no name of the source is `$`. A free name of a well-formed type is always in the context, so to
 /// keep these names out of it is enough.
 pub(crate) fn is_reserved(x: &Id) -> bool {
-    x.as_str() == NO_NAME || x.as_str().starts_with(COMPARED) || x.as_str().starts_with(UNNAMED)
+    x.as_str() == "$" || x.as_str().starts_with(COMPARED) || x.as_str().starts_with(UNNAMED)
 }
 
 /// What the names of parameters that are compared begin with.

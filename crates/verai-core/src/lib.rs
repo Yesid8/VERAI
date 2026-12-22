@@ -62,12 +62,9 @@ impl Id {
     }
 }
 
-/// What the names begin with that the checker makes for parameters without one (C.1). Neither this
-/// nor [`NO_NAME`] is the name of a variable of an accepted program.
+/// What the names begin with that the checker makes for parameters without one (C.1). No variable of an
+/// accepted program has such a name.
 pub const UNNAMED: &str = "_ ";
-
-/// What stands for a parameter without a name where two types are compared.
-pub const NO_NAME: &str = "$";
 
 impl fmt::Display for Id {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

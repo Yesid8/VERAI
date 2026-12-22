@@ -168,7 +168,8 @@ impl<'a> Elab<'a> {
     /// scope has it, or one of the place that uses an alias: an argument of the alias may mention it.
     fn ty_binder(&mut self, name: &str, ty: &Type) -> Id {
         let mut id = Id::new(name);
-        if self.scope.has_id(&id) || self.hidden.iter().any(|s| s.has_id(&id)) {
+        // `unique` counts the names of the binders of terms, and one that a type binds may be taken too.
+        while self.scope.has_id(&id) || self.hidden.iter().any(|s| s.has_id(&id)) {
             id = self.unique(name);
         }
         self.scope.push(name, id.clone());

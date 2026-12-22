@@ -1016,3 +1016,54 @@ fn s27_a_digest_tells_a_variable_from_a_definition() {
     assert_ne!(a.digest(), c.digest());
     assert_eq!(a.digest(), a.clone().digest());
 }
+
+/// S-33: S-26 came back for a name that a type binds, which is never in the context. A parameter called `$` was
+/// taken for one without a name, so `r`, above 100, was 6.
+#[test]
+fn s33_a_parameter_without_a_name_is_no_name_at_all() {
+    let above = |y: Atom| {
+        let v = PTerm::Var(Id::new("v"));
+        let y = match y {
+            Atom::Var(y) => PTerm::Var(y),
+            _ => PTerm::Lit(Lit::Int(100.into())),
+        };
+        Type::Refined {
+            x: Id::new("v"),
+            base: Arc::new(INT),
+            pred: Pred::Cmp(BinOp::Gt, v, y),
+        }
+    };
+    let fun = |a: Option<&str>, b: Option<&str>, y: &str| Type::Fun {
+        params: [a, b]
+            .map(|x| Param {
+                name: x.map(Id::new),
+                m: Mult::Many,
+                ty: INT,
+            })
+            .to_vec(),
+        ret: Arc::new(above(var(y))),
+        row: Row::default(),
+    };
+    let cell = |t: Type| Type::RefCell(Arc::new(t));
+    let base = verai_elab::program("", &["def f(a: Int) : Unit = ()\ndef main() : Unit = ()"]);
+    let base = base.expect("a program").program;
+    for x in ["$", "b", "_ 1", "parameter 1", "parameter 2"] {
+        // A cell with a function that gives something above its second argument, where one that gives
+        // something above its first is expected.
+        let is = fun(Some("a"), Some(x), x);
+        for other in [None, Some("_"), Some("c")] {
+            let wanted = fun(Some(x), other, x);
+            assert!(!is.same(&wanted) && !wanted.same(&is), "{x}, {other:?}");
+            let right = fun(other, Some("d"), "d");
+            assert!(is.same(&right) && right.same(&is), "{x}, {other:?}");
+            for (wanted, want) in [(wanted, "E-401"), (right, "")] {
+                let mut p = base.clone();
+                let params = vec![param("r", Mult::Many, cell(is.clone()))];
+                redefine(&mut p, "f", params, cell(wanted), arc(at(var("r"))));
+                let found =
+                    check_program(&p).map_or_else(|ds| ds[0].code().to_string(), |_| "".into());
+                assert_eq!(found, want, "{x}, {other:?}");
+            }
+        }
+    }
+}
