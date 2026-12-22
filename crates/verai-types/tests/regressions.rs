@@ -645,3 +645,37 @@ fn a_clause_that_settles_the_row_of_its_handler_is_not_overruled() {
         (&program(pure, "print(\"p\", c); pure(k)"), &["E-403"]),
     ]);
 }
+
+/// A clause that resumes its `k` inside another `handle` performs together the row of its own handler, not
+/// known yet, and the other effects. A label was counted twice: E-403, or E-903 from the core checker. Found
+/// by the audit AT-1, round 2.
+#[test]
+fn a_handler_inside_a_clause_counts_the_effects_of_the_clause_once() {
+    let effects = "effect Ask { ask : Int -> Int }\neffect Cnt { tick : Unit -> Unit }\n\
+        multishot effect Amb { flip : Unit -> Bool }\n";
+    let prints = format!(
+        "{effects}def f(c: Cap[Console]) : Int ! ROW =
+          handle do Ask.ask 1 with handler Ask {{
+            | return(x) => x
+            | ask(n, k) => handle resume k(n) with handler Cnt {{
+                | return(y) => print(\"a\", c); y
+                | tick(u, j) => resume j(())
+              }}
+          }}"
+    );
+    let flips = format!(
+        "{effects}def f() : Int ! <Amb> =
+          handle (handle 0 with handler Amb {{
+            | return(y) => 1
+            | flip(y, kk) => (handle 0 with handler Ask {{
+                | return(x) => resume kk(true)
+                | ask(a, j) => let z = do Amb.flip () in resume kk(true)
+              }})
+          }}) with handler Amb {{ | return(f) => 0 | flip(x, k) => 0 }}"
+    );
+    check(&[
+        (&prints.replace("ROW", "<IO>"), &NONE),
+        (&prints.replace("ROW", "<>"), &["E-403"]),
+        (&flips, &NONE),
+    ]);
+}

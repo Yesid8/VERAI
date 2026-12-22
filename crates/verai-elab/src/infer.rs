@@ -873,6 +873,26 @@ impl Elab<'_> {
         (out, self.performed.pop().unwrap_or_default())
     }
 
+    /// A clause that performs `rows` together: if one of them is that of its own handler, not known yet, as
+    /// `resume k(..)` has it, that row contains the others. Said now, because `<IO | r>` would count `IO`
+    /// twice when `r` turns out to be `<IO>`.
+    pub(crate) fn settle_clauses(&mut self, rows: &[Row], at: Span) -> Result<(), Diag> {
+        self.solver.rows.at = at;
+        for eps in self.clause_rows.clone() {
+            let tail = |s: &Self, r: &Row| s.solver.rows.open(&s.solver.rows.apply(r));
+            let own = tail(self, &eps);
+            if own.is_none() || !rows.iter().any(|r| tail(self, r) == own) {
+                continue;
+            }
+            for r in rows {
+                if tail(self, r).is_none() {
+                    self.solver.rows.contain(&eps, r)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The least row that contains `rows`, without the unknown `own`, which is that row itself.
     /// `report` is a place to report that no row contains them all; without it, that was reported.
     pub(crate) fn total(&mut self, rows: Vec<Row>, own: Option<&Id>, report: Option<Span>) -> Row {

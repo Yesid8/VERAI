@@ -131,3 +131,22 @@ fn a_warning_does_not_change_the_exit_status() {
         assert_eq!(o.status.code(), Some(0), "{err}");
     }
 }
+
+/// A type a thousand and more levels deep needs more stack than the system gives to a program, even to drop
+/// it. Found by the audit AT-1, round 2.
+#[test]
+fn a_long_chain_of_aliases_does_not_exhaust_the_stack() {
+    let n = 2000;
+    let mut src = "alias A0 = Int\n".to_string();
+    for i in 1..=n {
+        src += &format!("alias A{i} = (x: Int) -> A{}\n", i - 1);
+    }
+    src += &format!("def f(x: A{n}) : A{n} = x\ndef main() : Unit = ()\n");
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("aliases.verai");
+    std::fs::write(&file, src).expect("cannot write a file");
+    let o = veraic(
+        "examples",
+        &["check", file.to_str().expect("a path in UTF-8")],
+    );
+    assert_eq!((text(&o.stderr).as_str(), o.status.code()), ("", Some(0)));
+}

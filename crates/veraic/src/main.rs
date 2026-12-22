@@ -44,8 +44,16 @@ const LATER: [&str; 2] = ["vc", "tclp-serve"];
 const SPEC_DIR: &str = "docs/spec/verai-5.1";
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    run(&args)
+    // The types of a program can be thousands of levels deep, once its aliases are expanded, and the stack
+    // that the system gives is too small to drop them.
+    let command = || run(&std::env::args().skip(1).collect::<Vec<String>>());
+    let big = std::thread::Builder::new().stack_size(verai_elab::STACK_SIZE);
+    let thread = big.spawn(command).map(std::thread::JoinHandle::join);
+    match thread {
+        Ok(Ok(code)) => code,
+        Ok(Err(_)) => ExitCode::from(101),
+        Err(_) => command(),
+    }
 }
 
 fn misuse(msg: &str) -> ExitCode {

@@ -32,8 +32,9 @@ use verai_core::{
 };
 use verai_syntax::ast::{self, DeclKind, Name, TParamKind};
 use verai_syntax::{Code, Diag, FileId, Group, Program, Span, on_stack, parse_source};
+pub use verai_types::STACK_SIZE;
 use verai_types::rows::{leq, not_permitted};
-use verai_types::{Checked, Datas, STACK_SIZE, Scheme, check_program, main_signature};
+use verai_types::{Checked, Datas, Scheme, check_program, main_signature};
 
 /// The prelude of P.1, which every program starts with.
 pub const PRELUDE: &str = include_str!("../../../prelude/prelude.verai");
@@ -266,6 +267,9 @@ struct Elab<'a> {
     performed: Vec<Vec<Row>>,
     /// The rows that could not be compared yet: performed, expected, and where.
     waiting: Vec<(Row, Row, Span)>,
+    /// The rows of the handlers whose clauses perform what is being elaborated, the innermost last. A
+    /// function begins without any, because nothing says that a clause calls it.
+    clause_rows: Vec<Row>,
     /// The types compared with `=`, and where.
     compared: Vec<(Type, Span)>,
     /// The types of the results of `e1` in `e1; e2`, and where (W-310).
@@ -323,6 +327,7 @@ impl<'a> Elab<'a> {
             allowed: None,
             performed: Vec::new(),
             waiting: Vec::new(),
+            clause_rows: Vec::new(),
             compared: Vec::new(),
             dropped: Vec::new(),
             unsettled: HashMap::new(),

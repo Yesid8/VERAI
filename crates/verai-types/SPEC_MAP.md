@@ -15,7 +15,7 @@ Each public item and the part of VERAI 5.1 it implements (H.9).
 | `Env`, `Scheme` | the environment G of C.1; the schemes of (Def) |
 | `Datas`, `Datas::fits`, `ceil`, `is_primitive`, `no_equality` | Definition 2.2; `m fits t` (2.2, C.1); Definition 4.1; the types that have `=` |
 | `rows::leq`, `join`, `with`, `without`, `not_permitted` | B.5: subsumption, and what (Handle) removes |
-| `rows::RowSubst`, `row_unify`, `row_leq` | B.5: unification, kinds, E-403, E-404 and E-407 |
+| `rows::RowSubst`, `RowSubst::contain`, `row_unify`, `row_leq` | B.5: unification, kinds, E-403, E-404 and E-407 |
 | `STACK_SIZE` | none: the stack that the checker and the elaborator run on |
 
 Not here yet: obligations and 4.4 (stage 3), Definition 5.2 (stage 4).
