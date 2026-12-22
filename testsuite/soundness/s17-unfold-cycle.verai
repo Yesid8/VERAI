@@ -1,0 +1,15 @@
+-- S-17 (SOUNDNESS.md): `lie` unfolds f, and f calls `lie`. The equation f(n) = f(n) + 1 then proves that f ends.
+-- STAGE: 3
+-- EXPECTED: E-507
+-- UNCHECKED: E-904
+
+total def f(n: Int) : Int decreases n =
+  let _ = lie(n) in
+  let r = f(n) in
+  r + 1
+
+total def lie(n: Int) : {u: Unit | false} =
+  unfold f(n);
+  ()
+
+def run() : Int = lie(0); 1 / 0

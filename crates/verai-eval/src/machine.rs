@@ -4,6 +4,7 @@
 //! instead, which H.5 permits (DECISIONS.md D-018): a configuration is a term with the environment
 //! that closes it, or a value, and a frame stack. Each step below names the rule that it is.
 
+use crate::given::{Declared, once_only};
 use crate::host::{Host, HostAction, PrimResult, Suspended};
 use crate::kont::{Kont, Top};
 use crate::memory;
@@ -13,7 +14,7 @@ use crate::world::World;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
-use verai_core::{Arm, Atom, CorePat, Id, Lit, Param, PrimOp, Program, Term, TermKind};
+use verai_core::{Arm, Atom, CorePat, Id, Lit, Param, PrimOp, Program, Row, Term, TermKind, Type};
 use verai_syntax::ast::DeclKind;
 use verai_syntax::{Code, Diag, FileId, Span, parse_source};
 
@@ -85,17 +86,26 @@ pub enum Outcome {
     Parked(Suspended),
 }
 
-/// The store: the content of each location.
-#[derive(Debug, Default)]
+/// The store: the content of each location. Only a machine makes one, so a host cannot put another in
+/// its place.
+#[derive(Debug)]
 pub struct Store(Vec<Value>);
 
 impl Store {
+    pub(crate) fn new() -> Store {
+        Store(Vec::new())
+    }
+
     fn size(&self) -> usize {
         self.0.capacity() * size_of::<Value>()
     }
 
-    /// A new location that holds `v`.
-    pub fn new_location(&mut self, v: Value) -> Value {
+    /// A new location that holds `v`. `None` if `v` can be used once: a location holds no such value.
+    pub fn new_location(&mut self, v: Value) -> Option<Value> {
+        (!once_only(&v)).then(|| self.allocate(v))
+    }
+
+    pub(crate) fn allocate(&mut self, v: Value) -> Value {
         self.0.push(v);
         Value::Loc(self.0.len() - 1)
     }
@@ -108,9 +118,14 @@ impl Store {
         }
     }
 
-    /// Makes `loc` hold `v`. False if it is not a location of this store.
+    /// Makes `loc` hold `v`. False if it is not a location of this store, or if `v` can be used once.
     #[must_use]
     pub fn put(&mut self, loc: &Value, v: Value) -> bool {
+        !once_only(&v) && self.write(loc, v)
+    }
+
+    #[must_use]
+    pub(crate) fn write(&mut self, loc: &Value, v: Value) -> bool {
         let Value::Loc(n) = loc else { return false };
         match self.0.get_mut(*n) {
             Some(slot) => {
@@ -125,6 +140,7 @@ impl Store {
 /// A definition as a call needs it.
 struct Def {
     params: Vec<Param>,
+    row: Row,
     body: Arc<Term>,
 }
 
@@ -143,6 +159,10 @@ pub struct Machine<'a> {
     multishot: HashSet<Id>,
     /// The effects that the host handles.
     host_effects: HashSet<String>,
+    /// The types of what the host gives.
+    declared: Declared,
+    /// What a suspended run and the machine that it is from share.
+    id: Rc<()>,
     entry: Result<Vec<Value>, Diag>,
     store: Store,
     tags: Tags,
@@ -180,9 +200,9 @@ impl<'a> Machine<'a> {
             }
         }
         let defs = program.defs.iter().map(|d| {
-            let params = d.params.clone();
+            let (params, row) = (d.params.clone(), d.row.clone());
             let body = d.body.clone();
-            (d.id.clone(), Rc::new(Def { params, body }))
+            (d.id.clone(), Rc::new(Def { params, row, body }))
         });
         let affine = program.datas.iter().filter(|d| d.affine);
         let ctors = affine.flat_map(|d| d.ctors.iter().flatten());
@@ -193,8 +213,10 @@ impl<'a> Machine<'a> {
             multishot: multishot.map(|e| e.label.clone()).collect(),
             entry: entry(program),
             host_effects,
-            store: Store::default(),
-            tags: Tags::default(),
+            declared: Declared::new(program),
+            id: Rc::new(()),
+            store: Store::new(),
+            tags: Tags::new(),
             host,
             world,
             limit: DEFAULT_LIMIT,
@@ -224,9 +246,13 @@ impl<'a> Machine<'a> {
         Ok(self.call("main", args))
     }
 
-    /// Calls the definition `def`.
+    /// Starts a run of the definition `def`, with an empty stack. The row of `def` is closed and contained
+    /// in P (H.5): no handler is around it.
     pub fn call(&mut self, def: &str, args: Vec<Value>) -> Outcome {
         let span = Span::point(FileId(0), 0);
+        if let Err(h) = self.can_start(def, &args) {
+            return halted(h, span);
+        }
         match self.enter(&Value::Global(Id::new(def)), args) {
             Ok(c) => self.run(c, Kont::default(), span),
             Err(h) => halted(h, span),
@@ -240,13 +266,50 @@ impl<'a> Machine<'a> {
         self.run(Control::Eval(t, Env::default()), Kont::default(), span)
     }
 
+    fn can_start(&self, def: &str, args: &[Value]) -> Result<(), Halt> {
+        let Some(d) = self.defs.get(&Id::new(def)) else {
+            return Ok(());
+        };
+        let in_p =
+            |l: &&Id| ["IO", "ST"].contains(&l.as_str()) || self.host_effects.contains(l.as_str());
+        let outside = d.row.labels.iter().find(|l| !in_p(l));
+        if let Some(what) = outside.or(d.row.tail.as_ref()) {
+            return broken(format!(
+                "started a run of `{def}`, which performs `{what}`, and nothing handles it"
+            ));
+        }
+        for (p, v) in d.params.iter().zip(args) {
+            self.given(v, Some(&p.ty), || format!("started a run of `{def}` with"))?;
+        }
+        Ok(())
+    }
+
+    /// Checks a value that the host gives at the type `t` (H.5).
+    fn given(&self, v: &Value, t: Option<&Type>, who: impl Fn() -> String) -> Result<(), Halt> {
+        let found = t.map_or(Ok(()), |t| self.declared.check(v, t, self.store.0.len()));
+        found.or_else(|what| broken(format!("{} {what}", who())))
+    }
+
     /// Goes on with a run that the host parked, with `v` as the result of its operation. A run can
-    /// go on at most once (H.5); a second time is the trap E-902.
+    /// go on at most once (H.5); a second time is the trap E-902. It goes on in the machine that it is
+    /// from, which has its store.
     pub fn resume(&mut self, s: Suspended, v: Value) -> Outcome {
-        if !self.tags.consume(&s.tag) {
+        if !s.tag.is_live() {
             let msg = "a run that the host suspended is resumed twice";
             return Outcome::Trap(Diag::new(Code::E902, s.span, msg));
         }
+        let (effect, op) = &s.op;
+        let ready = if Rc::ptr_eq(&s.machine, &self.id) {
+            let t = self.declared.op(effect, op);
+            self.given(&v, t, || format!("answered `{effect}.{op}` with"))
+        } else {
+            broken("resumed a run in another machine")
+        };
+        if let Err(h) = ready {
+            return halted(h, s.span);
+        }
+        // It is live, so this is the one time.
+        let _ = self.tags.consume(&s.tag);
         self.run(Control::Return(v), s.kont, s.span)
     }
 
@@ -384,7 +447,7 @@ impl<'a> Machine<'a> {
             }
             TermKind::New(a) => {
                 let v = atom(a, &env)?;
-                self.store.new_location(v)
+                self.store.allocate(v)
             }
             TermKind::Get(l) => {
                 let l = atom(l, &env)?;
@@ -398,7 +461,7 @@ impl<'a> Machine<'a> {
             }
             TermKind::Put(l, v) => {
                 let l = atom(l, &env)?;
-                if !self.store.put(&l, atom(v, &env)?) {
+                if !self.store.write(&l, atom(v, &env)?) {
                     let l = l.describe();
                     return stuck(format!("`put` needs a reference, and this is {l}"));
                 }
@@ -453,7 +516,14 @@ impl<'a> Machine<'a> {
             return prims::named(p, id, args, self.world, &mut self.tags);
         }
         match self.host.prim(id, args, &mut self.store, &mut self.tags) {
-            PrimResult::Value(v) => Ok(v),
+            PrimResult::Value(v) => {
+                let t = self.declared.prim(id);
+                self.given(&v, t, || format!("gave, for the primitive `{id}`,"))?;
+                Ok(v)
+            }
+            PrimResult::Trap(Code::E901) if !self.declared.acts(id) => broken(format!(
+                "answered E-901 for the primitive `{id}`, which has no label in its row"
+            )),
             PrimResult::Trap(code) => {
                 let msg = format!("the primitive `{id}` of the host failed");
                 Err(Halt::Trap(code, msg))
@@ -527,26 +597,40 @@ impl<'a> Machine<'a> {
         }
         let kont = std::mem::take(kont);
         let tag = self.tags.fresh();
-        let s = Suspended { kont, tag, span };
         // A copy, so that the host can answer at once. Both share the tag: only one can go on.
         let copy = Suspended {
-            kont: s.kont.clone(),
-            tag: s.tag.clone(),
+            kont: kont.clone(),
+            tag: tag.clone(),
             span,
+            machine: self.id.clone(),
+            op: (effect.clone(), op.clone()),
         };
-        match self.host.handle(effect, op, v, copy) {
-            HostAction::Resume(v) if self.tags.consume(&s.tag) => Ok(Performed::Resumed(v, s.kont)),
+        match self.host.handle(effect, op, v, copy, &mut self.tags) {
+            HostAction::Resume(v) if self.tags.consume(&tag) => {
+                let t = self.declared.op(effect, op);
+                self.given(&v, t, || format!("answered `{effect}.{op}` with"))?;
+                Ok(Performed::Resumed(v, kont))
+            }
             HostAction::Resume(_) => {
                 let msg = "a run that the host suspended is resumed twice";
                 Err(Halt::Trap(Code::E902, msg.into()))
             }
-            HostAction::Park(s) => Ok(Performed::Parked(s)),
+            HostAction::Park(s) if s.tag.same(&tag) => Ok(Performed::Parked(s)),
+            HostAction::Park(_) => broken(format!(
+                "parked another run than the one that performs `{effect}.{op}`"
+            )),
             HostAction::Trap(code) => {
                 let msg = format!("the host's handler of `{effect}.{op}` failed");
                 Err(Halt::Trap(code, msg))
             }
         }
     }
+}
+
+/// The host did what H.5 does not permit.
+fn broken<T>(what: impl std::fmt::Display) -> Result<T, Halt> {
+    let msg = format!("the host broke the rule of H.5: it {what}");
+    Err(Halt::Trap(Code::E903, msg))
 }
 
 /// What came of an operation.

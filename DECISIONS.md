@@ -888,3 +888,38 @@ Repaired in the code after the same round, without a change of the rules: two fa
 correct programs (E-903 for a handler literal whose clause gives `k` to a function, and E-403 or E-903 for a
 handler inside a clause), and a stack that overflowed on a chain of 2,000 aliases. The minor findings are in
 issues #64 and #65.
+
+The audit AT-1, round 3 (five other new subagents, on 2026-12-22): hosts; resources and continuations; the code of
+the core checker; the elaborator and effects; the rules by their letter. The auditors of resources and of the
+elaborator found nothing that AT-1 names, in more than 500,000 generated programs. The other three found S-19,
+S-20 and S-21, and the one who read the rules also found again a defect of the rules for stage 3 (`unfold` in what
+proves that a function ends), which has its own pull request. From here on the owner left the repairs to the implementer, with
+the rule to reject too much rather than too little and to take the smallest repair.
+29. **The general rule for hosts** (H.5): after each thing that a host does, the configuration is well typed (C.10) and
+    satisfies the invariant of D.6, together with what the host keeps, and the host did only what the row
+    says. The rest of H.5 follows from it, for each way in which a host gives something. Once-only values are counted by
+    their tags, at any depth. What a host keeps and runs later runs with an empty stack, in the same machine, with a
+    closed row contained in P. *Rejected:* a list of conditions only, which is what had the gaps.
+30. **`handle` receives the table of tags**, as `prim` does. *Rejected:* an operation that cannot take or give a once-only
+    value, because AURA's tokens go through native handlers.
+31. **What the interpreter checks of a host** is what costs nothing that grows with the value, and it is E-903. The rest
+    is trust, and 1.7 lists it. *Rejected:* to walk through every value at each call, which makes a loop over a
+    list quadratic; and to say nothing, because a wrong host then fails far from its fault. A definition that
+    `Machine::call` starts must have a closed row in P, so a polymorphic one is not started from outside.
+32. **Unnamed parameters** (S-20): each `_` or missing name stands for a new name, unique in the whole check of a
+    definition and unlike those of the comparison of types, and a message shows it as `_`. *Rejected:* names by
+    position, which are the same in two nested functions; and to refuse such core terms, because the elaborator
+    writes `_` in definitions. DT-2 has a new test that changes only names, and it finds S-20 without
+    the repair.
+33. **A name means one thing** (C.1, S-21): a binder with a name in scope is E-203, and a predicate about `_` is E-501.
+    *Rejected:* rules that rename, which every checker would have to follow. This settles points 4 and 12 of #65.
+34. **Findings that need a host** (H.8, I.2), decided by the owner: from round 4 on they are repaired, and do not keep
+    a stage of VERAI open, because `veraic` has the empty host. AURA's elaborated stage, the first with
+    a host that adds something, does not close without a round of AT-1 on it that finds nothing.
+
+Repaired in the code after round 3, without a change of the rules: two more causes of E-903 in the elaborator, for a function
+value in a clause that resumes its continuation, and for an expression that resumes those of two clauses. What a
+function value in a clause performs now counts for the handler of the clause, also when it is called under a
+handler that takes the effect away. So a few correct programs that were accepted are now E-403 (4 of 27,000
+random ones, where 150 others are now accepted); to write the type of the function avoids it. The minor findings
+are in issues #61, #64 and #65, and #66 is for AURA.

@@ -150,3 +150,57 @@ regressions, F-01 to F-10 of H.8.
   the audit AT-1, round 2.
 - State: fixed in the specification (C.1, 2.7, H.5) and in the code by D-025, point 27
 - Regression: crates/verai-types/tests/regressions.rs::s16_an_effect_that_a_primitive_performs_has_no_handler
+
+## S-17 (2026-12-22) — What proves that a function ends could use its equation
+- Claim: V3, Theorem 4.2
+- Defect: 4.4 forbade mutual recursion between total functions and did not count `unfold` as a use. So a lemma
+  could unfold f, which does not end, take `false` from `f(n) = f(n) + 1`, and be called in the body of f to
+  prove that its measure decreases. Every rule accepted it, and with `false` proved every obligation holds,
+  so a program with `1 / 0` was accepted. Found by an external review.
+- State: open in the specification and in the code: the repair of 4.4 and D.4 is approved, and is the next pull request
+  after this entry. The code that checks totality is of stage 3; until then no program is accepted for its
+  refinements
+- Regression: crates/verai-eval/tests/soundness.rs::s17_what_proves_that_a_function_ends_may_not_unfold_it
+
+## S-18 (2026-12-22) — `unfold` took arguments outside the type of the parameter
+- Claim: V3, Theorem 4.2
+- Defect: (Unfold) asked for an argument of the same sort as the parameter, and for the refinement at the top of
+  its type. With `type W = W(Nat)`, `unfold g(W(0 - 1))` had nothing to prove, and nor had a `List Int` for a
+  parameter `List Nat`. A function that ends on the values of its parameter type need not end there, and its
+  equation can be `x = 1 + x`, which proves `false`. Found by an external review.
+- State: open in the specification and in the code, as S-17: the repair of 4.4, C.3 and D.4 is in the same pull request
+- Regression: crates/verai-eval/tests/soundness.rs::s18_unfold_takes_only_arguments_of_the_parameter_types
+
+## S-19 (2026-12-22) — A host that did all that was asked of it could break an accepted program
+- Claim: V1, V2, V5
+- Defect: H.5 had conditions for the primitives of a host, and three gaps. Its handlers were asked only to
+  resume at most once: one could answer `()` where the operation gives an `Int`, or give one token twice. The
+  discipline of tags was asked for abstract types, and not for what a datatype holds nor for a `Cont[1]`: a
+  host could put a new tag on a box and give the ticket inside it again. And nothing said that a function
+  that a host keeps runs later without the handlers that were around it. Programs that were accepted got stuck,
+  reached E-902, or saw an effect that no row lists. `veraic`, whose host is empty, was not concerned. Found
+  by the audit AT-1, round 3.
+- State: fixed in the specification (H.5, 1.7, B.6), and in the code for what the interpreter can check at a constant
+  cost, by D-025, points 29 to 31
+- Regression: crates/verai-eval/tests/host.rs::s19_a_native_handler_follows_the_general_rule, crates/verai-eval/tests/host.rs::s19_each_tag_that_a_host_gives_is_given_once, crates/verai-eval/tests/host.rs::s19_a_run_that_a_host_starts_has_a_row_in_p, crates/verai-eval/tests/host.rs::s19_a_parked_run_goes_on_in_its_own_machine, crates/verai-eval/tests/host.rs::s19_a_pure_primitive_ends_and_the_store_holds_no_ticket
+
+## S-20 (2026-12-22) — Parameters without a name were taken for one another
+- Claim: V1, V3
+- Defect: where a function value is checked against a function type, the checker puts the names of its parameters
+  in the place of those of the type. Two parameters written `_` became one, so `Ref {v: Int | v > y}` and
+  `Ref {v: Int | v > z}` were the same type; and the name of the type stayed where a parameter had none, and was
+  taken for another variable. A variable of type `{v: Int | v > 100}` held 6. The rule was right, and the
+  second checker rejected both. No program in the surface language is concerned: its grammar asks for a name
+  for each parameter of a function value. Found by the audit AT-1, round 3.
+- State: fixed in the code by D-025, point 32; C.1 now says it too
+- Regression: crates/verai-types/tests/checker.rs::s20_parameters_without_a_name_are_not_mixed_up
+
+## S-21 (2026-12-22) — The rules let a binder hide a variable that a type mentions
+- Claim: V1, V3
+- Defect: no rule said that a binder has a name that is not in scope yet. By the letter,
+  `def f(x: Int) : {v: Int | v = x} = let x = x + 1 in x` checks the inner `x` against a goal that means the outer
+  one, and `f(1)` gives 2. The elaborator renames, and the checker refused such a core term (E-203). Found by
+  the audit AT-1, round 3.
+- State: fixed in the specification (C.1, F.5) by D-025, point 33. The code was right, but for a predicate that
+  mentions `_`, which is now E-501
+- Regression: crates/verai-types/tests/checker.rs::s21_a_binder_does_not_hide_a_variable

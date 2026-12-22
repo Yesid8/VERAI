@@ -155,7 +155,7 @@ This section gathers what the rest of the document says about trust, so that a r
 - the core checker: the rules of Appendix C as implemented, the totality check included;
 - the cache of obligations (H.6): an entry that does not belong to the query is an obligation nobody proved;
 - the interpreter, and the primitives of Appendix P: their types are taken as declared;
-- the primitives and handlers that a host adds (H.5), which the embedding must list;
+- the primitives and handlers that a host adds (H.5), which the embedding must list, and the `World` that it gives to the primitives of P.4. The interpreter checks the outermost form of what a host gives, that a run goes on in its own machine, and the row of a run that a host starts. It takes the host's word for the rest of the general rule of H.5: what is inside a value and in the store, the refinements, that a tag is not given twice, the row of a function that the host keeps, and that the host does by itself only what its labels say;
 - for V4 and V6, the TCLP server (5.2).
 
 **The elaborator is not trusted for these claims.** The core checker checks the program that the elaborator produces, and never takes its word; a rejection there is E-903. What that check cannot see is whether the core program says what the source says. If the parser or the elaborator read a contract wrongly, the checker would verify a different contract. Tests stand guard there: the independent recogniser of Appendix A, the printed cores of the examples, and the results of running them.

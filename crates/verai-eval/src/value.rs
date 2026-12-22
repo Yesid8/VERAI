@@ -15,11 +15,27 @@ use verai_core::{Id, Lit, Term};
 #[derive(Clone, Debug)]
 pub struct Tag(Rc<Cell<bool>>);
 
-/// Creates and consumes tags.
-#[derive(Debug, Default)]
+impl Tag {
+    /// False if it was consumed.
+    pub(crate) fn is_live(&self) -> bool {
+        self.0.get()
+    }
+
+    /// True if both are one tag.
+    pub(crate) fn same(&self, o: &Tag) -> bool {
+        Rc::ptr_eq(&self.0, &o.0)
+    }
+}
+
+/// Creates and consumes tags. Only a machine makes one, so a host cannot put another in its place.
+#[derive(Debug)]
 pub struct Tags(());
 
 impl Tags {
+    pub(crate) fn new() -> Tags {
+        Tags(())
+    }
+
     /// A new tag, live.
     pub fn fresh(&mut self) -> Tag {
         Tag(Rc::new(Cell::new(true)))

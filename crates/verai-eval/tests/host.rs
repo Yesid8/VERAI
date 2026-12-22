@@ -56,7 +56,14 @@ impl Host for Shop {
         }
     }
 
-    fn handle(&mut self, effect: &Id, op: &Id, arg: Value, k: Suspended) -> HostAction {
+    fn handle(
+        &mut self,
+        effect: &Id,
+        op: &Id,
+        arg: Value,
+        k: Suspended,
+        _: &mut Tags,
+    ) -> HostAction {
         self.asked.push(format!("{effect}.{op} {}", arg.show(3)));
         if self.park {
             return HostAction::Park(k);
@@ -145,4 +152,352 @@ fn a_run_that_the_host_suspended_goes_on_at_most_once() {
         assert_eq!(end, "E-902: a run that the host suspended is resumed twice");
     });
     assert_eq!(world.printed.len(), 1);
+}
+
+/// A host made of functions.
+struct Made<P, Q> {
+    ext: &'static str,
+    prim: P,
+    handle: Q,
+}
+
+impl<P, Q> Host for Made<P, Q>
+where
+    P: FnMut(&str, &[Value], &mut Store, &mut Tags) -> PrimResult,
+    Q: FnMut(&str, Value, Suspended, &mut Tags) -> HostAction,
+{
+    fn prelude_extension(&self) -> &str {
+        self.ext
+    }
+
+    fn prim(&mut self, id: &Id, args: &[Value], st: &mut Store, tags: &mut Tags) -> PrimResult {
+        (self.prim)(id.as_str(), args, st, tags)
+    }
+
+    fn handle(&mut self, _: &Id, op: &Id, arg: Value, k: Suspended, tags: &mut Tags) -> HostAction {
+        (self.handle)(op.as_str(), arg, k, tags)
+    }
+}
+
+fn no_prim(_: &str, _: &[Value], _: &mut Store, _: &mut Tags) -> PrimResult {
+    PrimResult::Trap(Code::E903)
+}
+
+fn no_handle(_: &str, _: Value, _: Suspended, _: &mut Tags) -> HostAction {
+    HostAction::Trap(Code::E903)
+}
+
+/// Checks `src`, which is accepted, and gives a machine for it to `f`.
+fn accepted<T>(host: &mut dyn Host, src: &str, f: impl FnOnce(&mut Machine<'_>) -> T) -> T {
+    let a = verai_elab::check(host.prelude_extension(), &[src]);
+    let a = a.unwrap_or_else(|ps| panic!("{src}: {ps:#?}"));
+    let mut world = Rehearsal::default();
+    let m = Machine::new(&a.program, a.checked.digest, host, &mut world);
+    f(&mut m.expect("not changed"))
+}
+
+fn main_of(host: &mut dyn Host, src: &str) -> String {
+    accepted(host, src, |m| show(m.main().expect("main")))
+}
+
+fn broke(end: &str, what: &str) {
+    let rule = "E-903: the host broke the rule of H.5: it ";
+    assert!(end.starts_with(rule) && end.contains(what), "{what}: {end}");
+}
+
+fn ticket(tags: &mut Tags) -> Value {
+    Value::Token(Token {
+        tag: tags.fresh(),
+        kind: Id::new("Ticket"),
+        resource: 7,
+    })
+}
+
+fn redeem(args: &[Value], tags: &mut Tags) -> PrimResult {
+    match args {
+        [Value::Token(k)] if tags.consume(&k.tag) => PrimResult::Value(Value::Int(7.into())),
+        [Value::Token(_)] => PrimResult::Trap(Code::E902),
+        _ => PrimResult::Trap(Code::E903),
+    }
+}
+
+/// S-19, the first gap: nothing was asked of the host's handler of an effect. Now it gives a value of
+/// the type of the operation, and a ticket that it received is given back once.
+#[test]
+fn s19_a_native_handler_follows_the_general_rule() {
+    // The type of the result.
+    let src = "def main() : Unit ! <Ask> = let n = do Ask.ask () + 1 in ()";
+    for (answer, end) in [(Value::Int(3.into()), "()"), (Value::Unit, "")] {
+        let mut host = Made {
+            ext: "effect Ask { ask : Unit -> Int }",
+            prim: no_prim,
+            handle: |_: &str, _: Value, _: Suspended, _: &mut Tags| {
+                HostAction::Resume(answer.clone())
+            },
+        };
+        let found = main_of(&mut host, src);
+        match end {
+            "" => broke(&found, "answered `Ask.ask` with the unit value where `Int`"),
+            _ => assert_eq!(found, end),
+        }
+    }
+    // The tags. A handler that follows the rule makes a new ticket when the shelf is empty.
+    let src = "def main() : Unit ! <IO, Shelf> =
+        do Shelf.leave (mint());
+        let a = redeem(do Shelf.take ()) in
+        let b = redeem(do Shelf.take ()) in ()";
+    for honest in [true, false] {
+        let mut shelf = None;
+        let mut host = Made {
+            ext: "affine type Ticket
+                primitive mint() : Ticket ! <IO>
+                primitive redeem(t: Ticket) : Int ! <IO>
+                effect Shelf { leave : Ticket -> Unit ; take : Unit -> Ticket }",
+            prim: |id: &str, args: &[Value], _: &mut Store, tags: &mut Tags| match id {
+                "mint" => PrimResult::Value(ticket(tags)),
+                _ => redeem(args, tags),
+            },
+            handle: |op: &str, v: Value, _: Suspended, tags: &mut Tags| {
+                if op == "leave" {
+                    shelf = Some(v);
+                    return HostAction::Resume(Value::Unit);
+                }
+                let v = if honest { shelf.take() } else { shelf.clone() };
+                HostAction::Resume(v.unwrap_or_else(|| ticket(tags)))
+            },
+        };
+        let end = main_of(&mut host, src);
+        match honest {
+            true => assert_eq!(end, "()"),
+            false => broke(
+                &end,
+                "answered `Shelf.take` with a once-only value that was",
+            ),
+        }
+    }
+}
+
+/// S-19, the second gap: the discipline of tags was asked for abstract types only, and not for what a
+/// box holds nor for a continuation.
+#[test]
+fn s19_each_tag_that_a_host_gives_is_given_once() {
+    const EXT: &str = "affine type Ticket
+        affine type Box = MkBox(Ticket)
+        type Shelf
+        primitive mint() : Ticket ! <IO>
+        primitive redeem(t: Ticket) : Int ! <IO>
+        primitive shelve(b: Box) : Shelf ! <IO>
+        primitive unshelve(s: Shelf) : Box ! <IO>
+        primitive two() : (Ticket, Ticket) ! <IO>
+        primitive keep(k: Cont[1](Unit, Int, <IO>)) : Shelf ! <IO>
+        primitive again(s: Shelf) : Cont[1](Unit, Int, <IO>) ! <IO>";
+    let run = |honest: bool, src: &str| {
+        let (mut boxed, mut kept): (Option<Value>, Option<Value>) = (None, None);
+        let mut host = Made {
+            ext: EXT,
+            prim: |id: &str, args: &[Value], _: &mut Store, tags: &mut Tags| match (id, args) {
+                ("mint", _) => PrimResult::Value(ticket(tags)),
+                ("redeem", _) => redeem(args, tags),
+                ("two", _) => {
+                    let t = ticket(tags);
+                    let u = if honest { ticket(tags) } else { t.clone() };
+                    PrimResult::Value(Value::pair(t, u))
+                }
+                ("shelve", [b]) => {
+                    boxed = Some(b.clone());
+                    PrimResult::Value(Value::Unit)
+                }
+                // The other host makes a new tag for the box, and leaves the one of the ticket.
+                ("unshelve", _) if honest => match boxed.take() {
+                    Some(b) => PrimResult::Value(b),
+                    None => PrimResult::Trap(Code::E901),
+                },
+                ("unshelve", _) => {
+                    let Some(Value::Data(d)) = &boxed else {
+                        return PrimResult::Trap(Code::E903);
+                    };
+                    let tag = Some(tags.fresh());
+                    PrimResult::Value(Value::data(d.ctor.clone(), d.args.clone(), tag))
+                }
+                ("keep", [k]) => {
+                    kept = Some(k.clone());
+                    PrimResult::Value(Value::Unit)
+                }
+                ("again", _) => {
+                    let k = if honest { kept.take() } else { kept.clone() };
+                    k.map_or(PrimResult::Trap(Code::E901), PrimResult::Value)
+                }
+                _ => PrimResult::Trap(Code::E903),
+            },
+            handle: no_handle,
+        };
+        main_of(&mut host, src)
+    };
+    let failed = |p: &str| format!("E-901: the primitive `{p}` of the host failed");
+
+    let open =
+        "def open(s: Shelf) : Int ! <IO> = match unshelve(s) with | MkBox(t) => redeem(t) end
+        def main() : Unit ! <IO> = let s = shelve(MkBox(mint())) in
+          let a = open(s) in let b = open(s) in ()";
+    assert_eq!(run(true, open), failed("unshelve"));
+    // The machine does not look inside the box (1.7): the second use of the ticket is the trap.
+    let end = run(false, open);
+    assert_eq!(end, "E-902: the primitive `redeem` of the host failed");
+
+    let pair = "def main() : Unit ! <IO> = match two() with
+        | (t, u) => let a = redeem(t) in let b = redeem(u) in () end";
+    assert_eq!(run(true, pair), "()");
+    broke(
+        &run(false, pair),
+        "for the primitive `two`, one once-only value twice",
+    );
+
+    let resumed = "effect E { op : Unit -> Unit }
+        def go(k: Cont[1](Unit, Int, <IO>)) : Int ! <IO> = resume k(())
+        def main() : Unit ! <IO> = let n = handle (do E.op (); 1) with handler E { | return(x) => x
+          | op(u, k) => let s = keep(k) in go(again(s)) + go(again(s)) } in ()";
+    assert_eq!(run(true, resumed), failed("again"));
+    broke(
+        &run(false, resumed),
+        "for the primitive `again`, a once-only value that was",
+    );
+}
+
+/// S-19, the third gap: a function that a host keeps runs with an empty stack, so its row is closed and
+/// contained in P. The host starts the run through `Machine::call`.
+#[test]
+fn s19_a_run_that_a_host_starts_has_a_row_in_p() {
+    let mut host = Made {
+        ext: "effect Dom { focus : Unit -> Unit }
+            primitive onClick(f: (Unit) -> Unit ! <Dom>) : Unit ! <Dom>",
+        prim: |_: &str, _: &[Value], _: &mut Store, _: &mut Tags| PrimResult::Value(Value::Unit),
+        handle: |_: &str, _: Value, _: Suspended, _: &mut Tags| HostAction::Resume(Value::Unit),
+    };
+    let src = "effect Local { ask : Unit -> Unit }
+        def click(u: Unit) : Unit ! <Local> = do Local.ask ()
+        def fine(u: Unit) : Unit ! <Dom> = do Dom.focus ()
+        def open[row r](f: (Unit) -> Unit ! r) : Unit ! r = f(())
+        def number(n: Int) : Int = n + 1
+        def once(h: FileH) : Unit ! <IO> = closeFile(h)
+        def main() : Unit ! <Dom> = onClick(fine)";
+    accepted(&mut host, src, |m| {
+        assert_eq!(show(m.main().expect("main")), "()");
+        assert_eq!(show(m.call("fine", vec![Value::Unit])), "()");
+        broke(
+            &show(m.call("click", vec![Value::Unit])),
+            "`click`, which performs `Local`",
+        );
+        let fine = Value::Global(Id::new("fine"));
+        broke(
+            &show(m.call("open", vec![fine])),
+            "a run of `open`, which performs `r`",
+        );
+        // The arguments have the types of the parameters.
+        assert_eq!(show(m.call("number", vec![Value::Int(1.into())])), "2");
+        broke(
+            &show(m.call("number", vec![Value::Unit])),
+            "with the unit value where `Int`",
+        );
+        broke(
+            &show(m.call("once", vec![Value::Unit])),
+            "where `FileH` is declared",
+        );
+    });
+    // What asks for a function to keep it says which effects are there when it runs.
+    let local = "effect Local { ask : Unit -> Unit }
+        def click(u: Unit) : Unit ! <Local> = do Local.ask ()
+        def main() : Unit ! <Dom> = handle onClick(click) with handler Local {
+          | return(x) => x | ask(u, k) => resume k(()) }";
+    let ps = verai_elab::check(host.ext, &[local])
+        .map(|_| ())
+        .expect_err("not accepted");
+    assert!(format!("{ps:?}").contains("E401"), "{ps:?}");
+}
+
+/// S-19: `Machine::resume` goes on with a run in its own machine, which has its store, and with a value
+/// of the type of the operation. `Park` gives back the run that the host received.
+#[test]
+fn s19_a_parked_run_goes_on_in_its_own_machine() {
+    const EXT: &str = "effect Ask { ask : Unit -> Int }";
+    let src = "def main() : Unit ! <ST, Ask> =
+          let r = new(1) in let n = do Ask.ask () in put(r, n + get(r))";
+    let park = || Made {
+        ext: EXT,
+        prim: no_prim,
+        handle: |_: &str, _: Value, k: Suspended, _: &mut Tags| HostAction::Park(k),
+    };
+    let parked = |m: &mut Machine<'_>| match m.main().expect("main") {
+        Outcome::Parked(s) => s,
+        o => panic!("{o:?}"),
+    };
+    let one = || Value::Int(1.into());
+    let (mut a, mut b) = (park(), park());
+    let foreign = accepted(&mut a, src, parked);
+    accepted(&mut b, src, |m| {
+        broke(
+            &show(m.resume(foreign, one())),
+            "resumed a run in another machine",
+        );
+        let own = parked(m);
+        broke(
+            &show(m.resume(own, Value::Unit)),
+            "answered `Ask.ask` with the unit value",
+        );
+        let own = parked(m);
+        assert_eq!(show(m.resume(own, one())), "()");
+        assert_eq!(
+            m.store().get(&Value::Loc(1)).map(|v| v.show(1)),
+            Some("2".into())
+        );
+    });
+
+    // The second time, the host parks the run that it kept from the first one.
+    let mut kept = None;
+    let mut swaps = Made {
+        ext: EXT,
+        prim: no_prim,
+        handle: |_: &str, _: Value, k: Suspended, _: &mut Tags| match kept.take() {
+            None => {
+                kept = Some(k);
+                HostAction::Resume(Value::Int(1.into()))
+            }
+            Some(old) => HostAction::Park(old),
+        },
+    };
+    let twice = "def main() : Unit ! <Ask> = let n = do Ask.ask () + do Ask.ask () in ()";
+    broke(&main_of(&mut swaps, twice), "parked another run");
+}
+
+/// S-19: what else a host gives. A pure primitive does not fail outside, and the store holds no
+/// once-only value.
+#[test]
+fn s19_a_pure_primitive_ends_and_the_store_holds_no_ticket() {
+    let mut host = Made {
+        ext: "affine type Ticket
+            primitive mint() : Ticket
+            primitive pure(n: Int) : Int
+            primitive hide(t: Ticket, r: Ref Int) : Bool ! <ST>",
+        prim: |id: &str, args: &[Value], st: &mut Store, tags: &mut Tags| match args {
+            [t, r] if id == "hide" => {
+                let refused = !st.put(r, t.clone()) && st.new_location(ticket(tags)).is_none();
+                PrimResult::Value(Value::Bool(refused))
+            }
+            _ if id == "mint" => PrimResult::Value(ticket(tags)),
+            _ => PrimResult::Trap(Code::E901),
+        },
+        handle: no_handle,
+    };
+    let src = "def made() : Ticket = mint()
+        def try(t: Ticket) : Bool ! <ST> = hide(t, new(1))
+        def main() : Unit = let n = pure(1) in ()";
+    accepted(&mut host, src, |m| {
+        broke(
+            &show(m.main().expect("main")),
+            "E-901 for the primitive `pure`",
+        );
+        let Outcome::Done(t) = m.call("made", vec![Value::Unit]) else {
+            panic!("no ticket")
+        };
+        assert_eq!(show(m.call("try", vec![t])), "true");
+    });
 }
