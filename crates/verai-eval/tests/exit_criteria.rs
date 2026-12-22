@@ -84,6 +84,7 @@ fn a_core_term_that_closes_a_handle_twice_traps_with_e902() {
     let f = p.defs.iter_mut().find(|d| d.id.as_str() == "f").expect("f");
     f.body = Arc::new(body);
     let (mut host, mut world) = (NoHost, Rehearsal::default());
+    world.files.insert("a.txt".into(), "text".into());
     let mut m = Machine::new(&p, p.digest(), &mut host, &mut world).expect("not changed");
     let end = m.call("f", vec![verai_eval::Value::Cap(Id::new("FS"))]);
     let Outcome::Trap(d) = end else {
@@ -91,7 +92,7 @@ fn a_core_term_that_closes_a_handle_twice_traps_with_e902() {
     };
     assert_eq!(d.code(), Code::E902);
     // The first `closeFile` did run.
-    assert!(world.open.is_empty() && world.files.contains_key("a.txt"));
+    assert!(world.open.is_empty() && world.files["a.txt"] == "text");
 }
 
 #[test]
@@ -145,7 +146,8 @@ def e7() : List Int = pair2(1, 2)
 def e8() : (Int, Int) = handle readTwice() with handler Counter {
   | return(x) => x | tick(u, k) => resume k(()) | read(u, k) => resume k(5) }
 def e9() : (Int, Int) = (nth(replicate(3, 8), 2), above(1, 2))
-def dead() : Int = nth(Nil, 0)";
+def dead() : Int = nth(Nil, 0)
+def log(cap: Cap[FS]) : Int ! <IO> = logged(fn(u: Unit) : Int => 7, cap)";
     files.push(calls);
     assert_eq!(eval(&files, "e1"), "(0, 3)");
     assert_eq!(eval(&files, "e6"), "3");
@@ -165,5 +167,19 @@ def dead() : Int = nth(Nil, 0)";
     assert_eq!(show(call_in(&mut world, &files, "copyFile", fs())), "()");
     assert_eq!(world.files["out.txt"], "text");
     assert_eq!(show(call_in(&mut world, &files, "size", fs())), "4");
+    // `logged` of E.8 makes its file, and `copyFile` may run again over the copy.
+    assert_eq!(show(call_in(&mut world, &files, "log", fs())), "7");
+    assert_eq!(world.files["log.txt"], "called");
+    world.files.insert("in.txt".into(), "new".into());
+    assert_eq!(show(call_in(&mut world, &files, "copyFile", fs())), "()");
+    assert_eq!(world.files["out.txt"], "new");
+    // Without its source, `copyFile` traps and does not touch the copy.
+    world.files.remove("in.txt");
+    let end = show(call_in(&mut world, &files, "copyFile", fs()));
+    assert_eq!(
+        end,
+        "E-901: `openFile` of \"in.txt\": there is no such file"
+    );
+    assert_eq!(world.files["out.txt"], "new");
     assert!(world.open.is_empty(), "a file was left open");
 }

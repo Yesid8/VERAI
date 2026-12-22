@@ -49,10 +49,10 @@ R-19). What it changed: D-015 and D-016. Components: [pilot/](pilot/README.md).
 - [ ] UC-1 models and baseline tool versions
 
 ## Counts
-- Tests: 35 golden by code (E-101..E-105, E-107, E-201, E-202), 11 printed cores and 7 programs with their
+- Tests: 35 golden by code (E-101..E-105, E-107, E-201, E-202), 11 printed cores and 8 programs with their
   output / 0 property (PT) / 0 differential (DT) / 1 audit regression (F-09) and half of F-06 /
   2 review regressions (RV-06, RV-16)
-- DECISIONS delta since last update: D-018
+- DECISIONS delta since last update: D-019, D-020
 - Open specification changes: #43 (threat model and contract preservation)
 - Open specification defects: #33 (AURA: no style variants for selected or checked nodes), #38 (AURA: an
   expanded combobox whose list is not rendered)

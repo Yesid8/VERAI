@@ -569,13 +569,13 @@ pub enum ExprKind<X: Ext = NoExt> {
     Tuple(Vec<Expr<X>>),
     /// `'{' ident '=' expr (',' ident '=' expr)* '}'`
     Record(Vec<FieldExpr<X>>),
-    /// `'do' tyid '.' ident primary`
+    /// `'do' tyid '.' ident doarg`
     Do {
         /// The effect.
         effect: Name,
         /// The operation.
         op: Name,
-        /// The argument, a `primary`.
+        /// The argument, a `doarg`: a `primary`, or an identifier with the suffixes after it.
         arg: Box<Expr<X>>,
     },
     /// `'resume' ident '(' expr ')'`

@@ -206,6 +206,27 @@ fn two_minus_signs_never_become_a_comment() {
     }
 }
 
+/// The argument of `do` (A.4) is printed with the suffixes that it holds, and those of the result of
+/// the operation stay outside it.
+#[test]
+fn the_argument_of_do_prints_as_it_was_read() {
+    for e in [
+        "do E.op f(4)",
+        "do E.op x.a",
+        "do E.op (r).body",
+        "do E.op f[Int; <>](1).a",
+        "(do E.op f)(4)",
+        "do E.op ((r).body)",
+        "do E.a do E.b f(4)",
+    ] {
+        let tree = parse_source(FileId(0), &format!("def f() : Int = {e}")).expect("parses");
+        let printed = print_program(&tree);
+        assert_eq!(printed, format!("def f() : Int = {e}\n"));
+        let again = parse_source(FileId(0), &printed).expect("parses");
+        assert_eq!(shape(&again), shape(&tree));
+    }
+}
+
 #[test]
 fn the_layout_of_a_definition() {
     let src = "def f(x: Int) : Int = let a = x in match a with | 0 => 1 | _ => if a > 1 then 2 else 3 end";

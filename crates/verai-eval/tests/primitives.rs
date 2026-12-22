@@ -65,7 +65,11 @@ def copy(fs: Cap[FS]) : Str ! <IO> =
   closeFile(h4); t
 def stale(fs: Cap[FS]) : Unit ! <IO> =
   let h = openFile(\"a\", fs) in let (s, h2) = readFile(h) in closeFile(h)
-def fails(fs: Cap[FS]) : Unit ! <IO> = closeFile(openFile(\"\", fs))
+def fails(fs: Cap[FS]) : Unit ! <IO> = closeFile(openFile(\"no\", fs))
+def nameless(fs: Cap[FS]) : Unit ! <IO> = closeFile(createFile(\"\", fs))
+def create(fs: Cap[FS]) : Str ! <IO> =
+  let (s, h) = readFile(createFile(\"b\", fs)) in
+  closeFile(writeFile(h, \"new\")); s
 ";
 
 #[test]
@@ -85,7 +89,25 @@ fn a_file_primitive_consumes_its_handle_and_gives_a_new_one() {
         "E-902: `closeFile` is given a file that was already used"
     );
     let end = show(call_in(&mut world, &[FILES], "fails", fs()));
-    assert_eq!(end, "E-901: `openFile` of \"\": the path is empty");
+    assert_eq!(end, "E-901: `openFile` of \"no\": there is no such file");
+    assert!(!world.files.contains_key("no"));
+    let end = show(call_in(&mut world, &[FILES], "nameless", fs()));
+    assert_eq!(end, "E-901: `createFile` of \"\": the path is empty");
+}
+
+/// `createFile` makes the file, and opens it empty if there is one.
+#[test]
+fn create_file_gives_an_empty_file() {
+    for before in [None, Some("old")] {
+        let mut world = Rehearsal::default();
+        if let Some(s) = before {
+            world.files.insert("b".into(), s.into());
+        }
+        let fs = vec![Value::Cap(Id::new("FS"))];
+        let end = show(call_in(&mut world, &[FILES], "create", fs));
+        assert_eq!((end.as_str(), world.files["b"].as_str()), ("\"\"", "new"));
+        assert!(world.open.is_empty());
+    }
 }
 
 /// The real files behave as those of the rehearsal.
@@ -95,7 +117,8 @@ fn the_files_of_the_computer() {
     std::fs::create_dir_all(&dir).expect("cannot make a directory for the test");
     let path = dir.join("new.txt");
     let mut w = Computer::default();
-    let f = w.open(&path.to_string_lossy()).expect("open");
+    assert!(w.open(&path.to_string_lossy()).is_err() && !path.exists());
+    let f = w.create(&path.to_string_lossy()).expect("create");
     assert_eq!(w.read(f).expect("read"), "");
     w.write(f, "a long text").expect("write");
     w.write(f, "short").expect("write");
@@ -105,6 +128,12 @@ fn the_files_of_the_computer() {
     let f = w.open(&path.to_string_lossy()).expect("open");
     assert_eq!(w.read(f).expect("read"), "short");
     w.close(f).expect("close");
-    assert!(w.open(&dir.join("no/such/file").to_string_lossy()).is_err());
+    let f = w.create(&path.to_string_lossy()).expect("create");
+    assert_eq!(w.read(f).expect("read"), "");
+    w.write(f, "kept").expect("write");
+    w.close(f).expect("close");
+    let nowhere = dir.join("no/such/file");
+    assert!(w.open(&nowhere.to_string_lossy()).is_err());
+    assert!(w.create(&nowhere.to_string_lossy()).is_err());
     std::fs::remove_dir_all(&dir).expect("cannot remove the directory of the test");
 }

@@ -1,0 +1,14 @@
+-- The argument of `do` (A.4): `do Ask.twice add(4)` passes `add(4)`, and `do Ask.adder (4)(1)` applies
+-- what the operation gives.
+effect Ask { twice : Int -> Int ; adder : Int -> (Int) -> Int }
+
+def add(n: Int) : Int = n + 1
+
+def both() : Int ! <Ask> = do Ask.twice add(4) * 100 + do Ask.adder (4)(1)
+
+def main(con: Cap[Console]) : Unit ! <IO> =
+  print(intToStr(handle both() with handler Ask {
+    | return(x) => x
+    | twice(n, k) => resume k(n * 2)
+    | adder(n, k) => resume k(fn(m: Int) => n + m)
+  }), con)

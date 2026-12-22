@@ -135,6 +135,7 @@ fn the_prelude_declarations_of_p1_parse() {
             "primitive",
             "primitive",
             "primitive",
+            "primitive",
             "primitive"
         ]
     );
@@ -145,7 +146,7 @@ fn the_variants_of_the_recogniser_parse() {
     let variants = recogniser_variants();
     assert_eq!(
         variants.len(),
-        23,
+        26,
         "the variant list of tools/grammar_check.py changed"
     );
     for (n, (kind, src)) in variants.iter().enumerate() {

@@ -332,6 +332,9 @@ class P:
                 self.end(outer); break
             self.close()
             peak = self.end(outer)
+    def doarg(self):                                        # an identifier takes the suffixes after it
+        if self.kind("ident"): self.postfix()
+        else: self.primary()
     def args(self):
         self.expr()
         while self.opt(","): self.expr()
@@ -352,7 +355,7 @@ class P:
             while self.opt(","): self.eatk("ident"); self.eat("="); self.expr()
             self.eat("}"); self.close()
         elif v == "do":
-            self.i += 1; self.open(True); self.eatk("tyid"); self.eat("."); self.eatk("ident"); self.primary(); self.close()
+            self.i += 1; self.open(True); self.eatk("tyid"); self.eat("."); self.eatk("ident"); self.doarg(); self.close()
         elif v == "resume":
             self.i += 1; self.open(True); self.eatk("ident"); self.eat("("); self.expr(); self.eat(")"); self.close()
         elif v in ("new", "get"): self.i += 1; self.open(True); self.eat("("); self.expr(); self.eat(")"); self.close()
@@ -492,6 +495,9 @@ if __name__ == "__main__":
         ("expr", "twice[FileH; <>](f)"),
         ("expr", "match p with | (x, y) => x + x end"),
         ("expr", "let _ = do Counter.tick () in e"),
+        ("expr", "do E.op f(4)"),
+        ("expr", "do E.op x.a"),
+        ("expr", "do E.op (r).body"),
         ("expr", "let x:0 = e in x"),
         ("expr", "(?a, ?b)"),
         ("expr", "{ x = 1, y = p.x + 2 }"),

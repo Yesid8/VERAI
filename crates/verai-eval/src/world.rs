@@ -13,9 +13,12 @@ pub trait World {
     fn read_line(&mut self) -> io::Result<String>;
     /// The time, in milliseconds since the start of 1970 (UTC).
     fn now(&mut self) -> io::Result<i64>;
-    /// Opens the file at `path` for reading and writing, and creates it if there is none. Returns
-    /// the number of the open file.
+    /// Opens the file at `path`, which must exist, for reading and writing, or only for reading if
+    /// it cannot be written. Returns the number of the open file.
     fn open(&mut self, path: &str) -> io::Result<usize>;
+    /// Creates the file at `path`, or empties it if it exists, and opens it for reading and
+    /// writing. Returns the number of the open file.
+    fn create(&mut self, path: &str) -> io::Result<usize>;
     /// The whole content of an open file.
     fn read(&mut self, file: usize) -> io::Result<String>;
     /// Replaces the whole content of an open file.
@@ -38,6 +41,12 @@ fn not_open() -> io::Error {
 impl Computer {
     fn file(&mut self, n: usize) -> io::Result<&mut File> {
         self.files.get_mut(&n).ok_or_else(not_open)
+    }
+
+    fn keep(&mut self, file: File) -> usize {
+        self.opened += 1;
+        self.files.insert(self.opened, file);
+        self.opened
     }
 }
 
@@ -67,17 +76,20 @@ impl World for Computer {
     }
 
     fn open(&mut self, path: &str) -> io::Result<usize> {
-        let writable = OpenOptions::new()
+        let writable = OpenOptions::new().read(true).write(true).open(path);
+        // A file that can only be read is opened for that; writing to it then fails.
+        let file = writable.or_else(|e| File::open(path).map_err(|_| e))?;
+        Ok(self.keep(file))
+    }
+
+    fn create(&mut self, path: &str) -> io::Result<usize> {
+        let file = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
-            .truncate(false)
-            .open(path);
-        // A file that can only be read is opened for that; writing to it then fails.
-        let file = writable.or_else(|e| File::open(path).map_err(|_| e))?;
-        self.opened += 1;
-        self.files.insert(self.opened, file);
-        Ok(self.opened)
+            .truncate(true)
+            .open(path)?;
+        Ok(self.keep(file))
     }
 
     fn read(&mut self, file: usize) -> io::Result<String> {
@@ -123,6 +135,12 @@ impl Rehearsal {
     fn path(&self, n: usize) -> io::Result<String> {
         self.open.get(&n).cloned().ok_or_else(not_open)
     }
+
+    fn keep(&mut self, path: &str) -> usize {
+        self.opened += 1;
+        self.open.insert(self.opened, path.to_string());
+        self.opened
+    }
 }
 
 impl World for Rehearsal {
@@ -143,13 +161,18 @@ impl World for Rehearsal {
     }
 
     fn open(&mut self, path: &str) -> io::Result<usize> {
+        if !self.files.contains_key(path) {
+            return Err(io::Error::other("there is no such file"));
+        }
+        Ok(self.keep(path))
+    }
+
+    fn create(&mut self, path: &str) -> io::Result<usize> {
         if path.is_empty() {
             return Err(io::Error::other("the path is empty"));
         }
-        self.files.entry(path.to_string()).or_default();
-        self.opened += 1;
-        self.open.insert(self.opened, path.to_string());
-        Ok(self.opened)
+        self.files.insert(path.to_string(), String::new());
+        Ok(self.keep(path))
     }
 
     fn read(&mut self, file: usize) -> io::Result<String> {
