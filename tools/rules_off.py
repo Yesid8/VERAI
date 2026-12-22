@@ -100,6 +100,9 @@ RULES = {
     "instances-are-well-formed": [  # (Inst): the type that comes out (S-14)
         (CHECK, "        self.well_formed(&t, at)?;\n        Ok(t)", "        Ok(t)"),
     ],
+    "native-effects-have-no-handler": [  # C.1: no `Hnd(E, ..)` for an effect that a primitive performs (S-16)
+        (WF, "if let Some(p) = self.env.native(effect) {", "if let Some(p) = self.env.native(effect).filter(|_| false) {"),
+    ],
     "kinds-of-row-variables": [  # (Inst): E-407
         (CHECK, "if *kind == RowKind::OneShot && self.ms(eps) {", "if false {"),
     ],

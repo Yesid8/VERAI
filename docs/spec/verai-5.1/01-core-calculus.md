@@ -141,7 +141,7 @@ A known cost: the classic state-passing handler, whose clauses return a function
 
 `Ref t` is a mutable cell holding a value of type t, which must have ceiling w. `new`, `get` and `put` carry the label `ST`. References are invariant under subtyping (C.6).
 
-`IO` and `ST` are the **primitive labels**. They have no handler: their operations are reduced by the machine (B.3, Appendix P). Every other label is a user effect and must be handled. No effect can be declared with the name of a primitive label (E-203): a handler for it would hide what the machine does.
+`IO` and `ST` are the **primitive labels**. They have no handler: their operations are reduced by the machine (B.3, Appendix P). Every other label is a user effect and must be handled. No effect can be declared with the name of a primitive label (E-203): a handler for it would hide what the machine does. For the same reason, an effect that a primitive of a host performs by itself has no handler either (C.1, H.5).
 
 A capability `Cap[p]` is an unforgeable value for permission p. There is no expression that creates one. Primitives that touch the outside world take a capability parameter (Appendix P).
 

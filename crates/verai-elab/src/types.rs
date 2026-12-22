@@ -6,6 +6,7 @@ use std::sync::Arc;
 use verai_core::{Atom, BigInt, Id, Kappa, Lit, Mult, PTerm, Param, Pred, Row, Type};
 use verai_syntax::ast::{self, Name, PTermKind, PredKind, RowKind, TyKind};
 use verai_syntax::{Code, Span};
+use verai_types::no_handler;
 
 /// The most instances that one bounded quantifier may have (4.6).
 const MAX_INSTANCES: usize = 256;
@@ -143,6 +144,15 @@ impl<'a> Elab<'a> {
             self.unbound(v, "row variable");
         }
         Id::new(&v.text)
+    }
+
+    /// The effect of a handler or of its type, which is not a native one (C.1).
+    pub(crate) fn handled(&mut self, l: &Name) -> Id {
+        if let Some(prim) = self.native.get(&l.text) {
+            let msg = no_handler(&l.text, prim);
+            self.error(Code::E405, l.span, msg);
+        }
+        self.label(l)
     }
 
     fn label(&mut self, l: &Name) -> Id {
@@ -317,7 +327,7 @@ impl<'a> Elab<'a> {
                 ret,
                 row,
             } => Type::Hnd {
-                effect: self.label(effect),
+                effect: self.handled(effect),
                 arg: self.boxed(arg),
                 ret: self.boxed(ret),
                 row: self.row(row),

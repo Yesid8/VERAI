@@ -140,3 +140,13 @@ regressions, F-01 to F-10 of H.8.
   AT-1, round 1, and by an external review.
 - State: fixed in the specification (A.7, step 3; C.3) and in the code by D-025
 - Regression: crates/verai-types/tests/regressions.rs::s15_an_erased_let_takes_only_what_ends_and_performs_nothing
+
+## S-16 (2026-12-22) — A handler hid what a primitive of a host does
+- Claim: V2
+- Defect: a primitive that a host declares performs the effects of its row by itself, without a `do`. Nothing
+  forbade a handler for one of them, and (Handle) takes the label away: `handle sigWrite(s, 42) with handler
+  SigWrite {..}` had the row `<>`, changed the state all the same, and the clause never ran. It is S-12 for the
+  other labels, and AURA declares such primitives. `veraic`, whose host is empty, was not concerned. Found by
+  the audit AT-1, round 2.
+- State: fixed in the specification (C.1, 2.7, H.5) and in the code by D-025, point 27
+- Regression: crates/verai-types/tests/regressions.rs::s16_an_effect_that_a_primitive_performs_has_no_handler

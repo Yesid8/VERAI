@@ -781,6 +781,11 @@ impl<'p> Slow<'p> {
                 .any(|r| self.kind(r) == Some(RowKind::MultiShot))
     }
 
+    /// A primitive has the label in its own row; those in its parameters and result do not count.
+    fn native(&self, e: &Id) -> bool {
+        self.p.prims.iter().any(|d| d.row.labels.contains(e))
+    }
+
     // -----------------------------------------------------------------------------------------
     // Well-formed types (C.1)
 
@@ -849,6 +854,9 @@ impl<'p> Slow<'p> {
             } => {
                 if self.effect(effect).is_none() {
                     return no("E-202", format!("effect {effect} is not declared"));
+                }
+                if self.native(effect) {
+                    return no("E-405", format!("effect {effect} is native"));
                 }
                 self.wf(g, inner, arg)?;
                 self.wf(g, inner, ret)?;

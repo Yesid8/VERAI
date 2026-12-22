@@ -816,7 +816,7 @@ Defects of verai-types that DT-2 found, both repaired without a change of the ru
 How the evidence is made (crates/verai-eval/tests/evidence/):
 7. **The slow checker** (`slow.rs`) was written by a subagent from the specification and the types of verai-core
    only, without reading verai-types, and changed by the same one after points 1 to 4 and
-   after points 15 to 20 and 22. It searches for a
+   after points 15 to 20, 22 and 27. It searches for a
    derivation where the rules give a choice.
 8. **DT-2.** Every term of a small language up to 4 nodes, whatever its types, and up to 5 nodes when its types
    fit: 48,563 terms. And 400 generated programs with 8 random changes each. The two checkers must give the
@@ -825,7 +825,7 @@ How the evidence is made (crates/verai-eval/tests/evidence/):
    (`Machine::steps`). The generator counts how many programs are accepted and how many use each construct, and
    the tests fail below a minimum. PT-4 also makes nine kinds of double use, each rejected with its code.
    `VERAI_EVIDENCE=n` makes n times more programs.
-10. **The test of the tests** (tools/rules_off.py, and a job of CI). It switches off 20 safety rules, one at a
+10. **The test of the tests** (tools/rules_off.py, and a job of CI). It switches off 21 safety rules, one at a
     time, in a copy of the workspace, and DT-2 or PT-4 fails for each of them.
 11. **`on_stack`** (verai-syntax) uses the stack that it is on if it was made by `on_stack` and has room, instead
     of making a new thread each time. The tests above are a hundred times faster with it.
@@ -869,3 +869,22 @@ And one limit of the tools, not of the language:
     doubles its type at each step, and 163 bytes used 6 GB. It is reported as not supported, not as an error.
 26. **When a round of the audit is clean**: when it finds nothing that AT-1 names. Other findings become issues, and do not
     ask for another round.
+
+The audit AT-1, round 2 (four other new subagents, on 2026-12-22), with the same four subjects. Three of them found no
+accepted program that goes wrong: between them, more than 580,000 accepted core programs were run, and more than
+15,000 in the surface language were compared with interpreters that the auditors wrote. The fourth found S-16. The
+owner decided:
+27. **A native effect has no handler** (C.1, E-405): one with its label in the row of a primitive of a host. No type
+    `Hnd(E, ..)` of it is well-formed either, not even in what the host declares. Only the row of the primitive
+    itself counts: AURA's `compLifecycle` mentions Fetch and Dom in the types of its parameters, and both keep their
+    handlers. *Rejected:* primitives that may carry only labels without operations, because AURA's
+    Appendix B would have to change.
+28. **What a primitive is trusted for** (H.5) is said of its declared row: by itself it does only what the labels
+    written there say, and a row variable permits nothing. Without labels it ends and does not trap with E-901, whatever
+    the instance. Before, a primitive with the row `r` could be bound at multiplicity 0 for `r := <>`, and nothing
+    promised that it ends.
+
+Repaired in the code after the same round, without a change of the rules: two faults of the elaborator that rejected
+correct programs (E-903 for a handler literal whose clause gives `k` to a function, and E-403 or E-903 for a
+handler inside a clause), and a stack that overflowed on a chain of 2,000 aliases. The minor findings are in
+issues #64 and #65.

@@ -679,3 +679,132 @@ fn a_handler_inside_a_clause_counts_the_effects_of_the_clause_once() {
         (&flips, &NONE),
     ]);
 }
+
+/// What an embedding such as AURA declares (its Appendix B): effects that its primitives perform by
+/// themselves, effects that only the functions given to a primitive perform, and one that is in no
+/// primitive.
+const REACTIVE: &str = "
+type Signal a
+affine type SubToken
+affine type Held = HNone | HSub(SubToken)
+effect SigRead { track : Int -> Unit ; alloc : Unit -> Int }
+effect SigWrite { mark : Int -> Unit }
+effect Dom { focus : Str -> Unit }
+effect Fetch { request : Str -> Str ; subscribe : (Str, (Str -w-> Unit ! <SigWrite, Dom, Fetch>)) -> SubToken ;
+               unsubscribe : SubToken -> Unit }
+primitive sigNew[a](init: a) : Signal a ! <SigRead>
+primitive sigRead[a](s: Signal a) : a ! <SigRead>
+primitive sigWrite[a](s: Signal a, v: a) : Unit ! <SigWrite>
+primitive compLifecycle(onMount: Unit -w-> Held ! <SigRead, SigWrite, Dom, Fetch>,
+                        onUnmount: Held -1-> Unit ! <SigRead, SigWrite, Dom, Fetch>) : Unit ! <SigRead>
+primitive later(n: Int) : (u: Unit) -> Unit ! <Dom>
+primitive during[row r](f: (u: Unit) -> Unit ! r) : Unit ! r
+";
+
+/// S-16: a primitive performs its effects without a `do`, so a handler for one of them would take it out
+/// of the row and intercept nothing (C.1).
+#[test]
+fn s16_an_effect_that_a_primitive_performs_has_no_handler() {
+    let hides = "handler SigWrite { | return(x) => x | mark(n, k) => resume k(()) }";
+    let fetch = "handler Fetch { | return(x) => x | request(q, k) => resume k(\"answer\")
+        | subscribe(s, k) => \"\" | unsubscribe(t, k) => \"\" }";
+    let dom = "handler Dom { | return(x) => x | focus(s, k) => resume k(()) }";
+    for (src, want) in [
+        (
+            format!("def quiet(s: Signal Int) : Unit = handle sigWrite(s, 42) with {hides}"),
+            "E-405",
+        ),
+        // Nor is there a name for the type of one, wherever it is.
+        (
+            "def f(h: Hnd(SigWrite, Int, Int, <>)) : Unit = ()".into(),
+            "E-405",
+        ),
+        ("alias H = Hnd(SigRead, Int, Int, <>)".into(), "E-405"),
+        ("type Box = Box(Hnd(SigRead, Int, Int, <>))".into(), "E-405"),
+        // The operations of a native effect are for the host.
+        (
+            "def f() : Unit ! <SigWrite> = do SigWrite.mark 1".into(),
+            "",
+        ),
+        (
+            "def f(s: Signal Int) : Unit ! <SigWrite> = sigWrite(s, 1)".into(),
+            "",
+        ),
+        // `compLifecycle` and `later` mention Fetch and Dom in the types of functions only. The handler
+        // is accepted, and the warning is about the token that it drops.
+        (
+            format!("def f(q: Str) : Str = handle do Fetch.request q with {fetch}"),
+            "W-310",
+        ),
+        (
+            format!("def f() : Unit = handle (do Dom.focus \"a\"; later(1)(())) with {dom}"),
+            "",
+        ),
+        // A row variable names no effect.
+        (
+            format!("def f() : Unit = handle during(fn(u: Unit) => do Dom.focus \"a\") with {dom}"),
+            "",
+        ),
+    ] {
+        let src = format!("{src}\ndef main() : Unit = ()");
+        let want: Vec<&str> = want.split_whitespace().collect();
+        assert_eq!(codes_with(REACTIVE, &src), want, "{src}");
+    }
+    // The same for what the host declares.
+    let host = format!("{REACTIVE}primitive give(h: Hnd(SigWrite, Int, Int, <>)) : Unit");
+    assert_eq!(codes_with(&host, "def main() : Unit = ()"), ["E-405"]);
+}
+
+/// The same with the whole prelude of AURA, as its Appendix B.1 and B.2 have it: `compLifecycle` and
+/// `fsmOnEnter` take functions with all ten effects, and only four are native.
+#[test]
+fn s16_with_the_prelude_of_aura() {
+    let specs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/spec");
+    let aura = std::fs::read_dir(&specs)
+        .expect("docs/spec")
+        .map(|e| e.expect("an entry").path())
+        .find(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("aura-"))
+        })
+        .expect("the specification of AURA");
+    let text = std::fs::read_to_string(aura.join("05-grammar-and-elaboration.md"));
+    let text = text.expect("Appendix B").replace("\r\n", "\n");
+    let (_, b) = text.split_once("\n# APPENDIX B").expect("Appendix B");
+    let blocks: Vec<&str> = b.split("\n```\n").skip(1).step_by(2).take(2).collect();
+    let labels: Vec<&str> = blocks[0]
+        .lines()
+        .filter_map(|l| l.strip_prefix("effect ")?.split_whitespace().next())
+        .collect();
+    assert_eq!(labels.len(), 10);
+    let host = blocks
+        .join("\n")
+        .replace("! H", &format!("! <{}>", labels.join(", ")));
+    for (label, want) in [
+        ("SigRead", "E-405"),
+        ("SigWrite", "E-405"),
+        ("FsmRead", "E-405"),
+        ("FsmSend", "E-405"),
+        ("Dom", ""),
+        ("Clock", ""),
+        ("Fetch", ""),
+        ("Storage", ""),
+        ("Navigate", ""),
+        ("Telemetry", ""),
+    ] {
+        let src =
+            format!("def f(h: Hnd({label}, Int, Int, <>)) : Unit = ()\ndef main() : Unit = ()");
+        let want: Vec<&str> = want.split_whitespace().collect();
+        assert_eq!(codes_with(&host, &src), want, "{label}");
+    }
+    let src = "
+def answered(q: Request) : Response =
+  handle do Fetch.request q with handler Fetch {
+    | return(x) => x
+    | request(r, k) => resume k({status = 200, body = \"\"})
+    | subscribe(s, k) => {status = 500, body = \"\"}
+    | unsubscribe(t, k) => {status = 500, body = \"\"}
+  }
+def main() : Unit = ()";
+    assert_eq!(codes_with(&host, src), ["W-310"]);
+}

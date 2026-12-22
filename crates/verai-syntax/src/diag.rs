@@ -133,7 +133,7 @@ codes! {
     E402 = "E-402", TypesAndEffects, "Application of something that is not a function, or with the wrong number of arguments";
     E403 = "E-403", TypesAndEffects, "Effect not permitted: the row of the expression is not contained in the expected row";
     E404 = "E-404", TypesAndEffects, "Row unification failed the occurs check";
-    E405 = "E-405", TypesAndEffects, "Ill-formed handler: missing, duplicated or unknown clause, or a handler for a different effect than the one required";
+    E405 = "E-405", TypesAndEffects, "Ill-formed handler: missing, duplicated or unknown clause, a handler for a different effect than the one required, or a handler for a native effect (C.1)";
     E406 = "E-406", TypesAndEffects, "Type or row arguments of a polymorphic name cannot be inferred; write them explicitly";
     E407 = "E-407", TypesAndEffects, "Row kind violation: a one-shot row variable instantiated with a row that contains a multishot label or variable";
     E408 = "E-408", TypesAndEffects, "`=` or `!=` at a type that is not an equality type (P.2)";

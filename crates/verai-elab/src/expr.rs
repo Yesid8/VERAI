@@ -582,6 +582,7 @@ impl<'a> Elab<'a> {
         let Some(e) = self.effects.get(&effect.text).copied() else {
             return self.unbound(effect, "effect");
         };
+        self.handled(effect);
         for (i, c) in clauses.iter().enumerate() {
             let name = &c.op.text;
             let msg = if !e.ops.iter().any(|o| o.name.text == *name) {

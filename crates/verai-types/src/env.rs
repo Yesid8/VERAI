@@ -297,6 +297,8 @@ pub struct Env {
     /// The datatypes and abstract types.
     pub datas: Datas,
     effects: HashMap<Id, EffectDecl>,
+    /// The native effects, each with a primitive that performs it.
+    native: HashMap<Id, Id>,
     permissions: HashSet<Id>,
     prims: HashMap<Id, Scheme>,
     defs: HashMap<Id, Scheme>,
@@ -316,8 +318,17 @@ impl Env {
         };
         let total = p.defs.iter().filter(|d| d.total);
         let effects = p.effects.iter().map(|e| (e.label.clone(), e.clone()));
+        let labels = |q: &verai_core::PrimDecl| {
+            let id = q.id.clone();
+            q.row
+                .labels
+                .clone()
+                .into_iter()
+                .map(move |l| (l, id.clone()))
+        };
         Env {
             datas: Datas::new(&p.datas),
+            native: p.prims.iter().flat_map(labels).collect(),
             effects: effects.collect(),
             permissions: p.permissions.iter().cloned().collect(),
             prims: p.prims.iter().map(prim).collect(),
@@ -344,6 +355,11 @@ impl Env {
     /// The effect with the label `l`.
     pub fn effect(&self, l: &Id) -> Option<&EffectDecl> {
         self.effects.get(l)
+    }
+
+    /// A primitive that performs the effect `l` by itself, if `l` is native (C.1): it has no handler.
+    pub fn native(&self, l: &Id) -> Option<&Id> {
+        self.native.get(l)
     }
 
     /// The operation `op` of the effect `l`.

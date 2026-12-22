@@ -4,8 +4,8 @@
 use crate::random::Random;
 use std::sync::Arc;
 use verai_core::{
-    Arm, Atom, CorePat, Id, Kappa, Lit, Mult, OpClause, PTerm, Param, Pred, PrimOp, Program, Row,
-    RowKind, Term, TermKind, Type,
+    Arm, Atom, CorePat, Id, Kappa, Lit, Mult, OpClause, PTerm, Param, Pred, PrimDecl, PrimOp,
+    Program, Row, RowKind, Term, TermKind, Type,
 };
 use verai_syntax::Span;
 use verai_syntax::ast::{BaseTy, BinOp};
@@ -154,7 +154,39 @@ impl Mutator<'_> {
     /// of the row variables change; the other declarations can change too.
     pub fn program(&mut self, p: &mut Program, first: usize) {
         let i = first + self.r.below(p.defs.len() - first);
-        match self.r.below(24) {
+        match self.r.below(25) {
+            24 => {
+                // An effect is native if a primitive has it in its own row, and not if a function that
+                // the primitive takes has it (S-16).
+                let e = self.r.below(p.effects.len());
+                let row = Row {
+                    labels: vec![p.effects[e].label.clone()],
+                    tail: None,
+                };
+                let f = |row| Type::Fun {
+                    params: Vec::new(),
+                    ret: Arc::new(Type::UNIT),
+                    row,
+                };
+                let own = self.r.one_in(2);
+                let (ty, row) = match own {
+                    true => (Type::UNIT, row),
+                    false => (f(row), Row::default()),
+                };
+                let id = self.name("prim");
+                p.prims.push(PrimDecl {
+                    id,
+                    ty_params: Vec::new(),
+                    row_params: Vec::new(),
+                    params: vec![Param {
+                        name: None,
+                        m: Mult::Many,
+                        ty,
+                    }],
+                    ret: Type::UNIT,
+                    row,
+                });
+            }
             0 => {
                 let e = self.r.below(p.effects.len());
                 p.effects[e].multishot ^= true;

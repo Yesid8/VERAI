@@ -22,6 +22,14 @@ pub(crate) struct Scope<'a> {
     pub(crate) at: Span,
 }
 
+/// The E-405 of a handler for the effect `effect`, which the primitive `prim` performs by itself.
+pub fn no_handler(effect: &str, prim: &str) -> String {
+    format!(
+        "`{effect}` has no handler: the primitive `{prim}` performs it by itself, and a handler would hide \
+         that"
+    )
+}
+
 impl Scope<'_> {
     fn error<T>(&self, code: Code, msg: impl Into<String>) -> Result<T, Diag> {
         Err(Diag::new(code, self.at, msg))
@@ -137,6 +145,9 @@ impl Scope<'_> {
             } => {
                 if self.env.effect(effect).is_none() {
                     return self.unbound("effect", effect);
+                }
+                if let Some(p) = self.env.native(effect) {
+                    return self.error(Code::E405, no_handler(effect.as_str(), p.as_str()));
                 }
                 self.inner(arg, bound)?;
                 self.inner(ret, bound)?;

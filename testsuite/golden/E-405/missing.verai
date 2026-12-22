@@ -1,4 +1,4 @@
--- Golden test of E-405 (Ill-formed handler: missing, duplicated or unknown clause, or a handler for a different effect than the one required, F.5): a handler without a clause for one of the operations (E.2).
+-- Golden test of E-405 (Ill-formed handler: missing, duplicated or unknown clause, a handler for a different effect than the one required, or a handler for a native effect (C.1), F.5): a handler without a clause for one of the operations (E.2).
 -- EXPECTED: E-405
 -- AT: 6:42
 effect Counter { tick : Unit -> Unit ; read : Unit -> Int }

@@ -2076,6 +2076,170 @@ fn effects() {
     );
 }
 
+/// Native effects (C.1): those in the row of a primitive itself. There is no type of a handler for
+/// one, wherever it is written.
+#[test]
+fn native_effects() {
+    let int = "(x: Int) : Int";
+    let hnd = |e: &str| ty(&format!("Hnd({e}, Int, Int, <>)"));
+    let tick = |t: Type| {
+        let clauses = vec![("tick", "u", "k", resume("k", "()"))];
+        let h = handler("Tick", ("x", a("x")), clauses);
+        let body = then(do_("Tick", "tick", "()"), a("1"));
+        let_t("h", W, Some(t), h, handle(body, "h"))
+    };
+    let handled = || program(int, tick(hnd("Tick")));
+    let with_param = |t: Type| {
+        let mut p = program(int, a("x"));
+        let d = p.defs.iter_mut().find(|d| d.id.as_str() == "t").expect("t");
+        d.params.push(Param {
+            name: Some(id("z")),
+            m: W,
+            ty: t,
+        });
+        p
+    };
+    fn blob(p: &mut Program) -> &mut verai_core::PrimDecl {
+        let d = p.prims.iter_mut().find(|d| d.id.as_str() == "blob");
+        d.expect("blob")
+    }
+    // The primitive `blob` performs Tick by itself.
+    let native = |mut p: Program| {
+        blob(&mut p).row = row(&["Tick"], None);
+        p
+    };
+    let mut wrong = vec![];
+    let mut case = |what: &str, code: &str, p: Program| {
+        let got = slow::check(&p);
+        if got.as_ref().map_or_else(|r| r.code, |()| OK) != code {
+            wrong.push(format!("{what}: {code:?} expected, {got:?}"));
+        }
+    };
+    case("a handler", OK, handled());
+    case("a handler for a native effect", "E-405", native(handled()));
+    let annotated = || let_t("h", W, Some(hnd("Tick")), a("x"), a("x"));
+    case("in a let", "E-405", native(program(int, annotated())));
+    let argument = || {
+        let_(
+            "g",
+            W,
+            inst("lem", &["Hnd(Tick, Int, Int, <>)"], &[]),
+            a("x"),
+        )
+    };
+    case("a type argument", OK, program(int, argument()));
+    case(
+        "a type argument, native",
+        "E-405",
+        native(program(int, argument())),
+    );
+
+    // The type alone, in a signature.
+    case("the type", OK, with_param(hnd("Tick")));
+    case("the type, native", "E-405", native(with_param(hnd("Tick"))));
+    case("of another effect", OK, native(with_param(hnd("Choice"))));
+    for t in [
+        "Option (Hnd(Tick, Int, Int, <>))",
+        "(Int, Hnd(Tick, Int, Int, <>))",
+        "Hnd(Tick, Int, Int, <>) -w-> Int",
+        "Unit -w-> Hnd(Tick, Int, Int, <>)",
+        "Ref (Hnd(Tick, Int, Int, <>))",
+        "Hnd(Choice, Int, Hnd(Tick, Int, Int, <>), <>)",
+        "Cont[w](Int, Hnd(Tick, Int, Int, <>), <>)",
+    ] {
+        case(t, OK, with_param(ty(t)));
+        case(t, "E-405", native(with_param(ty(t))));
+    }
+    // The label in the row of the type is not a handler for it.
+    let inner = || ty("Hnd(Choice, Int, Int, <Tick>)");
+    case("a native label in the row", OK, native(with_param(inner())));
+
+    // In the other declarations, those of the host included.
+    let mut p = native(program(int, a("x")));
+    p.effects
+        .iter_mut()
+        .find(|e| e.label.as_str() == "Choice")
+        .expect("Choice")
+        .ops[0]
+        .arg = hnd("Tick");
+    case("an operation", "E-405", p);
+    let mut p = native(program(int, a("x")));
+    let d = p
+        .datas
+        .iter_mut()
+        .find(|d| d.id.as_str() == "Pt")
+        .expect("Pt");
+    d.ctors.as_mut().expect("Pt")[0].fields[0] = hnd("Tick");
+    case("a field", "E-405", p);
+    let mut p = native(program(int, a("x")));
+    blob(&mut p).params[0].ty = hnd("Tick");
+    case("a parameter of the primitive", "E-405", p);
+    let mut p = native(program(int, a("x")));
+    blob(&mut p).ret = hnd("Tick");
+    case("the result of the primitive", "E-405", p);
+
+    // Only the row of the primitive itself makes an effect native.
+    let ticks = || ty("Unit -w-> Int ! <Tick>");
+    let mut p = handled();
+    blob(&mut p).params[0].ty = ticks();
+    case("in the row of a parameter", OK, p);
+    let mut p = handled();
+    blob(&mut p).ret = ticks();
+    case("in the row of the result", OK, p);
+    let mut p = handled();
+    p.defs
+        .iter_mut()
+        .find(|d| d.id.as_str() == "part")
+        .expect("part")
+        .row = row(&["Tick"], None);
+    case("in the row of a definition", OK, p);
+    let mut p = handled();
+    p.effects.iter_mut().for_each(|e| e.host = true);
+    case("an effect of the host that no primitive has", OK, p);
+    // `run[<Tick>]`: a row variable of a primitive names no effect.
+    let sig = "(f: Unit -w-> Int ! <Tick>) : Int";
+    let clauses = vec![("tick", "u", "k", resume("k", "()"))];
+    let run = |body| {
+        let h = handler("Tick", ("x", a("x")), clauses.clone());
+        let_t("h", W, Some(hnd("Tick")), h, handle(body, "h"))
+    };
+    let call = || prim_at("run", &[], &[row(&["Tick"], None)], &["f"]);
+    case(
+        "an instance of a row variable",
+        OK,
+        program(sig, run(call())),
+    );
+    let mut p = program(sig, run(call()));
+    let d = p.prims.iter_mut().find(|d| d.id.as_str() == "run");
+    d.expect("run").row.labels.push(id("Tick"));
+    case("a label beside a row variable", "E-405", p);
+
+    // Its operations can still be performed, and the label is in the row.
+    let done = || do_("Tick", "tick", "()");
+    case(
+        "do",
+        OK,
+        native(program("(x: Int) : Unit ! <Tick>", done())),
+    );
+    case(
+        "do, out of the row",
+        "E-403",
+        native(program("(x: Int) : Unit", done())),
+    );
+    let own = || prim("blob", &["x"]);
+    case(
+        "the primitive",
+        OK,
+        native(program("(x: Int) : Blob ! <Tick>", own())),
+    );
+    case(
+        "the primitive, out of the row",
+        "E-403",
+        native(program("(x: Int) : Blob", own())),
+    );
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 fn add_picks() -> Term {
     let_("x", W, pick(), let_("y", W, pick(), add("x", "y")))
 }

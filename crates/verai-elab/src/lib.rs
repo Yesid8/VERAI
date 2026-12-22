@@ -235,6 +235,8 @@ struct Elab<'a> {
     ctors: HashMap<String, Ctor>,
     aliases: HashMap<String, &'a ast::AliasDecl>,
     effects: HashMap<String, &'a ast::EffectDecl>,
+    /// The labels in the rows of the primitives, each with one of these (C.1).
+    native: HashMap<String, &'a str>,
     permissions: HashSet<String>,
     globals: HashMap<String, Global>,
     /// The scheme of each definition and primitive.
@@ -309,6 +311,7 @@ impl<'a> Elab<'a> {
             ctors: HashMap::new(),
             aliases: HashMap::new(),
             effects: HashMap::new(),
+            native: HashMap::new(),
             permissions: HashSet::new(),
             globals: HashMap::new(),
             sigs: HashMap::new(),
@@ -498,7 +501,15 @@ impl<'a> Elab<'a> {
                     self.duplicate("permission", p);
                 }
             }
-            DeclKind::Primitive(p) => self.collect_global(&p.name, Global::Prim),
+            DeclKind::Primitive(p) => {
+                self.collect_global(&p.name, Global::Prim);
+                if let Some(ast::RowKind::Labels { labels, .. }) = p.row.as_ref().map(|r| &r.kind) {
+                    let native = labels
+                        .iter()
+                        .map(|l| (l.text.clone(), p.name.text.as_str()));
+                    self.native.extend(native);
+                }
+            }
             DeclKind::Def(f) => self.collect_global(&f.name, Global::Def),
             DeclKind::Ext(x) => match *x {},
         }

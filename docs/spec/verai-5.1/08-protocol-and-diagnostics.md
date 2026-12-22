@@ -173,7 +173,7 @@ This is the complete table. 5.0 gave its table as a delta against a superseded d
 | E-402 | Application of something that is not a function, or with the wrong number of arguments |
 | E-403 | Effect not permitted: the row of the expression is not contained in the expected row |
 | E-404 | Row unification failed the occurs check |
-| E-405 | Ill-formed handler: missing, duplicated or unknown clause, or a handler for a different effect than the one required |
+| E-405 | Ill-formed handler: missing, duplicated or unknown clause, a handler for a different effect than the one required, or a handler for a native effect (C.1) |
 | E-406 | Type or row arguments of a polymorphic name cannot be inferred; write them explicitly |
 | E-407 | Row kind violation: a one-shot row variable instantiated with a row that contains a multishot label or variable |
 | E-408 | `=` or `!=` at a type that is not an equality type (P.2) |

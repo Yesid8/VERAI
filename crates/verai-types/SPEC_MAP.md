@@ -13,6 +13,7 @@ Each public item and the part of VERAI 5.1 it implements (H.9).
 | `Checked::warnings` | W-310 (C.9) |
 | `Ctx`, `Delta`, `Goal` | H.2 |
 | `Env`, `Scheme` | the environment G of C.1; the schemes of (Def) |
+| `Env::native`, `no_handler` | C.1: native effects, and the E-405 of a handler for one |
 | `Datas`, `Datas::fits`, `ceil`, `is_primitive`, `no_equality` | Definition 2.2; `m fits t` (2.2, C.1); Definition 4.1; the types that have `=` |
 | `rows::leq`, `join`, `with`, `without`, `not_permitted` | B.5: subsumption, and what (Handle) removes |
 | `rows::RowSubst`, `RowSubst::contain`, `row_unify`, `row_leq` | B.5: unification, kinds, E-403, E-404 and E-407 |
