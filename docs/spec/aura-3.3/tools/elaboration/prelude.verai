@@ -1,0 +1,76 @@
+-- The prelude extension of AURA 3.3 (Appendix B.1 and B.2) as a VERAI program, to run `veraic check` on
+-- elaborations written by hand from table B.3. It is evidence for Appendix B, not a source: Appendix B is.
+-- A user program cannot declare a `primitive`, so each primitive is here an ordinary definition with the
+-- same signature and a body that means nothing.
+--
+--   veraic check prelude.verai examples.verai        must accept
+--   veraic check prelude.verai rejected-NN.verai     must reject, with the code in the first line of the file
+
+effect SigRead   { track : Int -> Unit ; alloc : Unit -> Int }
+effect SigWrite  { mark : Int -> Unit }
+effect FsmRead   { observe : Int -> Unit ; allocMachine : Unit -> Int }
+effect FsmSend   { enqueue : Int -> Unit }
+effect Dom       { focus : NodeRef -> Unit ; blur : NodeRef -> Unit ;
+                   trapFocus : NodeRef -> TrapToken ; releaseFocus : TrapToken -> Unit ;
+                   announce : (Politeness, NonEmptyStr) -> Unit ;
+                   focusItem : (NodeRef, Step) -> Unit ; restoreFocus : NodeRef -> Unit }
+effect Clock     { now : Unit -> Int }
+effect Fetch     { request : Request -> Response ;
+                   subscribe : (Url, (Str -w-> Unit ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry>)) -> SubToken ;
+                   unsubscribe : SubToken -> Unit }
+effect Storage   { getItem : Str -> Option Str ; setItem : (Str, Str) -> Unit ; removeItem : Str -> Unit }
+effect Navigate  { current : Unit -> Url ; begin : Url -> NavToken ;
+                   commit : NavToken -> Unit ; cancel : NavToken -> Unit }
+effect Telemetry { log : TelemetryRecord -> Unit }
+
+permission Consent
+type Politeness = Polite | Assertive
+type Step       = First | Last | Next | Previous
+alias Request   = { method : Str, url : Url, headers : List (Str, Str), body : Str }
+alias Response  = { status : Int, body : Str }
+type TVal       = TInt(Int) | TStr(Str) | TBool(Bool) | TNone
+alias TelemetryRecord = { schema : Str, name : Str, fields : List (Str, TVal) }
+type Signal a = MkSignal(a)
+type Machine s e c = MkMachine(FsmDef s e c)
+alias FsmDef s e c = { init : s, ctx0 : c,
+                       delta : (s, e, c) -w-> Option (s, c, List Int) ! <>,
+                       timers : List (s, Int, Int, e),
+                       bounds : List (s, Int, Int) }
+type NodeRef = MkNodeRef(Str)
+type NonEmptyStr = MkNES(Str)
+type Url = MkUrl(Str)
+type Money = MkMoney(Int, Str)
+affine type SubToken = MkSub(Int)
+affine type TrapToken = MkTrap(Int)
+affine type NavToken = MkNav(Int)
+affine type Held = HNone | HSub(SubToken) | HTrap(TrapToken) | HNav(NavToken) | HBoth(Held, Held)
+type Payload = PUnit | PStr(Str) | PBool(Bool)
+type AttrVal = AStr(Str) | AInt(Int) | ABool(Bool) | ARef(NodeRef)
+alias Handler = (Str, Payload -w-> Unit ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry>)
+type VNode   = Element(Str, List (Str, AttrVal), List Handler, Str, List VNode)
+             | Text(Str)
+             | Keyed(List (Str, List VNode))
+             | Instance(Str, Str, VNode)
+             | Extern(Str, List (Str, AttrVal), List Handler, List VNode)
+
+def sigNew[a](init: a) : Signal a ! <SigRead> = let _ = do SigRead.alloc () in MkSignal(init)
+def sigDerive[a](f: Unit -w-> a ! <SigRead>) : Signal a ! <SigRead> = MkSignal(f(()))
+def sigRead[a](s: Signal a) : a ! <SigRead> = match s with | MkSignal(x) => x end
+def sigWrite[a](s: Signal a, v: a) : Unit ! <SigWrite> = do SigWrite.mark 0
+def fsmNew[s, e, c](d: FsmDef s e c) : Machine s e c ! <FsmRead> = MkMachine(d)
+def fsmState[s, e, c](m: Machine s e c) : s ! <FsmRead> = match m with | MkMachine(d) => d.init end
+def fsmCtx[s, e, c](m: Machine s e c) : c ! <FsmRead> = match m with | MkMachine(d) => d.ctx0 end
+def fsmSend[s, e, c](m: Machine s e c, ev: e) : Unit ! <FsmSend> = do FsmSend.enqueue 0
+def fsmOnEnter[s, e, c](m: Machine s e c, p: s -w-> Bool, r: Unit -w-> Unit ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry>) : Unit ! <FsmRead> = ()
+def compInstance[p](site: Str, k: Str, c: p -w-> VNode ! <SigRead, FsmRead>, arg: p) : VNode ! <SigRead, FsmRead> = Instance(site, k, c(arg))
+def compLifecycle(onMount: Unit -w-> Held ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry>, onUnmount: Held -1-> Unit ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry>) : Unit ! <SigRead> = ()
+def nodeRef(label: Str, k: Str) : NodeRef ! <SigRead> = MkNodeRef(label ++ k)
+def degraded(component: Str, prop: Str, policy: Str) : Unit ! <SigRead> = ()
+total def showBool(b: Bool) : Str = if b then "true" else "false"
+total def showMoney(m: Money) : Str = "m"
+total def strContains(s: Str, t: Str) : Bool = true
+total def nesToStr(s: NonEmptyStr) : Str = match s with | MkNES(x) => x end
+total def urlToStr(s: Url) : Str = match s with | MkUrl(x) => x end
+
+-- B.3, last row: the entry point the core checker asks for.
+def main() : Unit = ()

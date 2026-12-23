@@ -135,7 +135,7 @@ The two independent grammar checkers run with Python alone (`python` instead of 
 
 ```
 python3 docs/spec/verai-5.1/tools/grammar_check.py docs/spec/verai-5.1
-python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
+python3 docs/spec/aura-3.3/tools/grammar_check.py docs/spec/aura-3.3
 ```
 
 ## What is honest to say today
@@ -156,10 +156,10 @@ python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
 
 | Path | What it is |
 |---|---|
-| `docs/spec/verai-5.1/`, `docs/spec/aura-3.2/` | The specifications. Start with their READMEs. |
+| `docs/spec/verai-5.1/`, `docs/spec/aura-3.3/` | The specifications. Start with their READMEs. |
 | `docs/spec/*/tools/` | The independent grammar checkers, in Python. |
 | `docs/spec/archive/` | Superseded versions, kept for history. |
-| `docs/reviews/` | Reviews, in Spanish: the one that led to VERAI 5.1, and a comparison with Rattle. |
+| `docs/reviews/` | Reviews, in Spanish: the ones that led to VERAI 5.1 and to AURA 3.3, and a comparison with Rattle. |
 | `crates/` | The Rust code. Two of the eight crates are stubs until their stage. |
 | `prelude/` | The declarations every VERAI program starts with. |
 | `testsuite/` | The programs the tests run on: examples, error codes, programs with their output and a corpus. |

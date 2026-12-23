@@ -21,6 +21,8 @@ not parse is a result: never correct it.
 - Each file then went through the recogniser:
   `python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2 pilot/NN.aura`
 
+AURA 3.2 is now in docs/spec/archive/aura-3.2/. The ten files still parse with the grammar of 3.3.
+
 ## Result
 
 9 of 10 parse. 01 fails at `<fsm.send>`, an effect label that A.1 lists and its own production cannot

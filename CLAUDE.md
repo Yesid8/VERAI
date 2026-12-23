@@ -1,7 +1,7 @@
-# CLAUDE.md -- VERAI 5.1 and AURA 3.2 reference implementation
+# CLAUDE.md -- VERAI 5.1 and AURA 3.3 reference implementation
 
 You are implementing VERAI 5.1 per docs/spec/verai-5.1/ (start with README.md, then
-09-implementation-contract.md). AURA 3.2 is in docs/spec/aura-3.2/ and builds on VERAI.
+09-implementation-contract.md). AURA 3.3 is in docs/spec/aura-3.3/ and builds on VERAI.
 The current stage and its exit criteria are in STATUS.md. This is an open-source project built by
 volunteers: stages have an order and no dates.
 
@@ -62,20 +62,22 @@ verai-smt and verai-tclp are stubs until their stage.
 - Ceilings: E.3 double close must be E-301 with no annotation in the source.
 - A-normal form: every operand, scrutinee and condition is an atom after elaboration.
 
-## AURA 3.2 (docs/spec/aura-3.2/, start with README.md)
+## AURA 3.3 (docs/spec/aura-3.3/, start with README.md)
 Stage P (the syntax pilot) is done. Stage S may start: VERAI stage 0 is closed. Stage E may start when
 VERAI stage 3 and the S-gate are green. Stage S depends on verai-syntax and on no other VERAI crate.
 Normativity: Appendix A/B > reference runtime 2.7 > Appendix C > Appendix D > Parts II-VIII > Appendix E.
 
 Hard rules (in addition to the VERAI rules):
-- testsuite/aura/audit/A-01..A-10 and testsuite/aura/review/R-01..R-24 may only be strengthened.
+- testsuite/aura/audit/A-01..A-10 and testsuite/aura/review/R-01..R-42 may only be strengthened.
 - A surviving mutant, an axe violation of a mapped rule, or a DT-A2 discrepancy is stop-the-line.
 - Never write that a WCAG success criterion is satisfied, met or conformed to. Rules "support" criteria.
 - A row of AURA Appendix C changes only together with what it was checked against (H.6).
-- A core rejection of an elaborated program is ICE-A1: fix the elaborator, never the check.
+- A core rejection for names, types or effects is ICE-A1: fix the elaborator, never the check.
+- A program that is accepted and fails somebody goes to the register E.12 first. An entry is never removed.
 - Tokens are VERAI affine types. Do not add an AURA-side multiplicity rule.
 
 AURA commands (from Stage S):
   cargo run -p aurac -- check FILE [--profile s|e] | build FILE | report FILE | mutate DIR | doc-check
-  python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
+  python3 docs/spec/aura-3.3/tools/grammar_check.py docs/spec/aura-3.3
+  docs/spec/aura-3.3/tools/elaboration/check.sh   # Appendix B against `veraic check`; needs cargo build --release
   npm test --workspace runtime/aura-runtime

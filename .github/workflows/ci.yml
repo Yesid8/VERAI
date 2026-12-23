@@ -25,6 +25,9 @@ jobs:
       # RV-16: the mirrored tables equal the specification, and every reference in it resolves.
       - name: veraic doc-check
         run: cargo run --quiet --locked -p veraic -- doc-check
+      # AURA's Appendix B, and elaborations written by hand from it, against VERAI's checker (AURA R-34).
+      - name: AURA 3.3 elaboration table
+        run: docs/spec/aura-3.3/tools/elaboration/check.sh "$PWD/target/debug/veraic"
 
   # The test of the tests (H.8): with a safety rule of the checker switched off, DT-2 or PT-4 fails.
   rules-off:
@@ -55,14 +58,14 @@ jobs:
       - name: VERAI 5.1 grammar recogniser
         run: python3 docs/spec/verai-5.1/tools/grammar_check.py docs/spec/verai-5.1
       # The components of the syntax pilot are first attempts and are never edited (D-014, D-015).
-      - name: AURA 3.2 grammar recogniser
-        run: python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2 pilot/*.aura
+      - name: AURA 3.3 grammar recogniser
+        run: python3 docs/spec/aura-3.3/tools/grammar_check.py docs/spec/aura-3.3 pilot/*.aura
       # A recogniser that cannot fail checks nothing: give each a file that is not a program.
       - name: The recognisers reject a malformed file
         shell: bash
         run: |
           printf 'def f( : Int = "open\n' > "$RUNNER_TEMP/bad.verai"
-          for spec in verai-5.1 aura-3.2; do
+          for spec in verai-5.1 aura-3.3; do
             if python3 docs/spec/$spec/tools/grammar_check.py docs/spec/$spec "$RUNNER_TEMP/bad.verai"; then
               echo "$spec: the recogniser accepted a malformed file"; exit 1
             fi
