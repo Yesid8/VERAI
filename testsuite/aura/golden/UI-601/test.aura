@@ -1,0 +1,30 @@
+-- Golden test of UI-601: a test on a dead pair.
+-- EXPECTED: UI-601
+-- ALSO: UI-610
+
+fsm P {
+  states { Off, On }
+  events { Go, Stop }
+  transitions {
+    Off -Go-> On
+    On -Stop-> Off
+  }
+}
+fsm Q {
+  states { Idle, Busy }
+  events { Go, Stop }
+  transitions {
+    Idle -Go-> Busy
+    Busy -Stop-> Idle
+  }
+}
+fsm PQ = P || Q sync { Go, Stop }
+component C {
+  props {  }
+  machine m : PQ
+  render when m in (Off, _) => <button @n onClick={send m.Go}>"go"</button>
+  render when m in (On, _) =>
+    <button @n onClick={send m.Stop}>
+      if m is (On, Idle) { "never" } else { "stop" }   -- HERE
+    </button>
+}

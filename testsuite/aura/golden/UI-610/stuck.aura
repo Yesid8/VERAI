@@ -1,0 +1,7 @@
+-- Golden test of UI-610: an event that never finds both ready.
+-- EXPECTED: UI-610
+
+fsm P { states { A, B } events { Go } transitions { A -Go-> B  B -Go-> A } }
+fsm Q { states { C, D } events { Go, On } transitions { C -On-> D  D -Go-> D } }
+fsm PQ = Q || S sync { Go }   -- HERE
+fsm S { states { X, Y } events { Go } transitions { X -Go-> Y  Y -Go-> X } }

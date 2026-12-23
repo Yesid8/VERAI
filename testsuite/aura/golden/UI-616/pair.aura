@@ -1,0 +1,30 @@
+-- Golden test of UI-616: a synchronised event that one side refuses.
+-- EXPECTED: UI-616
+-- ALSO: UI-610
+
+fsm P {
+  states { Off, On }
+  events { Go, Stop }
+  transitions {
+    Off -Go-> On
+    On -Stop-> Off
+    On -Go-> On
+  }
+}
+fsm Q {
+  states { Idle, Busy }
+  events { Go, Stop }
+  transitions {
+    Idle -Go-> Busy
+    Busy -Stop-> Idle
+  }
+}
+fsm PQ = P || Q sync { Go, Stop }
+component C {
+  props {  }
+  machine m : PQ
+  render =>
+    <button onClick={send m.Go}>   -- HERE
+      if m is (Off, _) { "off" } else { "on" }
+    </button>
+}

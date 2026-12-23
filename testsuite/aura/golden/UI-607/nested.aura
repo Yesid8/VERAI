@@ -1,0 +1,74 @@
+-- Golden test of UI-607: a composite of a composite: 17 by 17 by 17 states.
+-- EXPECTED: UI-607
+
+fsm P {
+  states { P0, P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13, P14, P15, P16 }
+  events { Go }
+  transitions {
+    P0 -Go-> P1
+    P1 -Go-> P2
+    P2 -Go-> P3
+    P3 -Go-> P4
+    P4 -Go-> P5
+    P5 -Go-> P6
+    P6 -Go-> P7
+    P7 -Go-> P8
+    P8 -Go-> P9
+    P9 -Go-> P10
+    P10 -Go-> P11
+    P11 -Go-> P12
+    P12 -Go-> P13
+    P13 -Go-> P14
+    P14 -Go-> P15
+    P15 -Go-> P16
+    P16 -Go-> P0
+  }
+}
+fsm Q {
+  states { Q0, Q1, Q2, Q3, Q4, Q5, Q6, Q7, Q8, Q9, Q10, Q11, Q12, Q13, Q14, Q15, Q16 }
+  events { Turn }
+  transitions {
+    Q0 -Turn-> Q1
+    Q1 -Turn-> Q2
+    Q2 -Turn-> Q3
+    Q3 -Turn-> Q4
+    Q4 -Turn-> Q5
+    Q5 -Turn-> Q6
+    Q6 -Turn-> Q7
+    Q7 -Turn-> Q8
+    Q8 -Turn-> Q9
+    Q9 -Turn-> Q10
+    Q10 -Turn-> Q11
+    Q11 -Turn-> Q12
+    Q12 -Turn-> Q13
+    Q13 -Turn-> Q14
+    Q14 -Turn-> Q15
+    Q15 -Turn-> Q16
+    Q16 -Turn-> Q0
+  }
+}
+fsm R {
+  states { R0, R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16 }
+  events { Spin }
+  transitions {
+    R0 -Spin-> R1
+    R1 -Spin-> R2
+    R2 -Spin-> R3
+    R3 -Spin-> R4
+    R4 -Spin-> R5
+    R5 -Spin-> R6
+    R6 -Spin-> R7
+    R7 -Spin-> R8
+    R8 -Spin-> R9
+    R9 -Spin-> R10
+    R10 -Spin-> R11
+    R11 -Spin-> R12
+    R12 -Spin-> R13
+    R13 -Spin-> R14
+    R14 -Spin-> R15
+    R15 -Spin-> R16
+    R16 -Spin-> R0
+  }
+}
+fsm PQ = P || Q sync { }
+fsm PQR = PQ || R sync { }   -- HERE

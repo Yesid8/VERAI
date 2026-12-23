@@ -1,0 +1,11 @@
+-- Golden test of UI-724: two slots on two branches.
+-- EXPECTED: UI-724
+
+component C {
+  props { wide : Bool }
+  render =>
+    <div>
+      if wide { <slot/> }
+      else { <p><slot/></p> }   -- HERE
+    </div>
+}

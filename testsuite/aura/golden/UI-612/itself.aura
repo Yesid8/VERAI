@@ -1,0 +1,12 @@
+-- Golden test of UI-612: a timed state that enters itself.
+-- EXPECTED: UI-612
+
+fsm F {
+  states { A }
+  events { Go }
+  clock c
+  transitions {
+    A -after(100ms)-> A { reset c }
+    A -Go-> A   -- HERE
+  }
+}

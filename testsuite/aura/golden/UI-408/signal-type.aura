@@ -1,0 +1,7 @@
+-- Golden test of UI-408: a prop whose type is a signal.
+-- EXPECTED: UI-408
+
+component Leaf {
+  props { s : Signal Int }   -- HERE
+  render => <p>"x"</p>
+}

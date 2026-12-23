@@ -1,0 +1,20 @@
+-- Golden test of UI-602: a state that only a guarded transition enters (R-06).
+-- EXPECTED: UI-602
+
+fsm F {
+  states { A, B, C }
+  events { Go }
+  context { n : Int = 0 }
+  transitions {
+    A -Go-> B
+    B -Go-> C when n > 0
+    B -Go-> A
+    C -Go-> A
+  }
+}
+component D {   -- HERE
+  props { }
+  machine m : F
+  render when m in A => <button @n onClick={send m.Go}>"a"</button>
+  render when m in B => <button @n onClick={send m.Go}>"b"</button>
+}

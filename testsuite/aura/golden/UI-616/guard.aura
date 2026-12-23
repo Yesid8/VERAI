@@ -1,0 +1,14 @@
+-- Golden test of UI-616: a guard with nothing after it.
+-- EXPECTED: UI-616
+
+fsm F {
+  states { A }
+  events { Go }
+  context { n : Int = 0 }
+  transitions { A -Go-> A when n < 3 { set n = n + 1 } }
+}
+component C {
+  props {  }
+  machine m : F
+  render => <button onClick={send m.Go}>"x"</button>   -- HERE
+}

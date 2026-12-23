@@ -1,0 +1,14 @@
+-- Golden test of UI-601: two states that lead only to each other.
+-- EXPECTED: UI-601
+
+fsm F {
+  states { A,
+           B,   -- HERE
+           C }   -- HERE
+  events { Go }
+  transitions {
+    A -Go-> A
+    B -Go-> C
+    C -Go-> B
+  }
+}

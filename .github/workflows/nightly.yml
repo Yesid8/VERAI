@@ -1,0 +1,23 @@
+name: Nightly
+
+# The soak harness of aura-runtime, shortened (AURA 3.3 H.3). The 48 hours before a milestone closes do not fit in a job
+# of GitHub Actions, which ends after six: npm run soak --workspace runtime/aura-runtime -- --hours 48
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+jobs:
+  soak:
+    name: aura-runtime soak
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: half an hour of soak
+        run: npm run soak --workspace runtime/aura-runtime -- 1800

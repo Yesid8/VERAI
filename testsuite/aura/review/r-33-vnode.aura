@@ -1,0 +1,7 @@
+-- R-33: a prop of type `VNode`.
+-- EXPECTED: UI-408
+
+component C {
+  props { s : VNode }   -- HERE
+  render => <p>"x"</p>
+}

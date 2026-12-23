@@ -3,7 +3,7 @@
 ## Current stage
 - VERAI: **stage 3 (Prove)** -- not started. Stages 0, 1 and 2 are closed. The specification is repaired first:
   #61. What the external review found about total functions is done (D-026).
-- AURA: **Stage S (standalone)** -- in progress: S-M0 is closed, S-M1 is next. The specification is AURA 3.3 since D-027.
+- AURA: **Stage S (standalone)** -- in progress: S-M0 is closed; S-M1 is built and waits for its 48-hour soak. The specification is AURA 3.3 since D-027.
 
 ## AURA Stage S, milestone S-M0 (surface): closed on 2026-12-23
 Task: #69; decision D-028.
@@ -17,11 +17,20 @@ Task: #69; decision D-028.
 - [x] [SKILL.md](skills/aura/SKILL.md) is written; [skill.rs](crates/aurac/tests/skill.rs) checks its programs and its codes
 
 The examples E.2, E.4, E.5, E.8, E.10 and E.11 have no error in what is checked so far, and E.1, E.3, E.6 and E.9 are
-UI-190, as H.1.1 says. E.7 waits for UI-402 (S-M1). The variants whose rule belongs to a later milestone are in the list `LATER` of
+UI-190, as H.1.1 says. E.7 is UI-402, as it says. The variants whose rule belongs to a later milestone are in the list `LATER` of
 [examples.rs](crates/aurac/tests/examples.rs).
 
-## AURA Stage S, milestone S-M1 (reactivity, machines, runtime): not started
-Task: #70.
+## AURA Stage S, milestone S-M1 (reactivity, machines, runtime): one check left
+Task: #70; decision D-029.
+- [x] Regressions A-04, A-05, A-08, R-03, R-06, R-16, R-32 and R-33: [regressions.rs](crates/aurac/tests/regressions.rs)
+- [x] R-11, and R-37 on aura-runtime, one test for each thing that it asks:
+  [r11.test.ts](runtime/aura-runtime/test/r11.test.ts), [r37.test.ts](runtime/aura-runtime/test/r37.test.ts)
+- [x] PT-A3 on aura-runtime: [pt_a3.rs](crates/aura-elab/tests/pt_a3.rs). 1,355 generated programs that are accepted, 59,404 evaluations of
+  derived signals, no read outside reads(d). Of 646 that UI-407 rejects, forced, 578 read something that is not there
+- [ ] The soak harness runs nightly: [nightly.yml](.github/workflows/nightly.yml), half an hour
+- [ ] 48 hours of soak before the milestone closes (H.3): `npm run soak --workspace runtime/aura-runtime -- --hours 48`. Not run yet
+
+Register E.12: H-28 is new, and open in #73.
 
 ## VERAI stage 2 (Check): closed on 2026-12-23
 Tasks: #53 (types and effects; D-022), #54 (use of resources and `veraic check`; D-024) and #55 (evidence and

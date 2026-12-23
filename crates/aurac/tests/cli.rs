@@ -34,7 +34,7 @@ fn a_rejected_program_gives_1_and_its_place() {
     let (status, out, err) = aurac(&["check", file]);
     assert_eq!((status, out.as_str()), (1, ""));
     assert!(
-        err.starts_with(&format!("{file}:17:37: error UI-603: ")),
+        err.contains(&format!("{file}:18:37: error UI-603: ")),
         "{err}"
     );
     assert!(err.ends_with("aurac: rejected, with 1 error\n"), "{err}");

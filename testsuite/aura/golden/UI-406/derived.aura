@@ -1,0 +1,10 @@
+-- Golden test of UI-406: a derived signal bound to a prop that writes.
+-- EXPECTED: UI-406
+
+component Step { props { signal n : write Int } render => <button onClick={n := read n + 1}>"+"</button> }
+component C {
+  props {  }
+  signal s : Int = 1
+  derive d : Int = read s
+  render => <Step signal n = d/>   -- HERE
+}

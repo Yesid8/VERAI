@@ -1,0 +1,6 @@
+-- Golden test of UI-614: a context field of both.
+-- EXPECTED: UI-614
+
+fsm P { states { A } events { Go } context { n : Int = 0 } transitions { A -Go-> A } }
+fsm Q { states { B } events { Turn } context { n : Str = "" } transitions { B -Turn-> B } }
+fsm PQ = P || Q sync { }   -- HERE

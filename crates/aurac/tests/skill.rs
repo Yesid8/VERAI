@@ -11,9 +11,6 @@ use aura_syntax::{Code, Severity};
 use aurac::Source;
 use common::{all, codes, read};
 
-/// Codes of rejected blocks whose pass comes with a later milestone. Until then the block is only parsed.
-const LATER: [&str; 1] = ["UI-602"];
-
 #[test]
 fn every_program_of_the_skill_has_the_verdict_that_it_says() {
     let text = read("skills/aura/SKILL.md");
@@ -43,9 +40,6 @@ fn every_program_of_the_skill_has_the_verdict_that_it_says() {
         assert!(errors.is_empty(), "{mark}\n{}", all(&program, &errors));
         let diags = aurac::check(&program);
         match mark.split_once(' ') {
-            Some(("rejected", code)) if LATER.contains(&code) => {
-                assert!(diags.is_empty(), "{mark}\n{}", all(&program, &diags));
-            }
             Some(("rejected", code)) => {
                 assert_eq!(codes(&diags), [code], "{}", all(&program, &diags));
                 assert_eq!(diags[0].severity(), Severity::Error);

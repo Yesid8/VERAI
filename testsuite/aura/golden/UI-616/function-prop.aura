@@ -1,0 +1,21 @@
+-- Golden test of UI-616: a function given to a component.
+-- EXPECTED: UI-616
+
+component Leaf { props { go : (Unit -w-> Unit ! <fsm.read, fsm.send>) } render => <button onClick={go}>"x"</button> }
+fsm F {
+  states { A, B }
+  events { Go, Back }
+  transitions {
+    A -Go-> B
+    B -Back-> A
+  }
+}
+component C {
+  props {  }
+  machine m : F
+  render =>
+    <div>
+      if m is A { "a" } else { "b" }
+      <Leaf go={fn(u: Unit) => if m is A then send m.Go else send m.Go}/>   -- HERE
+    </div>
+}

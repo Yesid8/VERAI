@@ -1,0 +1,16 @@
+-- Golden test of UI-611: a timer beyond the bound, with another in time (R-16).
+-- EXPECTED: UI-611
+
+fsm F {
+  states { A, B }
+  events { Go }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+    B -after(100ms)-> A
+    B -after(500ms)-> A   -- HERE
+  }
+  invariants {
+    B: c <= 200ms
+  }
+}

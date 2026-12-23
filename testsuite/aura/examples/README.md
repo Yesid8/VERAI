@@ -7,6 +7,8 @@ tests: a file is never edited so that it passes.
 - `eNN-rejected-K.aura`, `eNN-accepted-K.aura`, `eNN-warning-K.aura` and `eNN-note-K.aura` implement the K-th line of that
   kind. A line that describes two changes with a code each has two files, `Ka` and `Kb`.
 
+- `h-NN.aura` is the program of the entry H-NN of the register E.12, when it has a file of its own.
+
 A variant begins with a header: the line it implements, then `-- EXPECTED: CODE`, and `-- WITH: e00.aura` when it is checked
 together with the theme. What follows is the example with the one change that the line describes.
 

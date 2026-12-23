@@ -1,0 +1,146 @@
+-- Golden test of UI-607: a composite of 65 by 65 states.
+-- EXPECTED: UI-607
+
+fsm P {
+  states { P0, P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13, P14, P15, P16, P17, P18, P19, P20, P21, P22, P23, P24, P25, P26, P27, P28, P29, P30, P31, P32, P33, P34, P35, P36, P37, P38, P39, P40, P41, P42, P43, P44, P45, P46, P47, P48, P49, P50, P51, P52, P53, P54, P55, P56, P57, P58, P59, P60, P61, P62, P63, P64 }
+  events { Go }
+  transitions {
+    P0 -Go-> P1
+    P1 -Go-> P2
+    P2 -Go-> P3
+    P3 -Go-> P4
+    P4 -Go-> P5
+    P5 -Go-> P6
+    P6 -Go-> P7
+    P7 -Go-> P8
+    P8 -Go-> P9
+    P9 -Go-> P10
+    P10 -Go-> P11
+    P11 -Go-> P12
+    P12 -Go-> P13
+    P13 -Go-> P14
+    P14 -Go-> P15
+    P15 -Go-> P16
+    P16 -Go-> P17
+    P17 -Go-> P18
+    P18 -Go-> P19
+    P19 -Go-> P20
+    P20 -Go-> P21
+    P21 -Go-> P22
+    P22 -Go-> P23
+    P23 -Go-> P24
+    P24 -Go-> P25
+    P25 -Go-> P26
+    P26 -Go-> P27
+    P27 -Go-> P28
+    P28 -Go-> P29
+    P29 -Go-> P30
+    P30 -Go-> P31
+    P31 -Go-> P32
+    P32 -Go-> P33
+    P33 -Go-> P34
+    P34 -Go-> P35
+    P35 -Go-> P36
+    P36 -Go-> P37
+    P37 -Go-> P38
+    P38 -Go-> P39
+    P39 -Go-> P40
+    P40 -Go-> P41
+    P41 -Go-> P42
+    P42 -Go-> P43
+    P43 -Go-> P44
+    P44 -Go-> P45
+    P45 -Go-> P46
+    P46 -Go-> P47
+    P47 -Go-> P48
+    P48 -Go-> P49
+    P49 -Go-> P50
+    P50 -Go-> P51
+    P51 -Go-> P52
+    P52 -Go-> P53
+    P53 -Go-> P54
+    P54 -Go-> P55
+    P55 -Go-> P56
+    P56 -Go-> P57
+    P57 -Go-> P58
+    P58 -Go-> P59
+    P59 -Go-> P60
+    P60 -Go-> P61
+    P61 -Go-> P62
+    P62 -Go-> P63
+    P63 -Go-> P64
+    P64 -Go-> P0
+  }
+}
+fsm Q {
+  states { Q0, Q1, Q2, Q3, Q4, Q5, Q6, Q7, Q8, Q9, Q10, Q11, Q12, Q13, Q14, Q15, Q16, Q17, Q18, Q19, Q20, Q21, Q22, Q23, Q24, Q25, Q26, Q27, Q28, Q29, Q30, Q31, Q32, Q33, Q34, Q35, Q36, Q37, Q38, Q39, Q40, Q41, Q42, Q43, Q44, Q45, Q46, Q47, Q48, Q49, Q50, Q51, Q52, Q53, Q54, Q55, Q56, Q57, Q58, Q59, Q60, Q61, Q62, Q63, Q64 }
+  events { Turn }
+  transitions {
+    Q0 -Turn-> Q1
+    Q1 -Turn-> Q2
+    Q2 -Turn-> Q3
+    Q3 -Turn-> Q4
+    Q4 -Turn-> Q5
+    Q5 -Turn-> Q6
+    Q6 -Turn-> Q7
+    Q7 -Turn-> Q8
+    Q8 -Turn-> Q9
+    Q9 -Turn-> Q10
+    Q10 -Turn-> Q11
+    Q11 -Turn-> Q12
+    Q12 -Turn-> Q13
+    Q13 -Turn-> Q14
+    Q14 -Turn-> Q15
+    Q15 -Turn-> Q16
+    Q16 -Turn-> Q17
+    Q17 -Turn-> Q18
+    Q18 -Turn-> Q19
+    Q19 -Turn-> Q20
+    Q20 -Turn-> Q21
+    Q21 -Turn-> Q22
+    Q22 -Turn-> Q23
+    Q23 -Turn-> Q24
+    Q24 -Turn-> Q25
+    Q25 -Turn-> Q26
+    Q26 -Turn-> Q27
+    Q27 -Turn-> Q28
+    Q28 -Turn-> Q29
+    Q29 -Turn-> Q30
+    Q30 -Turn-> Q31
+    Q31 -Turn-> Q32
+    Q32 -Turn-> Q33
+    Q33 -Turn-> Q34
+    Q34 -Turn-> Q35
+    Q35 -Turn-> Q36
+    Q36 -Turn-> Q37
+    Q37 -Turn-> Q38
+    Q38 -Turn-> Q39
+    Q39 -Turn-> Q40
+    Q40 -Turn-> Q41
+    Q41 -Turn-> Q42
+    Q42 -Turn-> Q43
+    Q43 -Turn-> Q44
+    Q44 -Turn-> Q45
+    Q45 -Turn-> Q46
+    Q46 -Turn-> Q47
+    Q47 -Turn-> Q48
+    Q48 -Turn-> Q49
+    Q49 -Turn-> Q50
+    Q50 -Turn-> Q51
+    Q51 -Turn-> Q52
+    Q52 -Turn-> Q53
+    Q53 -Turn-> Q54
+    Q54 -Turn-> Q55
+    Q55 -Turn-> Q56
+    Q56 -Turn-> Q57
+    Q57 -Turn-> Q58
+    Q58 -Turn-> Q59
+    Q59 -Turn-> Q60
+    Q60 -Turn-> Q61
+    Q61 -Turn-> Q62
+    Q62 -Turn-> Q63
+    Q63 -Turn-> Q64
+    Q64 -Turn-> Q0
+  }
+}
+fsm PQ = P || Q sync { }   -- HERE

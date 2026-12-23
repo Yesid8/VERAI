@@ -1,0 +1,22 @@
+-- Golden test of UI-610: two rings that turn together.
+-- EXPECTED: UI-610
+
+fsm P {
+  states { P0, P1, P2 }
+  events { Go }
+  transitions {
+    P0 -Go-> P1
+    P1 -Go-> P2
+    P2 -Go-> P0
+  }
+}
+fsm Q {
+  states { Q0, Q1, Q2 }
+  events { Go }
+  transitions {
+    Q0 -Go-> Q1
+    Q1 -Go-> Q2
+    Q2 -Go-> Q0
+  }
+}
+fsm PQ = P || Q sync { Go }   -- HERE

@@ -1,0 +1,18 @@
+-- Golden test of UI-615: a second machine that nothing shows.
+-- EXPECTED: UI-615
+
+fsm F {
+  states { A, B }
+  events { Go, Back }
+  transitions {
+    A -Go-> B
+    B -Back-> A
+  }
+}
+component C {
+  props {  }
+  machine m : F
+  machine k : F   -- HERE
+  render when m in A => <button @n onClick={send m.Go}>"a"</button>
+  render when m in B => <button @n onClick={send m.Back}>"b"</button>
+}

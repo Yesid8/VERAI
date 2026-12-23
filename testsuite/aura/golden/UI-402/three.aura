@@ -1,0 +1,11 @@
+-- Golden test of UI-402: a cycle of three, and one that only reads it.
+-- EXPECTED: UI-402
+
+component C {
+  props {  }
+  derive a : Int = read b   -- HERE
+  derive b : Int = read c
+  derive c : Int = read a + 1
+  derive d : Int = read a
+  render => <p>{read d}</p>
+}

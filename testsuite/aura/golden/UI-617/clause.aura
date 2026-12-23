@@ -1,0 +1,17 @@
+-- Golden test of UI-617: the button of a clause is not in the next one.
+-- EXPECTED: UI-617
+
+fsm F {
+  states { A, B }
+  events { Go, Back }
+  transitions {
+    A -Go-> B
+    B -Back-> A
+  }
+}
+component C {
+  props {  }
+  machine m : F
+  render when m in A => <button @go onClick={send m.Go}>"a"</button>   -- HERE
+  render when m in B => <button @back onClick={send m.Back}>"b"</button>   -- HERE
+}

@@ -1,0 +1,18 @@
+-- Golden test of UI-724: a slot in each of two clauses.
+-- EXPECTED: UI-724
+
+fsm F {
+  states { A, B }
+  events { Go, Back }
+  transitions {
+    A -Go-> B
+    B -Back-> A
+  }
+}
+component C {
+  props {  }
+  machine m : F
+  on m enter _ => do Dom.focus (@n)
+  render when m in A => <p><button @n onClick={send m.Go}>"go"</button><slot/></p>
+  render when m in B => <div><button @n onClick={send m.Back}>"back"</button><slot/></div>   -- HERE
+}

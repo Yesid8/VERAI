@@ -1,0 +1,17 @@
+-- Golden test of UI-403: a derived signal that sends an event.
+-- EXPECTED: UI-403
+
+fsm F {
+  states { A, B }
+  events { Go, Back }
+  transitions {
+    A -Go-> B
+    B -Back-> A
+  }
+}
+component C {
+  props {  }
+  machine m : F
+  derive d : Int = (send m.Go; 1)   -- HERE
+  render => <p>if m is A { "a" } else { {read d} }</p>
+}

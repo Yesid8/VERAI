@@ -1,0 +1,19 @@
+-- Golden test of UI-616: a button that a state does not answer.
+-- EXPECTED: UI-616
+
+fsm F {
+  states { A, B }
+  events { Go, Back }
+  transitions {
+    A -Go-> B
+    B -Back-> A
+  }
+}
+component C {
+  props {  }
+  machine m : F
+  render =>
+    <button onClick={send m.Go}>   -- HERE
+      if m is A { "a" } else { "b" }
+    </button>
+}

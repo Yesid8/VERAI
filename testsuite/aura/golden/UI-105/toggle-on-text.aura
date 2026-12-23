@@ -1,0 +1,10 @@
+-- Golden test of UI-105: onToggle on a text field.
+-- EXPECTED: UI-105
+
+component C {
+  props {  }
+  signal s : Str = ""
+  render =>
+    <input type="text" value={read s} onInput={fn(v: Str) => s := v}
+           onToggle={fn(v: Bool) => s := ""}/>   -- HERE
+}

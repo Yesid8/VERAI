@@ -1,0 +1,15 @@
+-- Golden test of UI-613: the first state.
+-- EXPECTED: UI-613
+
+fsm F {
+  states { A, B }
+  events { Go }
+  clock c
+  transitions {
+    A -Go-> B
+    B -Go-> A { reset c }
+  }
+  invariants {
+    A: c <= 200ms   -- HERE
+  }
+}

@@ -1,0 +1,7 @@
+-- Golden test of UI-408: a prop whose type is a node.
+-- EXPECTED: UI-408
+
+component Leaf {
+  props { s : VNode }   -- HERE
+  render => <p>"x"</p>
+}

@@ -1,0 +1,9 @@
+-- Golden test of UI-103: a text field without its handler.
+-- EXPECTED: UI-103
+
+component C {
+  props {  }
+  signal s : Str = ""
+  render =>
+    <input type="text" value={read s}/>   -- HERE
+}

@@ -1,0 +1,8 @@
+-- Golden test of UI-405: a render expression that writes.
+-- EXPECTED: UI-405
+
+component C {
+  props {  }
+  signal s : Int = 1
+  render => <p>{(s := 2; 1)}</p>   -- HERE
+}

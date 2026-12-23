@@ -1,0 +1,9 @@
+-- Golden test of UI-406: a write to a derived signal.
+-- EXPECTED: UI-406
+
+component C {
+  props {  }
+  signal s : Int = 1
+  derive d : Int = read s
+  render => <button onClick={d := 1}>{read d}</button>   -- HERE
+}

@@ -1,0 +1,13 @@
+-- Golden test of UI-611: the unguarded transition comes first.
+-- EXPECTED: UI-611
+
+fsm F {
+  states { A, B }
+  events { Go }
+  context { n : Int = 0 }
+  transitions {
+    A -Go-> A
+    A -Go-> B when n > 0   -- HERE
+    B -Go-> A
+  }
+}

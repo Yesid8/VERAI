@@ -16,6 +16,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # PT-A3 of AURA runs generated programs on aura-runtime.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace runtime/aura-runtime
       - name: cargo build --workspace
         run: cargo build --workspace --locked
       - name: cargo test --workspace
@@ -31,6 +38,20 @@ jobs:
       # AURA's Appendix B, and elaborations written by hand from it, against VERAI's checker (AURA R-34).
       - name: AURA 3.3 elaboration table
         run: docs/spec/aura-3.3/tools/elaboration/check.sh "$PWD/target/debug/veraic"
+
+  # AURA's runtime: R-11, R-37, every paragraph of 2.7, and the soak harness for a few seconds (nightly.yml has the long one).
+  runtime:
+    name: aura-runtime
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm test --workspace runtime/aura-runtime
+      - run: npm run size --workspace runtime/aura-runtime
 
   # The test of the tests (H.8): with a safety rule of the checker switched off, DT-2 or PT-4 fails.
   rules-off:

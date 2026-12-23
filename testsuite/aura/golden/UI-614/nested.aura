@@ -1,0 +1,8 @@
+-- Golden test of UI-614: a field of a part of a part.
+-- EXPECTED: UI-614
+
+fsm P { states { A } events { Go } context { n : Int = 0 } transitions { A -Go-> A } }
+fsm Q { states { B } events { Turn } transitions { B -Turn-> B } }
+fsm R { states { D } events { Spin } context { n : Int = 0 } transitions { D -Spin-> D } }
+fsm PQ = P || Q sync { }
+fsm PQR = PQ || R sync { }   -- HERE

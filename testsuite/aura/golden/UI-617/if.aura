@@ -1,0 +1,23 @@
+-- Golden test of UI-617: a field inside an if, without a label.
+-- EXPECTED: UI-617
+
+fsm F {
+  states { A, B }
+  events { Go, Back }
+  transitions {
+    A -Go-> B
+    B -Back-> A
+  }
+}
+component C {
+  props {  }
+  machine m : F
+  render =>
+    <div>
+      if !(m is B) {
+        <input type="text" value="" onInput={fn(v: Str) => ()}/>   -- HERE
+        <button @n onClick={send m.Go}>"a"</button>
+      }
+      else { <button @n onClick={send m.Back}>"b"</button> }
+    </div>
+}

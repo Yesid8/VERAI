@@ -1,0 +1,34 @@
+-- E.12, H-28: a composite machine. While the payment is pending, hiding the notice enters (Paying, Hidden), which the
+-- pattern (Paying, _) matches again: the reaction starts afresh, and the payment is requested twice.
+-- Accepted. `runtime/aura-runtime/test/runtime.test.ts` runs it.
+
+fsm Payment {
+  states { Ready, Paying, Paid }
+  events { Pay, Done }
+  transitions {
+    Ready  -Pay->  Paying
+    Paying -Done-> Paid
+  }
+}
+
+fsm Notice {
+  states { Shown, Hidden }
+  events { Hide }
+  transitions { Shown -Hide-> Hidden }
+}
+
+fsm Checkout = Payment || Notice sync { }
+
+component Pay {
+  props { order : Request }
+  machine c : Checkout
+  on c enter (Paying, _) =>
+    let r = do Fetch.request order in
+    send c.Done
+  render =>
+    <div>
+      <p role="status">{if c is (Paid, _) then "Paid" else "Not paid yet"}</p>
+      <button onClick={send c.Pay}>"Pay"</button>
+      <button onClick={send c.Hide}>"Hide the notice"</button>
+    </div>
+}

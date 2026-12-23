@@ -1,0 +1,8 @@
+-- Golden test of UI-103: a textarea with neither.
+-- EXPECTED: UI-103
+
+component C {
+  props {  }
+  render =>
+    <textarea/>   -- HERE
+}

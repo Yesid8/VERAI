@@ -1,0 +1,7 @@
+-- R-33: `fsmSend` in source.
+-- EXPECTED: UI-408
+
+component C {
+  props {  }
+  render => <button onClick={fsmSend(1, 2)}>"x"</button>   -- HERE
+}

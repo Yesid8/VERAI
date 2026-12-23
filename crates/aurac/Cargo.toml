@@ -12,3 +12,5 @@ verai-syntax = { path = "../verai-syntax" }
 aura-syntax = { path = "../aura-syntax" }
 aura-theme = { path = "../aura-theme" }
 aura-precheck = { path = "../aura-precheck" }
+aura-elab = { path = "../aura-elab" }
+aura-fsm = { path = "../aura-fsm" }

@@ -11,13 +11,13 @@ React components, CSS, stories and tests.
 
 **Status.** You can parse, format, check and run VERAI programs. The checker covers names, types, effects and
 resources that are used twice, and its verdict has been tested in the ways described below. That a contract holds
-is not checked at all yet. AURA has a front end: it reads a program and checks its names, simple types and themes. Its
-rules of accessibility are not built, and it generates nothing yet.
+is not checked at all yet. AURA checks names, simple types, themes, the signals of a component and its state machines, and it has the
+runtime that its components will use. Its rules of accessibility are not built, and it generates nothing yet.
 
 | | Done | Next |
 |---|---|---|
 | VERAI | Stage 0, Read; stage 1, Run; stage 2, Check | Stage 3, Prove |
-| AURA | Stage P, the syntax pilot; the first milestone of Stage S (S-M0) | The rest of Stage S, the standalone compiler |
+| AURA | Stage P, the syntax pilot; Stage S, milestones S-M0 and S-M1 but for a 48-hour test of the runtime | The rest of Stage S, the standalone compiler |
 
 This is an open-source project built by volunteers. Stages have an order and no dates.
 
@@ -111,7 +111,7 @@ There are more programs to try in `testsuite/golden/run/`.
 ### AURA
 
 **`aurac check`** reads an interface and reports what is wrong with its names, its simple types, the effects of its
-handlers and its themes. This is `save.aura`:
+handlers, its themes, its signals and its state machines. This is `save.aura`:
 
 ```
 fsm Save {
@@ -133,15 +133,42 @@ component SaveButton {
 
 ```
 $ cargo run -q -p aurac -- check save.aura
-aurac: no error in what is checked so far. Not checked yet: the dependency graph of the signals and the machines (S-M1), and the rules of accessibility and style (S-M2)
+save.aura:13:11: note UI-615: nothing that is shown tells these states of `save` apart: Idle, Saving and Saved
+save.aura:14:30: note UI-616: `<button>` sends `Submit`, and `save` has no transition on it in Saving: there, nothing happens
+aurac: no error in what is checked so far. Not checked yet: the rules of accessibility and style (S-M2)
 ```
+
+The two notes say what a person would meet: the button looks the same while it saves, and pressing it then does nothing.
 
 If the handler sent `save.Sumbit`:
 
 ```
 $ cargo run -q -p aurac -- check typo.aura
+typo.aura:13:11: note UI-615: nothing that is shown tells these states of `save` apart: Idle, Saving and Saved
 typo.aura:14:40: error UI-603: no event of `Save` is called `Sumbit`
   note: is it `Submit`?
+aurac: rejected, with 1 error
+```
+
+Derived signals may not depend on themselves, whatever branch would be taken. This is `price.aura`:
+
+```
+component Price {
+  props { }
+  signal net : Int = 100
+  signal exempt : Bool = false
+  derive tax : Int = if read exempt then 0 else read gross / 6
+  derive gross : Int = if read exempt then read net else read net + read tax
+  render => <p>{read gross}</p>
+}
+```
+
+```
+$ cargo run -q -p aurac -- check price.aura
+price.aura:5:10: error UI-402: these derived signals depend on themselves: tax -> gross -> tax
+  note: price.aura:5:49: `tax` reads `gross`
+  note: price.aura:6:69: `gross` reads `tax`
+  note: every branch counts, also one that is never taken (3.3): split a conditional into two derived signals, so that each reads only what it needs
 aurac: rejected, with 1 error
 ```
 
@@ -153,6 +180,18 @@ $ cargo run -q -p aurac -- doc-check
 doc-check: the mirrors of Appendices A, B and D equal the specification, every reference in it resolves, and the plan of Annex I is consistent
 ```
 
+**`runtime/aura-runtime`** is the TypeScript package that generated components will run on: signals, machines, timers, focus and
+requests that are cancelled when nobody waits for them. It has no dependencies. Nothing generates components for it yet, so its
+tests write them by hand, on a page in memory and not in a browser:
+
+```
+$ npm ci
+$ npm test --workspace runtime/aura-runtime
+```
+
+The last lines count the tests: 60, and none fails. `npm run soak --workspace runtime/aura-runtime` drives it with random events for a minute, looking for leaks,
+stale values and late timers. It runs for half an hour every night, and has not yet run for the 48 hours that the plan asks for.
+
 `skills/aura/SKILL.md` is what a model needs to read before it writes AURA. Every program in it is a test.
 
 ## What does not exist yet
@@ -162,14 +201,14 @@ doc-check: the mirrors of Appendices A, B and D equal the specification, every r
 | Verifying contracts with a solver (`veraic vc`), and running only what was verified (`veraic run`) | VERAI stage 3 |
 | The protocol with models (`veraic tclp-serve`) | VERAI stage 4 |
 | Measuring whether that protocol helps | VERAI stage 5 |
-| AURA's checks of reactivity and state machines, and its runtime | AURA Stage S, milestone S-M1 |
 | AURA's accessibility rules; React components, CSS, stories and tests | AURA Stage S, milestones S-M2 and S-M3 |
 | AURA on top of VERAI's checker | AURA Stage E, after VERAI stage 3 |
 
 ## Build and test
 
 You need [Rust](https://rustup.rs), current stable. Python 3 is optional: without it, the tests that
-compare the parser with an independent one are skipped.
+compare the parser with an independent one are skipped. [Node](https://nodejs.org) 22 is optional too: it is for AURA's runtime,
+and without `npm ci` and `npm run build --workspace runtime/aura-runtime` the test that compares the compiler with it is skipped.
 
 ```
 git clone https://github.com/Yesid8/VERAI.git
@@ -211,7 +250,8 @@ python3 docs/spec/aura-3.3/tools/grammar_check.py docs/spec/aura-3.3
 | `docs/spec/*/tools/` | The independent grammar checkers, in Python. |
 | `docs/spec/archive/` | Superseded versions, kept for history. |
 | `docs/reviews/` | Reviews, in Spanish: the ones that led to VERAI 5.1 and to AURA 3.3, and a comparison with Rattle. |
-| `crates/` | The Rust code. Of VERAI's eight crates, two are stubs until their stage; AURA has four so far. |
+| `crates/` | The Rust code. Of VERAI's eight crates, two are stubs until their stage; AURA has six so far. |
+| `runtime/aura-runtime/` | AURA's runtime, in TypeScript. |
 | `prelude/` | The declarations every VERAI program starts with, and those that AURA adds. |
 | `testsuite/` | The programs the tests run on: examples, error codes, programs with their output and a corpus. AURA's are in `testsuite/aura/`. |
 | `skills/aura/` | What a model must know to write AURA. |

@@ -1,0 +1,14 @@
+-- Golden test of UI-605: a state with a bound and no exit.
+-- EXPECTED: UI-605
+
+fsm F {
+  states { A, B }
+  events { Go }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+  }
+  invariants {
+    B: c <= 200ms   -- HERE
+  }
+}

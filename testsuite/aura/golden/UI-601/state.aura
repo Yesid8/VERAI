@@ -1,0 +1,12 @@
+-- Golden test of UI-601: a state that no transition enters.
+-- EXPECTED: UI-601
+
+fsm F {
+  states { A, B, C }   -- HERE
+  events { Go }
+  transitions {
+    A -Go-> B
+    B -Go-> A
+    C -Go-> A
+  }
+}

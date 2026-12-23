@@ -1,0 +1,9 @@
+-- Golden test of UI-105: an event of React that AURA does not have.
+-- EXPECTED: UI-105
+
+component C {
+  props {  }
+  signal s : Bool = false
+  render =>
+    <div onChange={s := true}>"x"</div>   -- HERE
+}

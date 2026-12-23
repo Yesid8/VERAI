@@ -1,0 +1,7 @@
+-- R-33: `sigRead` in source.
+-- EXPECTED: UI-408
+
+component C {
+  props {  }
+  render => <p>{sigRead(1)}</p>   -- HERE
+}

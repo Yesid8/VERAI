@@ -1,0 +1,8 @@
+-- Golden test of UI-408: an operation of Telemetry.
+-- EXPECTED: UI-408
+
+component C {
+  props {  }
+  render =>
+    <button onClick={do Telemetry.log { schema = "s", name = "n", fields = Nil }}>"x"</button>   -- HERE
+}

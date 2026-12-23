@@ -1,0 +1,16 @@
+-- Golden test of UI-405: a condition that sends an event.
+-- EXPECTED: UI-405
+
+fsm F {
+  states { A, B }
+  events { Go, Back }
+  transitions {
+    A -Go-> B
+    B -Back-> A
+  }
+}
+component C {
+  props {  }
+  machine m : F
+  render => <p>if (send m.Go; m is A) { "a" }</p>   -- HERE
+}

@@ -1,0 +1,9 @@
+-- Golden test of UI-404: a signal as an argument.
+-- EXPECTED: UI-404
+
+def twice(n: Int) : Int = n + n
+component C {
+  props {  }
+  signal s : Int = 1
+  render => <p>{twice(s)}</p>   -- HERE
+}

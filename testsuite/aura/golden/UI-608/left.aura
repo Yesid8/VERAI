@@ -1,0 +1,20 @@
+-- Golden test of UI-608: an event that the first machine does not have.
+-- EXPECTED: UI-608
+
+fsm P {
+  states { P0, P1 }
+  events { Go }
+  transitions {
+    P0 -Go-> P1
+    P1 -Go-> P0
+  }
+}
+fsm Q {
+  states { Q0, Q1 }
+  events { Turn }
+  transitions {
+    Q0 -Turn-> Q1
+    Q1 -Turn-> Q0
+  }
+}
+fsm PQ = P || Q sync { Turn }   -- HERE

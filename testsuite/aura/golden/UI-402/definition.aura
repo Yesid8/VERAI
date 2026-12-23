@@ -1,0 +1,11 @@
+-- Golden test of UI-402: a cycle through two definitions, at module scope.
+-- EXPECTED: UI-402
+
+signal base : Int = 1
+derive sum : Int = twice(1)   -- HERE
+def twice(n: Int) : Int ! <sig.read> = n * half()
+def half() : Int ! <sig.read> = read sum + read base
+component C {
+  props {  }
+  render => <p>{read sum}</p>
+}

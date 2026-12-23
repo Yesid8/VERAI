@@ -1,0 +1,9 @@
+-- R-32: a record that holds a function, in a signal that a derived signal reads.
+-- EXPECTED: UI-407
+
+component C {
+  props { }
+  signal r : { f : (Unit -w-> Int ! <sig.read>), n : Int } = { f = fn(u: Unit) => 0, n = 1 }
+  derive d : Int = (read r).f(()) + 1   -- HERE
+  render => <button onClick={r := { f = fn(u: Unit) => read d, n = 1 }}>{read d}</button>
+}

@@ -1,0 +1,9 @@
+-- Golden test of UI-105: onSubmit on a button.
+-- EXPECTED: UI-105
+
+component C {
+  props {  }
+  signal s : Bool = false
+  render =>
+    <button onSubmit={s := true}>"x"</button>   -- HERE
+}

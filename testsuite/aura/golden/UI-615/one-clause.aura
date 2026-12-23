@@ -1,0 +1,10 @@
+-- Golden test of UI-615: one clause for a request that can fail.
+-- EXPECTED: UI-615
+
+component C {
+  props {  }
+  machine r : Resource   -- HERE
+  mount => send r.Load
+  unmount (u) => ()
+  render => <p>{r.ctx.body}</p>
+}
