@@ -1,0 +1,6 @@
+-- Golden test of UI-106: an extern component without an a11y block.
+-- EXPECTED: UI-106
+
+extern component D from "m" {   -- HERE
+  props { label : NonEmptyStr }
+}

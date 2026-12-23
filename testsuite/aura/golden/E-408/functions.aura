@@ -1,0 +1,7 @@
+-- Golden test of E-408: a comparison of nodes.
+-- EXPECTED: E-408
+
+component C {
+  props {  }
+  render => <p @p hidden={@p = @p}>"x"</p>   -- HERE
+}

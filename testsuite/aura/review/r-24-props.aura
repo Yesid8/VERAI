@@ -1,0 +1,10 @@
+-- R-24: props are separated by commas.
+-- EXPECTED: E-103
+
+component C {
+  props {
+    p : Percentage
+    q : Int   -- HERE
+  }
+  render => <p>"x"</p>
+}

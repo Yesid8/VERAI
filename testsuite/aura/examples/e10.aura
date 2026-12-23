@@ -1,0 +1,64 @@
+fsm Dialog {
+  states { Closed, Opened }
+  events { Open, Close }
+  transitions {
+    Closed -Open->  Opened
+    Opened -Close-> Closed
+  }
+}
+
+fsm Loader {
+  states { Idle, Busy, Loaded }
+  events { Open, Finish, Close }
+  transitions {
+    Idle   -Open->   Busy
+    Busy   -Finish-> Loaded
+    Busy   -Close->  Idle
+    Loaded -Close->  Idle
+  }
+}
+
+fsm DetailsDialog = Dialog || Loader sync { Open, Close }
+
+component Details {
+  props { summary : NonEmptyStr }
+  machine d : DetailsDialog
+  on d enter (Opened, Busy) =>
+    do Dom.focus (@close);
+    send d.Finish                                     -- stands in for a fetch (see E.8)
+  on d enter (Closed, _) => do Dom.focus (@open)
+  style {
+    @open  { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2 }
+    @sheet { surface: panel  border: edge  pad: s3  layout: column  gap: s2  layer: overlay }
+    @txt   { ink: fg  text: body }
+    @close { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: hit hit  pad: s2 }
+  }
+  render when d in (Closed, _) =>
+    <div>
+      <button @open onClick={send d.Open}>"Show details"</button>
+    </div>
+  render when d in (Opened, Busy) =>
+    <div @sheet role="dialog" aria-label="Details">
+      <p @txt role="status">"Loading details."</p>
+      <button @close onClick={send d.Close}>"Close"</button>
+    </div>
+  render when d in (Opened, Loaded) =>
+    <div @sheet role="dialog" aria-label="Details">
+      <p @txt>{summary}</p>
+      <button @close onClick={send d.Close}>"Close"</button>
+    </div>
+}
+-- ACCEPTED. Reached pairs: (Closed, Idle), (Opened, Busy), (Opened, Loaded).
+--   Dead pairs (note UI-610): (Closed, Busy), (Closed, Loaded), (Opened, Idle).
+--   The pattern (Closed, _) is fine: it matches the reached pair (Closed, Idle).
+-- Focus: opening the dialog moves the focus to its Close button, and closing it moves the focus back to the button that
+--   opened it. Both reactions run after the render of the state they react to (2.7), so the node is there. The machine
+--   does not enter its initial state, so nothing takes the focus when the page loads.
+-- Between Busy and Loaded the Close button keeps its label, so it keeps the focus (2.7).
+-- Both machines have a state or an event of the same name as others in this document; their constructors carry the name of
+--   the machine, so nothing clashes (B.3). The match on the state gets a last arm for the dead pairs.
+-- What the page behind the dialog does is not decided here: see the known gaps in Part IX.
+-- REJECTED: adding `render when d in (Closed, Loaded) => ...`           -> UI-601, listing (Closed, Loaded)
+-- REJECTED: `sync { Open }` only (Close is declared in both machines)   -> UI-609
+-- REJECTED: `sync { Open, Close, Finish }`                              -> UI-608 (Finish is not declared in Dialog)
+-- REJECTED: removing the (Opened, Busy) clause                          -> UI-602

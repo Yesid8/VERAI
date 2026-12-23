@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/aura-syntax",
+    "crates/aura-theme",
+    "crates/aura-precheck",
+    "crates/aurac",
     "crates/verai-syntax",
     "crates/verai-core",
     "crates/verai-elab",

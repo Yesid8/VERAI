@@ -1,0 +1,24 @@
+component PriceTicker {
+  props { symbol : NonEmptyStr, feed : Url }
+  signal price : Option Int = None
+  mount =>
+    do Fetch.subscribe (feed, fn(msg: Str) => price := decode[Int](msg))
+  unmount (tok) => do Fetch.unsubscribe tok
+  style { @line { ink: fg  text: body } }
+  render =>
+    <p @line>
+      {symbol} ": "
+      match read price { | Some(p) => { {p} } | None => { "no price now" } }
+    </p>
+}
+-- ACCEPTED. The mount result has type SubToken, an affine type, so `tok` has multiplicity 1 with nothing written.
+--   The runtime carries it between mount and unmount wrapped in Held (B.3). A message that cannot be read, and the time
+--   before the first one, are shown as what they are and not as a price.
+-- REJECTED: unmount (tok) => do Fetch.unsubscribe tok; do Fetch.unsubscribe tok  -> UI-301
+-- WARNING:  unmount (tok) => ()                                                  -> UI-302 (token dropped)
+-- REJECTED: signal last : SubToken = ...                                         -> UI-304
+-- REJECTED: mount => 42                                                           -> UI-305
+-- REJECTED: mount => let t = do Fetch.subscribe (feed, fn(m: Str) => ()) in let stop = fn(u: Unit) => do Fetch.unsubscribe t in stop ()
+--                                                                                  -> UI-306 (a function value captures t)
+-- WARNING:  with `price : Int = 0`, `match decode[Int](msg) with | Some(p) => price := p | None => () end` -> UI-906
+-- REJECTED: signal wrong : Signal Int = ..., and {sigRead(x)}                      -> UI-408 (names of the elaborator)

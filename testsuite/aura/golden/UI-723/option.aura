@@ -1,0 +1,9 @@
+-- Golden test of UI-723: the text of an Option.
+-- EXPECTED: UI-723
+
+component C {
+  props { xs : Option Str }
+  render => <p>
+    {xs}   -- HERE
+  </p>
+}

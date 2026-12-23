@@ -1,0 +1,9 @@
+-- Golden test of E-204: a call with a prop that is not declared.
+-- EXPECTED: E-204
+
+component D { props { title : NonEmptyStr, link : Url } render => <a href={link}>{title}</a> }
+component C {
+  props {  }
+  render => <D title="x" link="tel:1"
+    size={1}/>   -- HERE
+}

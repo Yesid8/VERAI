@@ -72,7 +72,7 @@ Read what it wrote in DECISIONS.md; that is where it records what the specificat
 
 ## Before you mark a pull request ready
 - `cargo test --workspace` is green.
-- `cargo run -p veraic -- doc-check` (and `aurac doc-check` once it exists) is green.
+- `cargo run -p veraic -- doc-check` and `cargo run -p aurac -- doc-check` are green.
 - If you touched the grammar or an example: the recogniser in docs/spec/<spec>/tools/ still accepts
   every example.
 - STATUS.md is updated if an exit criterion changed state.

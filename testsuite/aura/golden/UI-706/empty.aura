@@ -1,0 +1,8 @@
+-- Golden test of UI-706: an empty literal where NonEmptyStr is expected.
+-- EXPECTED: UI-706
+
+component D { props { title : NonEmptyStr, link : Url } render => <a href={link}>{title}</a> }
+component C {
+  props { b : Bool }
+  render => <D title="" link="https://a.example"/>   -- HERE
+}

@@ -1,0 +1,7 @@
+-- Golden test of E-201: a reference to a node that is not there.
+-- EXPECTED: E-201
+
+component C {
+  props {  }
+  render => <label for={@field}>"x"</label>   -- HERE
+}

@@ -135,6 +135,8 @@ child   ::= vnode
 
 In child position `{` always opens an interpolation; a record literal cannot be a child.
 
+A closing tag that does not repeat the name of its opening tag is E-104. The nesting limit of VERAI's A.6 (1024 levels, E-107) counts here too: a node inside a node, a pair inside a state pattern, and a child inside an `if`, a `match` or a `for`, is one level deeper, and an expression inside a node starts at the first level.
+
 Some attributes take a literal and not an expression, because a rule needs their value: `role`, `type`, `tabindex`, `aria-level`, `aria-hidden` (C.4, UI-718). `tabindex` has one more form, `tabindex={if e then "0" else "-1"}`, in either order: it is how the item of a composite says that it is the one that Tab reaches (R11).
 
 A render clause without `when` covers every state that the clauses before it leave uncovered. So a component with a machine may have a single clause `render => ...`, which covers every state of the machine, and may test the state inside it with `is`.
@@ -327,7 +329,7 @@ One entry per production of Appendix A. The target is VERAI 5.1 surface syntax, 
 | module-scope derive d : t = e | `def sig$d() : Signal t ! <SigRead> = sigGlobalDerive("module.d", fn(u: Unit) : t ! <SigRead> => [e])` |
 | component C { props P ... } | `def core$C(p : Record(P)) : VNode ! <SigRead, FsmRead>` whose body is nested lets for the signals in source order, then the derived signals in a topological order of the template graph (ties by source order; all signal names of a component are in scope throughout it, and signal initialisers are checked at the empty row), then the machines, reactions and lifecycle, then the render expression. For each degradation clause also one closed definition, row "degradation". |
 | export component C | As above; and `def host$C(q : Record(P_base)) : VNode ! <SigRead, FsmRead>`, which guards every refined or guarded prop (row "guards") and calls core$C. The generator emits the host wrapper and the declaration file (Part VIII). |
-| prop x : t, x? : t, tagged | Field x of the record type Record(P), of type t (`Option t` when optional). A tag only adds an entry to the tag table. |
+| prop x : t, x? : t, tagged | Field x of the record type Record(P), of type t (`Option t` when optional: a call gives it a value of that type, such as `Some(e)`, and a call that omits it gives `None`). A tag only adds an entry to the tag table. |
 | signal prop p : read t / write t | Field p of type `Signal t`. The mode is a surface property checked by aura-elab (UI-406), and so is the type: the signal bound at a call has the type t itself (VERAI C.6), not a subtype of it, because it may be written (E-401). |
 | signal x : t = e (component) | `let x = sigNew[t]([e]) in ...` |
 | derive d : t = e (component) | `let d = sigDerive[t](fn(u: Unit) : t ! <SigRead> => [e]) in ...` ; the annotation closes the row at `<SigRead>`. |

@@ -1,0 +1,9 @@
+-- Golden test of E-401: a write of another type.
+-- EXPECTED: E-401
+
+component C {
+  props {  }
+  signal n : Int = 0
+  render => <button
+    onClick={n := "x"}>"x"</button>   -- HERE
+}

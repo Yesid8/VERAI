@@ -1051,3 +1051,48 @@ asks for a new number); 4.0 (rejected: the foundation is the same); waiting for 
 The number 3.3, which 3.2 had reserved for the cycle after UC-1, is taken by this revision; that cycle has no
 number now.
 Spec sections affected (AURA): all ten files. VERAI 5.1: none.
+
+## D-028 (2026-12-23) — What the first AURA front end found in its specification (S-M0)
+
+The parser, the tables of themes and the pre-checker of AURA 3.3 exist (issue #69). Writing them showed where the specification,
+or a tool that comes with it, said less than the code needs. No verdict of Appendix E changes, and every component of
+`pilot/` parses as before.
+
+**Changes to docs/spec/aura-3.3**
+
+1. **The recogniser was looser than the grammar** (`tools/grammar_check.py`). It accepted a colour of seven digits, any word after
+   `text(16px,`, `provides`, `tagged`, `on m` and the like, and `_` as a name; and it rejected `?` when a space was before it.
+   It is now as strict as Appendix A, and the parser and it agree on the examples, on `pilot/`, on every AURA program of the test
+   suite, and on every text made from an example or a component by deleting one token. A timed bound with an operator after it,
+   `after(100ms + 1ms)`, is UI-606, not a syntax error (A-08).
+2. **A.4 says what a tag that does not close is** (E-104), and that nodes and blocks count for the limit of 1024 levels (E-107).
+   *Rejected:* a limit of AURA's own, because one stack holds both trees.
+3. **H.1.1 lists all that Stage S cannot check.** The table left out what VERAI's grammar brings: `affine type`, written multiplicities 0
+   and 1, `Nat`, `tagged` props, a divisor that may be 0, `decreases`, `unfold`, `FileH`, declarations of effects, primitives
+   and permissions, and handlers. Each needs the core checker, the solver or the capabilities, so the sentence before the table
+   already made it UI-190; now the table says so. A `total def` may call itself on a part of a parameter, which needs no solver.
+   *Rejected:* accepting them unchecked, because DT-A5 asks that what Stage S accepts passes Stage E.
+4. **B.3 says what a call gives an optional prop:** a value of type `Option t`, so `Some(e)`; omitted, it is `None`.
+   *Rejected:* wrapping a plain value silently, because `Option (Option t)` would then have two readings.
+5. **The prelude of the elaborations lacked two primitives of B.2,** `sigGlobal` and `sigGlobalDerive`. R-34 asks for all the names, and
+   now a test compares each name and signature.
+
+**Choices of the implementation**
+
+6. A style that names a token, a state or a breakpoint which does not exist is E-201, and one that names a token of another kind is
+   E-401: Appendix D has no code of its own for them.
+7. The recorded text of a variant in Appendix E is a line, and a file needs a whole program. The variants of E.4 about
+   `a := if .. then 1 else 2; b := 3` have their handler on `onFocus` of the list box: E.4's `onPick` has the row `<sig.write>`, in
+   which a `read` is E-403, whatever the variant is about. The lines are unchanged, and so are their codes.
+8. A code of Appendix E whose rule belongs to a later milestone is on a list in the test of the examples. Until then the test asserts that
+   nothing else rejects the program; each milestone takes its codes from the list, and none is added.
+9. `aurac check` says what it has not checked, on standard output, each time it accepts a program. `--profile e` ends with status 2:
+   Stage E does not exist, and to check less in silence would be a false answer.
+10. The milestones of I.2 in a form that a program can read (A-10, R-23) are a table in `aurac`, compared with the text by
+    `aurac doc-check`.
+11. `aurac fmt` drops comments, and says so (issue #71).
+
+*Not an error of the specification:* of the ten components of the pilot, five have no diagnostic, four need Stage E (UI-190), and one
+is rejected for its types (E-401 and E-403). D-014 had foreseen that: the pilot tested the syntax only.
+
+Spec sections affected (AURA): A.4, B.3, H.1.1, and the two tools. VERAI 5.1: none.

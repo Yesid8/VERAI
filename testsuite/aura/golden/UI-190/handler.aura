@@ -1,0 +1,5 @@
+-- Golden test of UI-190: an effect of the program with its handler.
+-- EXPECTED: UI-190
+
+effect Ask { ask : Unit -> Int }   -- HERE
+def run() : Int = handle (do Ask.ask ()) with handler Ask { | return(x) => x | ask(u, k) => resume k(1) }   -- HERE

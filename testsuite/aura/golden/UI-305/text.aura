@@ -1,0 +1,9 @@
+-- Golden test of UI-305: a mount expression that is a text.
+-- EXPECTED: UI-305
+
+component C {
+  props { }
+  mount => "x"   -- HERE
+  unmount (u) => ()
+  render => <p>"x"</p>
+}

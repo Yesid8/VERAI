@@ -1,0 +1,10 @@
+{
+  "allow": {
+    "extern_component": [
+      "@acme/datepicker"
+    ],
+    "fail_open": [
+      "Booking.seats"
+    ]
+  }
+}

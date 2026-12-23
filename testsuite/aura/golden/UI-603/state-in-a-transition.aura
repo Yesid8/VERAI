@@ -1,0 +1,4 @@
+-- Golden test of UI-603: a transition to a state that is not declared.
+-- EXPECTED: UI-603
+
+fsm F { states { A, B } events { Go } transitions { A -Go-> B  B -Go-> D } }   -- HERE

@@ -1,0 +1,4 @@
+-- Golden test of E-507: a total function that calls itself on what it was given.
+-- EXPECTED: E-507
+
+total def f(n: Int) : Int = f(n)   -- HERE

@@ -1,0 +1,10 @@
+-- Golden test of UI-190: an operation that gives a token.
+-- EXPECTED: UI-190
+
+component C {
+  props { feed : Url }
+  mount =>
+    do Fetch.subscribe (feed, fn(m: Str) => ())   -- HERE
+  unmount (t) => do Fetch.unsubscribe t   -- HERE
+  render => <p>"x"</p>
+}

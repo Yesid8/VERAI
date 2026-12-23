@@ -1,0 +1,5 @@
+-- Golden test of E-402: a call with one argument too many.
+-- EXPECTED: E-402
+
+def one(n: Int) : Int = n
+def two() : Int = one(1, 2)   -- HERE

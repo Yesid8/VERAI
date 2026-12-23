@@ -1,0 +1,19 @@
+component Note {
+  props { message : NonEmptyStr }
+  style {
+    @note { surface: panel  ink: fg  text: body  pad: s3  layout: column  gap: s1 }
+    @fine { ink: fg  text: small }
+  }
+  render =>
+    <div @note>
+      <p>{message}</p>
+      <p @fine>"Terms apply."</p>
+    </div>
+}
+-- ACCEPTED in Light and Dark: fg on panel is 15.79 and 13.34.
+-- REJECTED: @fine { ink: hint  text: small } -> UI-703, naming the theme:
+--   "theme Dark: hint on panel is 1.91, needs 4.50 (normal text)". The same rule passes in Light (4.51);
+--   compilation fails because one theme fails.
+-- REJECTED: adding `hint: #66708580` to a theme        -> UI-701
+-- REJECTED: omitting `hint` from theme Dark only       -> UI-720
+-- REJECTED: <p class="fine">                           -> UI-721

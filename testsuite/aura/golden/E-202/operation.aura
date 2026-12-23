@@ -1,0 +1,8 @@
+-- Golden test of E-202: an operation that Dom does not have.
+-- EXPECTED: E-202
+
+component C {
+  props {  }
+  render => <button @b
+    onClick={do Dom.focsu (@b)}>"x"</button>   -- HERE
+}

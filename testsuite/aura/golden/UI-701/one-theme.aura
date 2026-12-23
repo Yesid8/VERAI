@@ -1,0 +1,5 @@
+-- Golden test of UI-701: only one of two themes.
+-- EXPECTED: UI-701
+
+theme A { ink: #1a1a1a }
+theme B { ink: #f2f4f700 }   -- HERE

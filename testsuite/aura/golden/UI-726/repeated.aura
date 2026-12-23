@@ -1,0 +1,5 @@
+-- Golden test of UI-726: a name declared twice.
+-- EXPECTED: UI-726
+
+breakpoints { a: 600px
+  a: 700px }   -- HERE

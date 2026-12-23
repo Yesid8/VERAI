@@ -1,0 +1,4 @@
+-- Golden test of E-101: a character of neither language.
+-- EXPECTED: E-101
+
+component C { props { } render => <p>"x"</p> } $   -- HERE

@@ -1,0 +1,8 @@
+-- Golden test of UI-190: a refinement written in a prop.
+-- EXPECTED: UI-190
+
+component C {
+  props { n : {x: Int | x > 0}   -- HERE
+  }
+  render => <p>{n}</p>
+}

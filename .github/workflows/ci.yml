@@ -25,6 +25,9 @@ jobs:
       # RV-16: the mirrored tables equal the specification, and every reference in it resolves.
       - name: veraic doc-check
         run: cargo run --quiet --locked -p veraic -- doc-check
+      # A-02, A-10, R-05, R-19 and R-23: the same for AURA, and its milestones.
+      - name: aurac doc-check
+        run: cargo run --quiet --locked -p aurac -- doc-check
       # AURA's Appendix B, and elaborations written by hand from it, against VERAI's checker (AURA R-34).
       - name: AURA 3.3 elaboration table
         run: docs/spec/aura-3.3/tools/elaboration/check.sh "$PWD/target/debug/veraic"

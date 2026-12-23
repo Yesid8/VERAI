@@ -1,0 +1,9 @@
+-- Golden test of UI-723: the text of a record.
+-- EXPECTED: UI-723
+
+component C {
+  props { xs : { a : Int } }
+  render => <p>
+    {xs}   -- HERE
+  </p>
+}

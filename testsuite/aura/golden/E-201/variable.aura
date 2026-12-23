@@ -1,0 +1,7 @@
+-- Golden test of E-201: a name that nothing declares.
+-- EXPECTED: E-201
+
+component C {
+  props { title : Str }
+  render => <p>{titel}</p>   -- HERE
+}

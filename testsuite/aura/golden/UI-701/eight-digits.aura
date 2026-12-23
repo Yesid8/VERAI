@@ -1,0 +1,6 @@
+-- Golden test of UI-701: a colour with an alpha channel.
+-- EXPECTED: UI-701
+
+theme T {
+  ink: #1a1a1a80   -- HERE
+}

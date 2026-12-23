@@ -1,0 +1,8 @@
+-- Golden test of E-203: a signal with the name of a prop.
+-- EXPECTED: E-203
+
+component C {
+  props { n : Int }
+  signal n : Int = 0   -- HERE
+  render => <p>"x"</p>
+}

@@ -1,0 +1,9 @@
+-- Golden test of UI-104: `onKeyDown` gives a Str, and its value is no function.
+-- EXPECTED: UI-104
+
+component C {
+  props {  }
+  signal s : Str = ""
+  render => <div
+    onKeyDown={s := "x"}/>   -- HERE
+}

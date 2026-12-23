@@ -1,0 +1,7 @@
+-- Golden test of E-105: a reserved word as the name of a prop (R-24).
+-- EXPECTED: E-105
+
+component C {
+  props { key : Int }   -- HERE
+  render => <p>"x"</p>
+}

@@ -1,0 +1,4 @@
+-- Golden test of E-203: a constructor that the prelude declares (D39).
+-- EXPECTED: E-203
+
+type Page = Next | Other   -- HERE

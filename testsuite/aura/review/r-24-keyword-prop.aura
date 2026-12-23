@@ -1,0 +1,7 @@
+-- R-24: a keyword is not the name of a prop.
+-- EXPECTED: E-105
+
+component C {
+  props { total : Int }   -- HERE
+  render => <p>"x"</p>
+}

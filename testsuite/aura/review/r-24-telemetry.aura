@@ -1,0 +1,7 @@
+-- R-24: telemetry fields are separated by commas.
+-- EXPECTED: E-103
+
+telemetry T {
+  event "e" { a : Int
+    b : Int }   -- HERE
+}

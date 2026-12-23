@@ -1,0 +1,4 @@
+-- Golden test of UI-190: a multiplicity that only the core checker counts.
+-- EXPECTED: UI-190
+
+def once(f: Unit -1-> Int) : Int = f ()   -- HERE

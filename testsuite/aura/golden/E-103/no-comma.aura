@@ -1,0 +1,8 @@
+-- Golden test of E-103: fields of a machine without commas (R-24).
+-- EXPECTED: E-103
+
+fsm F { states { A } events { Go }
+  context { a : Int = 0
+    b : Int = 0 }   -- HERE
+  transitions { A -Go-> A }
+}

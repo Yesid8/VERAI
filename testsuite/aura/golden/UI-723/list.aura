@@ -1,0 +1,9 @@
+-- Golden test of UI-723: the text of a list.
+-- EXPECTED: UI-723
+
+component C {
+  props { xs : List Int }
+  render => <p>
+    {xs}   -- HERE
+  </p>
+}

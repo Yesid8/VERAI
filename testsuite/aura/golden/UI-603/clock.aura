@@ -1,0 +1,13 @@
+-- Golden test of UI-603: a reset of another clock than the declared one.
+-- EXPECTED: UI-603
+
+fsm F {
+  states { A, B }
+  events { Go, Name(Str) }
+  context { n : Int = 0 }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+    B -Go-> A { reset d }   -- HERE
+  }
+}

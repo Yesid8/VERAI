@@ -1,0 +1,17 @@
+component Cyclic {
+  props { useB : Bool }
+  signal base : Int = 1
+  derive a : Int = if useB then read b else 0
+  derive b : Int = read a + read base
+  style { @out { ink: fg  text: body } }
+  render => <p @out>{read b}</p>
+}
+-- REJECTED: UI-402, cycle a -> b -> a. reads(a) = { b } by branch union, although a reads b only
+--   when useB holds. Hint printed with the diagnostic: split the conditional, e.g.
+--     derive b : Int = read base
+--     derive a : Int = if useB then read b else 0
+-- REJECTED: derive a : Int = (base := 2; 0)             -> UI-403 (a derive body may not write)
+-- REJECTED: signal copy : Int = base                  -> UI-404 (a signal name is not a value)
+-- REJECTED: with `signal f : (Unit -w-> Int ! <sig.read>) = fn(u: Unit) => 0` and
+--   `def apply(g: (Unit -w-> Int ! <sig.read>)) : Int ! <sig.read> = g(())`, the declaration
+--   derive d : Int = apply(read f) + 1                 -> UI-407: a handler could write `f := fn(u: Unit) => read d`

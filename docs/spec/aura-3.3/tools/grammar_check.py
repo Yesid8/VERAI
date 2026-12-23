@@ -8,7 +8,7 @@ AURA_KW = set("component props signal derive machine mount unmount a11y requires
               "degradation fallback render when for key fsm states events context clock transitions invariants after "
               "reset sync telemetry event pii theme breakpoints read send emit is it tagged export".split())
 STYLE_PROPS = set("surface ink border focus text fill size pad gap layout layer".split())
-SYMS = [":=", "@", "#"] + V.SYMS
+SYMS = [":=", "@", "?"] + V.SYMS
 
 def lex(src):
     toks, i, n = [], 0, len(src)
@@ -22,8 +22,10 @@ def lex(src):
             while j < n and src[j] != '"': j += 2 if src[j] == "\\" else 1
             if j >= n: raise SyntaxError(f"E-102 unterminated string literal at {i}")
             toks.append(("str", src[i:j + 1])); i = j + 1; continue
-        if c == "#" and re.match(r"#[0-9a-fA-F]{6,8}\b", src[i:]):
-            m = re.match(r"#[0-9a-fA-F]{6,8}", src[i:]); toks.append(("color", m.group(0))); i += len(m.group(0)); continue
+        # six digits, or the eight that A.1 reads and UI-701 rejects; seven are no colour
+        m = re.match(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6})(?![\w'])", src[i:])
+        if m:
+            toks.append(("color", m.group(0))); i += len(m.group(0)); continue
         if c.isdigit():
             m = re.match(r"\d+(px|ms)?", src[i:]); word = m.group(0)
             toks.append(("len" if word.endswith("px") else "dur" if word.endswith("ms") else "int", word)); i += len(word); continue
@@ -36,6 +38,7 @@ def lex(src):
             while j < n and (src[j].isalnum() or src[j] in "_'"): j += 1
             word = src[i:j]
             if word in V.KEYWORDS or word in AURA_KW: kind = "kw"
+            elif word == "_": kind = "wild"                 # the wildcard, and no ident (VERAI A.1)
             elif word[0].isupper(): kind = "rty" if word in V.RESERVED_TY else "tyid"
             else: kind = "ident"
             toks.append((kind, word)); i = j; continue
@@ -52,6 +55,19 @@ class A(V.P):
     def name(self):
         if self.peek()[0] in ("ident", "kw"): self.i += 1
         else: self.eatk("ident")
+    def word(self, *words):
+        # one of these words, which are contextual keywords or keywords read as names (A.1)
+        kind, w = self.peek()
+        if kind not in ("ident", "kw") or w not in words: raise SyntaxError(f"expected one of {words}, got {w!r}")
+        self.i += 1; return w
+    def isword(self, w): return self.peek() == ("ident", w)
+    def braces(self, item, least=0):
+        # '{' item,* '}' or, with least = 1, '{' item,+ '}': an optional comma after the last item (Appendix A)
+        self.eat("{"); n = 0
+        while n < least or not self.at("}"):
+            item(); n += 1
+            if not self.opt(","): break
+        self.eat("}")
 
     # ---- declarations (A.2)
     def decl(self):
@@ -70,8 +86,7 @@ class A(V.P):
             self.eatk("ident"); self.eat(":")
             if self.kind("color") or self.kind("len"): self.i += 1
             else:
-                if not (self.kind("ident") and self.peek()[1] == "text"): raise SyntaxError("expected token literal")
-                self.i += 1; self.eat("("); self.eatk("len"); self.eat(","); self.eatk("ident"); self.eat(")")
+                self.word("text"); self.eat("("); self.eatk("len"); self.eat(","); self.word("regular", "bold"); self.eat(")")
         self.eat("}")
     def breakpoints(self):
         self.eat("breakpoints"); self.eat("{"); self.eatk("ident"); self.eat(":"); self.eatk("len")
@@ -79,7 +94,7 @@ class A(V.P):
         self.eat("}")
     def component(self):
         self.opt("export"); self.eat("component"); self.eatk("tyid"); self.eat("{"); self.props()
-        while self.at("signal") or self.at("derive") or self.at("machine") or (self.at("on") if False else self.peek()[1] == "on"):
+        while self.at("signal") or self.at("derive") or self.at("machine") or self.isword("on"):
             self.statedecl()
         if self.at("mount"):
             self.eat("mount"); self.eat("=>"); self.expr(); self.eat("unmount"); self.eat("("); self.eatk("ident"); self.eat(")")
@@ -90,35 +105,23 @@ class A(V.P):
         self.renderclause()
         while self.at("render"): self.renderclause()
         self.eat("}")
-    def props(self):
-        self.eat("props"); self.eat("{")
-        while not self.at("}"):
-            if self.at("signal"):
-                self.i += 1; self.eatk("ident"); self.eat(":")
-                if not (self.at("read") or self.peek()[1] == "write"): raise SyntaxError("expected read or write")
-                self.i += 1; self.ty()
-            else:
-                self.eatk("ident")
-                if self.peek()[1] == "?": self.i += 1
-                self.eat(":"); self.ty()
-                if self.opt("tagged"): self.eatk("ident") if self.kind("ident") else self.eat("a11y")
-            if not self.at("}"): self.eat(",")
-        self.eat("}")
+    def props(self): self.eat("props"); self.braces(self.prop)
+    def prop(self):
+        if self.opt("signal"): self.eatk("ident"); self.eat(":"); self.word("read", "write"); self.ty(); return
+        self.eatk("ident"); self.opt("?"); self.eat(":"); self.ty()
+        if self.opt("tagged"): self.word("security", "a11y")
     def statedecl(self):
         if self.at("signal") or self.at("derive"):
             self.i += 1; self.eatk("ident"); self.eat(":"); self.ty(); self.eat("="); self.expr()
         elif self.at("machine"): self.i += 1; self.eatk("ident"); self.eat(":"); self.eatk("tyid")
         else:
-            self.i += 1; self.eatk("ident")
-            if self.peek()[1] != "enter": raise SyntaxError("expected enter")
-            self.i += 1; self.spat(); self.eat("=>"); self.expr()
+            self.word("on"); self.eatk("ident"); self.word("enter"); self.spat(); self.eat("=>"); self.expr()
     def spat(self):
-        if self.kind("tyid") or (self.kind("ident") and self.peek()[1] == "_"): self.i += 1
+        if self.kind("tyid") or self.kind("wild"): self.i += 1
         else: self.eat("("); self.spat(); self.eat(","); self.spat(); self.eat(")")
     def externdecl(self):
         self.eat("extern"); self.eat("component"); self.eatk("tyid")
-        if self.peek()[1] != "from": raise SyntaxError("expected from")
-        self.i += 1; self.eatk("str"); self.eat("{"); self.props(); self.a11y(); self.eat("}")
+        self.word("from"); self.eatk("str"); self.eat("{"); self.props(); self.a11y(); self.eat("}")
     def role(self): self.name()
     def ctxrole(self):
         self.role()
@@ -127,43 +130,26 @@ class A(V.P):
         self.eat("a11y"); self.eat("{")
         while not self.at("}"):
             if self.opt("requires"):
-                w = self.peek()[1]; self.i += 1
-                if w in ("surface", "context"):
-                    one = self.ctxrole if w == "context" else self.role
-                    self.eat("in"); self.eat("{"); one()
-                    while self.opt(","): one()
-                    self.eat("}")
-                elif w == "heading": self.eat(">="); self.eatk("int")
-                else: raise SyntaxError("bad requires")
+                w = self.word("surface", "context", "heading")
+                if w == "heading": self.eat(">="); self.eatk("int")
+                else: self.eat("in"); self.braces(self.ctxrole if w == "context" else lambda: self.eatk("ident"), 1)
             elif self.opt("provides"):
-                w = self.peek()[1]; self.i += 1
-                if w == "roots":
-                    self.eat("{")
-                    if not self.at("}"):
-                        self.role()
-                        while self.opt(","): self.role()
-                    self.eat("}")
+                w = self.word("roots", "headings", "interactive", "tabstop")
+                if w == "roots": self.braces(self.role)
                 elif w == "headings":
-                    self.eat("{")
-                    if not self.at("}"):
-                        self.eatk("int")
-                        while self.opt(","): self.eatk("int")
-                    self.eat("}")
-                    if self.peek()[1] == "passthrough": self.i += 1
-                elif w not in ("interactive", "tabstop"): raise SyntaxError("bad provides")
+                    self.braces(lambda: self.eatk("int"))
+                    if self.isword("passthrough"): self.i += 1
             elif self.opt("slot"):
                 self.eat("{")
                 while not self.at("}"):
-                    w = self.peek()[1]; self.name()
+                    w = self.word("surface", "context", "within", "hidden", "root", "needs")
                     if w in ("hidden", "root"): continue
-                    if w not in ("surface", "context", "within", "needs"): raise SyntaxError(f"{w!r} is not a slot field")
                     self.eat(":")
-                    if w == "surface" and self.opt("{"):
-                        self.eatk("ident")
-                        while self.opt(","): self.eatk("ident")
-                        self.eat("}")
+                    if w == "surface" and self.at("{"): self.braces(lambda: self.eatk("ident"), 1)
+                    elif w == "surface": self.word("inherit")
                     elif w == "context": self.ctxrole()
-                    else: self.name()
+                    elif w == "within": self.word("presentational", "inherit")
+                    else: self.word("item", "tabstop")
                 self.eat("}")
             else: raise SyntaxError(f"bad a11y item {self.peek()!r}")
         self.eat("}")
@@ -172,30 +158,26 @@ class A(V.P):
         while not self.at("}"):
             if self.opt("extern"): self.eat("style"); self.eat("@"); self.eatk("ident"); self.eatk("str"); continue
             self.eat("@"); self.eatk("ident"); self.eat("{")
-            while not self.at("}"):
-                if self.peek()[1] == "on":
-                    self.i += 1; self.name(); self.eat("{")
-                    while not self.at("}"): self.styleprop()
-                    self.eat("}")
-                else: self.styleprop()
+            while not self.at("}") and not self.isword("on"): self.styleprop()
+            while not self.at("}"):                         # styleProp* variant*: no property after a variant
+                self.word("on"); self.eatk("ident"); self.eat("{")
+                while not self.at("}"): self.styleprop()
+                self.eat("}")
             self.eat("}")
         self.eat("}")
     def styleprop(self):
-        w = self.peek()[1]
-        if w not in STYLE_PROPS: raise SyntaxError(f"{w!r} is not a style property")
-        self.name(); self.eat(":"); self.name()
-        if w == "size": self.name()
+        w = self.word(*STYLE_PROPS); self.eat(":")
+        if w == "layout": self.word("row", "column")
+        elif w == "layer": self.word("flow", "overlay")
+        else: self.eatk("ident")
+        if w == "size": self.eatk("ident")
     def degradation(self):
         self.eat("degradation"); self.eat("{")
         while not self.at("}"):
-            if self.peek()[1] != "on": raise SyntaxError("expected on")
-            self.i += 1
-            if self.peek()[1] != "refinement_failure": raise SyntaxError("expected refinement_failure")
-            self.i += 1; self.eat("("); self.eatk("ident"); self.eat(")"); self.eat("=>"); self.eat("fallback")
-            if self.peek()[1] == "value": self.i += 1; self.expr()
+            self.word("on"); self.word("refinement_failure"); self.eat("("); self.eatk("ident"); self.eat(")"); self.eat("=>"); self.eat("fallback")
+            if self.isword("value"): self.i += 1; self.expr()
             else: self.eat("render"); self.vnode()
-            if self.peek()[1] not in ("fail_open", "fail_closed"): raise SyntaxError("policy tag is mandatory")
-            self.i += 1
+            self.word("fail_open", "fail_closed")           # the policy is mandatory
         self.eat("}")
     def renderclause(self):
         self.eat("render")
@@ -207,11 +189,11 @@ class A(V.P):
         self.eat("<")
         tag = self.peek()[1]
         if self.at("slot"): self.i += 1; self.eat("/"); self.eat(">"); return
-        if not (self.kind("ident") or self.kind("tyid") or self.kind("kw")): raise SyntaxError(f"bad tag {tag!r}")
+        if not (self.kind("ident") or self.kind("tyid")): raise SyntaxError(f"bad tag {tag!r}")
         self.i += 1
         if self.opt("@"): self.eatk("ident")
         while not (self.at(">") or self.at("/")):
-            if self.at("signal"): self.i += 1; self.eatk("ident"); self.eat("="); self.eatk("ident"); continue
+            if self.at("signal") and not self.at("=", 1): self.i += 1; self.eatk("ident"); self.eat("="); self.eatk("ident"); continue
             self.name()
             while self.at("-"): self.i += 1; self.name()
             self.eat("=")
@@ -220,7 +202,7 @@ class A(V.P):
         if self.opt("/"): self.eat(">"); return
         self.eat(">"); self.children("<")
         self.eat("<"); self.eat("/")
-        if self.peek()[1] != tag: raise SyntaxError(f"closing tag {self.peek()[1]!r} does not match {tag!r}")
+        if self.peek()[1] != tag or not (self.kind("ident") or self.kind("tyid")): raise SyntaxError(f"closing tag {self.peek()[1]!r} does not match {tag!r}")
         self.i += 1; self.eat(">")
     def children(self, stop):
         while True:
@@ -234,6 +216,7 @@ class A(V.P):
                 if self.opt("else"): self.eat("{"); self.children("}"); self.eat("}")
             elif self.at("match"):
                 self.i += 1; self.expr(); self.eat("{")
+                if not self.at("|"): raise SyntaxError("a match has at least one arm")
                 while self.opt("|"): self.pat(); self.eat("=>"); self.eat("{"); self.children("}"); self.eat("}")
                 self.eat("}")
             elif self.at("for"):
@@ -245,22 +228,10 @@ class A(V.P):
     def fsm(self):
         self.eat("fsm"); self.eatk("tyid")
         if self.opt("="):
-            self.eatk("tyid"); self.eat("||"); self.eatk("tyid"); self.eat("sync"); self.eat("{")
-            if not self.at("}"):
-                self.eatk("tyid")
-                while self.opt(","): self.eatk("tyid")
-            self.eat("}"); return
-        self.eat("{"); self.eat("states"); self.eat("{"); self.eatk("tyid")
-        while self.opt(","): self.eatk("tyid")
-        self.eat("}"); self.eat("events"); self.eat("{"); self.eventdef()
-        while self.opt(","): self.eventdef()
-        self.eat("}")
-        if self.opt("context"):
-            self.eat("{")
-            while not self.at("}"):
-                self.eatk("ident"); self.eat(":"); self.ty(); self.eat("="); self.expr()
-                if not self.at("}"): self.eat(",")
-            self.eat("}")
+            self.eatk("tyid"); self.eat("||"); self.eatk("tyid"); self.eat("sync"); self.braces(lambda: self.eatk("tyid")); return
+        self.eat("{"); self.eat("states"); self.braces(lambda: self.eatk("tyid"), 1)
+        self.eat("events"); self.braces(self.eventdef, 1)
+        if self.opt("context"): self.braces(self.ctxfield)
         if self.opt("clock"): self.eatk("ident")
         self.eat("transitions"); self.eat("{")
         while not self.at("}"): self.transition()
@@ -270,6 +241,7 @@ class A(V.P):
             while self.opt(";"): self.invariant()
             self.eat("}")
         self.eat("}")
+    def ctxfield(self): self.eatk("ident"); self.eat(":"); self.ty(); self.eat("="); self.expr()
     def eventdef(self):
         self.eatk("tyid")
         if self.opt("("): self.ty(); self.eat(")")
@@ -288,8 +260,7 @@ class A(V.P):
     def action(self):
         if self.opt("reset"): self.eatk("ident")
         else:
-            if self.peek()[1] != "set": raise SyntaxError("expected set or reset")
-            self.i += 1; self.eatk("ident"); self.eat("=")
+            self.word("set"); self.eatk("ident"); self.eat("=")
             word = self.peek()[1] if self.extends() else None
             try: self.rhs()
             except SyntaxError:
@@ -307,14 +278,9 @@ class A(V.P):
     def telemetry(self):
         self.eat("telemetry"); self.eatk("tyid"); self.eat("{")
         while self.opt("event"):
-            self.eatk("str"); self.eat("{")
-            while not self.at("}"):
-                self.eatk("ident")
-                if self.peek()[1] == "?": self.i += 1
-                self.eat(":"); self.opt("pii"); self.ty()
-                if not self.at("}"): self.eat(",")
-            self.eat("}")
+            self.eatk("str"); self.braces(self.fielddecl)
         self.eat("}")
+    def fielddecl(self): self.eatk("ident"); self.opt("?"); self.eat(":"); self.opt("pii"); self.ty()
 
     # ---- rows with AURA labels (A.1)
     def row(self):
@@ -359,14 +325,12 @@ class A(V.P):
             if self.opt("("): self.expr(); self.eat(")")
             return
         if self.at("emit"):
-            self.i += 1; self.eatk("tyid"); self.eat("."); self.eatk("str"); self.eat("{")
-            if not self.at("}"):
-                self.eatk("ident"); self.eat("="); self.expr()
-                while self.opt(","): self.eatk("ident"); self.eat("="); self.expr()
-            self.eat("}"); return
+            self.i += 1; self.eatk("tyid"); self.eat("."); self.eatk("str"); self.braces(self.emitfield); return
         if self.at("@"): self.i += 1; return self.eatk("ident")
         if self.at("it"): self.i += 1; return
         return super().primary()
+
+    def emitfield(self): self.eatk("ident"); self.eat("="); self.expr()
 
 def parse_program(src):
     p = A(lex(src)); p.program(); return True
@@ -404,6 +368,10 @@ BLOCKS = [
     ("a11y { slot { surface: panel, accent } }", False), ("a11y { provides focus }", False), ("a11y { requires context in { in listbox } }", False),
     ("style { @a { surface: panel fill: accent on selected { surface: accent ink: onAccent } } }", True),
     ("style { @a { color: panel } }", False),
+    # exactly what A.3 writes: the order of a rule, the words of layout, the commas of a set
+    ("style { @a { on hover { ink: fg } surface: panel } }", False), ("style { @a { layout: grid } }", False),
+    ("a11y { requires surface in { panel, accent, } }", True), ("a11y { requires surface in { } }", False),
+    ("a11y { provides roots { button, } provides headings { 1, 2, } passthrough }", True),
 ]
 COMPONENT = 'component C { props { } %s render => <p>"x"</p> }'
 

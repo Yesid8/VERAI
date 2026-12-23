@@ -1,0 +1,30 @@
+component Progress {
+  props {
+    progress  : Percentage,
+    ariaLabel : NonEmptyStr
+  }
+  style {
+    @track   { surface: track  border: edge  fill: accent  size: barw barh }
+    @unknown { ink: fg  text: body }
+  }
+  degradation {
+    on refinement_failure(progress)  => fallback render
+        <p @unknown role="status">"Progress unavailable"</p> fail_closed
+    on refinement_failure(ariaLabel) => fallback render
+        <p @unknown role="status">"Progress unavailable"</p> fail_closed
+  }
+  render =>
+    <div @track role="progressbar" aria-label={ariaLabel}
+         aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}/>
+}
+-- ACCEPTED. R2: fill accent on track 3.47 / 4.68; the generator draws the bar, as wide as aria-valuenow says (5.2). R7: progressbar named by a NonEmptyStr.
+-- Inferred signature: requires surface in { bg, panel, panelHover, onAccent, track }
+--   (the fallback text is fg on the context surface); provides roots { progressbar, status }.
+-- REJECTED: fail_open on ariaLabel                      -> UI-902 (NonEmptyStr is a11y-tagged)
+-- REJECTED: `fallback value (if it < 0 then 0 else 100) fail_open` on progress -> UI-902 (progress is used in aria-valuenow:
+--   150 would be announced as 100, complete)
+-- REJECTED: @track without `fill`                       -> UI-709
+-- REJECTED: a child inside the progressbar              -> UI-718
+-- REJECTED: `fallback value "n/a" fail_closed`          -> UI-904 (fail_closed needs the render form)
+-- REJECTED: removing the ariaLabel clause, with a caller passing a Str -> UI-901
+-- REJECTED: aria-label={"" }, and aria-label={" "}      -> UI-706 (not provably non-empty)

@@ -1,0 +1,10 @@
+-- Golden test of UI-102: a key that is a Bool.
+-- EXPECTED: UI-102
+
+component C {
+  props {  }
+  signal xs : List Int = Nil
+  render => <ul>
+    for x in read xs key x = 1 { <li>{x}</li> }   -- HERE
+  </ul>
+}

@@ -1,0 +1,46 @@
+-- A WARNING variant of E.4 (Appendix E), a separate test (H.3). The line it implements:
+-- WARNING:  the listbox handler `if k = "Home" then picked := "apple" else ()`, as in 3.2 -> UI-731: a person with a keyboard
+--   can choose nothing but the apple
+-- EXPECTED: UI-731
+-- WITH: e00.aura
+
+component Choice {
+  props {
+    label    : NonEmptyStr,
+    selected : Bool,
+    onPick   : (Unit -w-> Unit ! <sig.write>)
+  }
+  style {
+    @opt { ink: fg  text: body  focus: accent  size: hit hit  pad: s2
+           on selected { surface: track  border: edge }
+           on hover { surface: panelHover } }
+  }
+  render =>
+    <div @opt role="option" aria-selected={selected} tabindex="-1"
+         onClick={onPick}
+         onKeyDown={fn(k: Str) => if k = "Enter" || k = " " then onPick () else ()}>
+      {label}
+    </div>
+}
+
+component FruitPicker {
+  props { }
+  signal picked : Str = "apple"
+  style {
+    @cap { ink: fg  text: body }
+    @box { surface: panel  border: edge  focus: accent  pad: s1  layout: column }
+  }
+  render =>
+    <div>
+      <span @cap>"Favourite fruit"</span>
+      <div @box role="listbox" aria-labelledby={@cap} tabindex="0"
+           onKeyDown={fn(k: Str) => if k = "Home" then picked := "apple" else ()}>
+        <Choice label="Apple"  selected={read picked = "apple"}
+                onPick={fn(u: Unit) => picked := "apple"}/>
+        <Choice label="Banana" selected={read picked = "banana"}
+                onPick={fn(u: Unit) => picked := "banana"}/>
+        <Choice label="Cherry" selected={read picked = "cherry"}
+                onPick={fn(u: Unit) => picked := "cherry"}/>
+      </div>
+    </div>
+}

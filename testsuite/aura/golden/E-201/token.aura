@@ -1,0 +1,11 @@
+-- Golden test of E-201: a token that no theme declares.
+-- EXPECTED: E-201
+
+theme A { ink: #1a1a1a }
+component C {
+  props { }
+  style {
+    @p { ink: inkk }   -- HERE
+  }
+  render => <p @p>"x"</p>
+}

@@ -1,0 +1,13 @@
+-- A-08: the bound of an invariant too.
+-- EXPECTED: UI-606
+
+fsm F {
+  states { A, B }
+  events { Go }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+    B -after(100ms)-> A
+  }
+  invariants { B: c <= 2 * 100ms }   -- HERE
+}

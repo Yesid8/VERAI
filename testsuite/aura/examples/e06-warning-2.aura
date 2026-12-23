@@ -1,0 +1,18 @@
+-- A WARNING variant of E.6 (Appendix E), a separate test (H.3). The line it implements:
+-- WARNING:  with `price : Int = 0`, `match decode[Int](msg) with | Some(p) => price := p | None => () end` -> UI-906
+-- EXPECTED: UI-906
+-- WITH: e00.aura
+
+component PriceTicker {
+  props { symbol : NonEmptyStr, feed : Url }
+  signal price : Int = 0
+  mount =>
+    do Fetch.subscribe (feed, fn(msg: Str) => match decode[Int](msg) with | Some(p) => price := p | None => () end)
+  unmount (tok) => do Fetch.unsubscribe tok
+  style { @line { ink: fg  text: body } }
+  render =>
+    <p @line>
+      {symbol} ": "
+      {read price}
+    </p>
+}

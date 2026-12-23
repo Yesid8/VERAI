@@ -1,0 +1,7 @@
+-- Golden test of E-201: `read` of a prop.
+-- EXPECTED: E-201
+
+component C {
+  props { n : Int }
+  render => <p>{read n}</p>   -- HERE
+}

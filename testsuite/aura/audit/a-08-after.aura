@@ -1,0 +1,12 @@
+-- A-08: a timed bound that is not a literal is UI-606.
+-- EXPECTED: UI-606
+
+fsm F {
+  states { A, B }
+  events { Go }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+    B -after(delay)-> A   -- HERE
+  }
+}

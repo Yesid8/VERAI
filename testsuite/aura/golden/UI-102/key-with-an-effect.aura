@@ -1,0 +1,11 @@
+-- Golden test of UI-102: a key that reads a signal.
+-- EXPECTED: UI-102
+
+component C {
+  props {  }
+  signal xs : List Int = Nil
+  signal n : Int = 0
+  render => <ul>
+    for x in read xs key read n { <li>{x}</li> }   -- HERE
+  </ul>
+}

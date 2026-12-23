@@ -1,0 +1,8 @@
+-- Golden test of E-203: a state declared twice.
+-- EXPECTED: E-203
+
+fsm F {
+  states { A, B, A }   -- HERE
+  events { Go }
+  transitions { A -Go-> B  B -Go-> A }
+}

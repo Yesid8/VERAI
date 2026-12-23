@@ -1,0 +1,6 @@
+-- Golden test of UI-106: an extern component without a props block.
+-- EXPECTED: UI-106
+
+extern component D from "m" {   -- HERE
+  a11y { provides interactive }
+}

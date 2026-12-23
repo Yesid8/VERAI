@@ -1,0 +1,19 @@
+-- Golden test of UI-603: a clause for a state that is not declared.
+-- EXPECTED: UI-603
+
+fsm F {
+  states { A, B }
+  events { Go, Name(Str) }
+  context { n : Int = 0 }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+    B -Go-> A
+  }
+}
+component C {
+  props { }
+  machine m : F
+  render when m in Aa => <p>"x"</p>   -- HERE
+  render => <p>"y"</p>
+}

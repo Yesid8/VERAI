@@ -1,0 +1,4 @@
+-- Golden test of UI-190: a divisor that nothing shows not to be 0.
+-- EXPECTED: UI-190
+
+def half(n: Int, by: Int) : Int = n / by   -- HERE

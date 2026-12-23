@@ -1,0 +1,4 @@
+-- Golden test of UI-190: an exported component.
+-- EXPECTED: UI-190
+
+export component C { props { } render => <p>"x"</p> }   -- HERE

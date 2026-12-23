@@ -1,0 +1,44 @@
+-- A REJECTED variant of E.9 (Appendix E), a separate test (H.3). The line it implements:
+-- REJECTED: @card { surface: accent ... }                                -> UI-711 (DatePicker admits bg, panel)
+-- EXPECTED: UI-711
+-- PROJECT: e09.json
+-- WITH: e00.aura
+
+extern component DatePicker from "@acme/datepicker" {
+  props {
+    value    : Str,
+    label    : NonEmptyStr,
+    onChange : (Str -w-> Unit ! <sig.write>)
+  }
+  a11y {
+    requires surface in { bg, panel }
+    provides roots { group }
+    provides interactive
+  }
+}
+
+export component Booking {
+  props {
+    seats : {x: Int | 1 <= x && x <= 8},
+    title : NonEmptyStr
+  }
+  signal date : Str = ""
+  style {
+    @card  { surface: accent  pad: s3  layout: column  gap: s2 }
+    @title { ink: fg  text: head }
+    @info  { ink: fg  text: body }
+    @err   { ink: danger  text: body }
+  }
+  degradation {
+    on refinement_failure(seats) => fallback value (if it < 1 then 1 else 8) fail_open
+    on refinement_failure(title) => fallback render
+        <p @err role="alert">"Booking is unavailable."</p> fail_closed
+  }
+  render =>
+    <section @card aria-label={title}>
+      <h2 @title>{title}</h2>
+      <p @info>"Seats: " {seats}</p>
+      <DatePicker value={read date} label="Travel date"
+                  onChange={fn(d: Str) => date := d}/>
+    </section>
+}

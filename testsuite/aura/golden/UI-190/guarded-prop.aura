@@ -1,0 +1,8 @@
+-- Golden test of UI-190: a Str given to a prop of type NonEmptyStr, which needs a guard.
+-- EXPECTED: UI-190
+
+component D { props { title : NonEmptyStr } render => <p>{title}</p> }
+component C {
+  props { name : Str }
+  render => <D title={name}/>   -- HERE
+}

@@ -1,0 +1,7 @@
+-- Golden test of E-104: an element closed with another tag.
+-- EXPECTED: E-104
+
+component C {
+  props {  }
+  render => <p>"x"</div>   -- HERE
+}
