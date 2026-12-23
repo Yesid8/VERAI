@@ -13,24 +13,7 @@ use common::{all, codes, header, list, read, with_its_files};
 use std::collections::BTreeMap;
 
 /// The codes of Appendix E that no pass reports yet, with the milestone of Annex I that brings them.
-const LATER: [(&str, &str); 45] = [
-    ("UI-103", "S-M1"),
-    ("UI-402", "S-M1"),
-    ("UI-403", "S-M1"),
-    ("UI-404", "S-M1"),
-    ("UI-405", "S-M1"),
-    ("UI-407", "S-M1"),
-    ("UI-408", "S-M1"),
-    ("UI-601", "S-M1"),
-    ("UI-602", "S-M1"),
-    ("UI-604", "S-M1"),
-    ("UI-605", "S-M1"),
-    ("UI-608", "S-M1"),
-    ("UI-609", "S-M1"),
-    ("UI-611", "S-M1"),
-    ("UI-612", "S-M1"),
-    ("UI-615", "S-M1"),
-    ("UI-617", "S-M1"),
+const LATER: [(&str, &str); 28] = [
     ("UI-191", "S-M2"),
     ("UI-702", "S-M2"),
     ("UI-703", "S-M2"),

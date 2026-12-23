@@ -3,6 +3,8 @@ resolver = "3"
 members = [
     "crates/aura-syntax",
     "crates/aura-theme",
+    "crates/aura-elab",
+    "crates/aura-fsm",
     "crates/aura-precheck",
     "crates/aurac",
     "crates/verai-syntax",

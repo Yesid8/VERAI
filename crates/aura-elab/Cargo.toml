@@ -1,0 +1,13 @@
+[package]
+name = "aura-elab"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+verai-syntax = { path = "../verai-syntax" }
+aura-syntax = { path = "../aura-syntax" }
+aura-precheck = { path = "../aura-precheck" }

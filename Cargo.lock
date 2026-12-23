@@ -3,6 +3,24 @@
 version = 4
 
 [[package]]
+name = "aura-elab"
+version = "0.0.0"
+dependencies = [
+ "aura-precheck",
+ "aura-syntax",
+ "verai-syntax",
+]
+
+[[package]]
+name = "aura-fsm"
+version = "0.0.0"
+dependencies = [
+ "aura-precheck",
+ "aura-syntax",
+ "verai-syntax",
+]
+
+[[package]]
 name = "aura-precheck"
 version = "0.0.0"
 dependencies = [
@@ -29,6 +47,8 @@ dependencies = [
 name = "aurac"
 version = "0.0.0"
 dependencies = [
+ "aura-elab",
+ "aura-fsm",
  "aura-precheck",
  "aura-syntax",
  "aura-theme",

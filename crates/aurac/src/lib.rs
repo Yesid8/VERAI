@@ -14,8 +14,7 @@ use verai_syntax::{FileId, Span};
 
 /// What `aurac check` does not check yet, for the message on acceptance. A milestone of Annex I that
 /// closes one of these removes it.
-pub const NOT_YET: &str = "the dependency graph of the signals and the machines (S-M1), and the rules of \
-                           accessibility and style (S-M2)";
+pub const NOT_YET: &str = "the rules of accessibility and style (S-M2)";
 
 /// A file of a program: its path and its text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,7 +56,10 @@ pub fn check(files: &[Source]) -> Vec<Diag> {
             diags.extend(aura_theme::check_styles(c, &tables));
         }
     }
-    diags.extend(aura_precheck::check(&program).diags);
+    let checked = aura_precheck::check(&program);
+    diags.extend(checked.diags.iter().cloned());
+    diags.extend(aura_elab::analyse(&program, &checked).diags);
+    diags.extend(aura_fsm::analyse(&program, &checked, aura_fsm::BUDGET).diags);
     diags.sort_by_key(|d| (d.span().file(), d.span().start(), d.code().as_str()));
     diags
 }
