@@ -1,11 +1,14 @@
 # STATUS.md -- updated whenever an exit criterion changes state (VERAI 5.1 Annex I.4, AURA 3.2 Annex I.7)
 
 ## Current stage
-- VERAI: **stage 2 (Check)** -- in progress. Stages 0 and 1 are closed.
+- VERAI: **stage 3 (Prove)** -- not started. Stages 0, 1 and 2 are closed. The specification is repaired first:
+  #61, and what the external review found about total functions.
 - AURA: **Stage S (standalone)** -- not started; it may start, because VERAI stage 0 is closed. Stage P is
   done.
 
-## VERAI stage 2 exit criteria (VERAI 5.1 Annex I.2)
+## VERAI stage 2 (Check): closed on 2026-12-23
+Tasks: #53 (types and effects; D-022), #54 (use of resources and `veraic check`; D-024) and #55 (evidence and
+the audit; D-025, pull request #60).
 - [x] E.2, E.3, E.4, E.5, E.8 and E.10 give every stated verdict:
   [examples.rs](crates/verai-types/tests/examples.rs)
 - [x] Every other example is accepted in mode NoRefinements
@@ -14,14 +17,15 @@
 - [x] Audit regressions F-01, F-02, F-03, F-04, F-06 and F-08 green:
   [regressions.rs](crates/verai-types/tests/regressions.rs), [usage.rs](crates/verai-types/tests/usage.rs)
   and [soundness.rs](crates/verai-eval/tests/soundness.rs)
-- [ ] Review regressions RV-01, RV-02, RV-03, RV-04, RV-05, RV-07, RV-10, RV-12, RV-17 and RV-18 green
-  (all but RV-05, RV-10 and RV-18)
-- [ ] PT-1, PT-2, PT-3, PT-4 and DT-2 green (PT-3 is: [usage.rs](crates/verai-types/tests/usage.rs))
-- [ ] The adversarial audit ends with a round without findings (#49, #55)
-
-Tasks: #53 (types and effects; D-022), #54 (use of resources and `veraic check`) and #55 (evidence and the
-audit). Until #55 closes, a verdict of the checker is not evidence of anything: it has not been tested
-against an independent one.
+- [x] Review regressions RV-01, RV-02, RV-03, RV-04, RV-05, RV-07, RV-10, RV-12, RV-17 and RV-18 green: where each
+  one is, in [testsuite/review/](testsuite/review/README.md)
+- [x] PT-1, PT-2, PT-4 and DT-2 green: [evidence/](crates/verai-eval/tests/evidence/main.rs). DT-2 compares the
+  checker with a second one, written from the specification alone, on every core term of a small size (48,563)
+  and on random programs. PT-3: [usage.rs](crates/verai-types/tests/usage.rs)
+- [x] The test of the tests (H.8): with any of 27 safety rules switched off, DT-2 or PT-4 fails:
+  [rules_off.py](tools/rules_off.py), and a job of CI
+- [x] The adversarial audit ends with a round without findings: round 6, D-025. What it found needs a host, and `veraic` has none
+  (H.8)
 
 ## VERAI stage 1 (Run): closed on 2026-12-21
 Tasks: #41 (pull request #44) and #42 (pull request #45); decisions D-017 and D-018. Tests, unless
@@ -57,15 +61,16 @@ R-19). What it changed: D-015 and D-016. Components: [pilot/](pilot/README.md).
 - [ ] UC-1 models and baseline tool versions
 
 ## Counts
-- Tests: 135 golden by code (E-101..E-107, E-201..E-207, W-208, E-209, E-210, E-301..E-309, W-310, E-401..E-409), 11 printed
-  cores and 10 programs with their output / 1 property (PT-3) / 0 differential (DT) / 7 audit regressions
-  (F-01 to F-04, F-06, F-08, F-09) / 9 review regressions (RV-01 to RV-04, RV-06, RV-07, RV-12, RV-16, RV-17)
-- DECISIONS delta since last update: D-024
-- Soundness defects ([SOUNDNESS.md](SOUNDNESS.md)): 10, none open. The regressions of S-05 and S-07 are
-  not written yet: they wait for TCLP and for the totality check; the others are green
-- Open specification changes: #49 (adversarial audit; stage 2), #50 (cache of obligations, empty contracts, diagnostics and assumptions; stage 3), #51 (probe for
+- Tests: 139 golden by code (E-101..E-107, E-201..E-207, W-208, E-209, E-210, E-301..E-309, W-310, E-401..E-409), 11 printed
+  cores and 10 programs with their output / 4 properties (PT-1 to PT-4) / 1 differential (DT-2) / 7 audit regressions
+  (F-01 to F-04, F-06, F-08, F-09) / 12 review regressions (RV-01 to RV-07, RV-10, RV-12, RV-16 to RV-18)
+- DECISIONS delta since last update: D-025
+- Soundness defects ([SOUNDNESS.md](SOUNDNESS.md)): 34. Two are open, S-17 and S-18: the next pull request repairs them (D-026).
+  The regressions of S-05 and S-07 are not written yet: they wait for TCLP and for the totality check. Those of S-17, S-18 and S-28 to S-30
+  are programs whose verdict needs stage 3; until then a test only runs them. The others are green
+- Open specification changes: #50 (cache of obligations, empty contracts, diagnostics and assumptions; stage 3), #51 (probe for
   weak contracts; stage 4)
-- Open specification defects: #59 (`veraic check` on files without `main`), #33 (AURA: no style variants for selected or checked nodes), #38 (AURA: an
+- Open specification defects: #61 (before stage 3), #62 (before stage 4), #63 (stage 5), #65 (gaps in Appendices B to D), #66 (instances and derived signatures), #59 (`veraic check` on files without `main`), #33 (AURA: no style variants for selected or checked nodes), #38 (AURA: an
   expanded combobox whose list is not rendered)
 - Benchmarks (tracked, never gated): the interpreter, built with `--release`, takes about 1.5 microseconds
   for each turn of a loop `def loop(n: Int) : Int = if n = 0 then 0 else loop(n - 1)` (4.6 s of CPU for 3
