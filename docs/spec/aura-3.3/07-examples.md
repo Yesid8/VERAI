@@ -665,3 +665,4 @@ The entries were found by hand in the review of December 2026. H-01 to H-07 were
 | H-25 | a state told only by the colour of `on selected` | whoever does not see that colour | **accepted**; for human audit (5.7) |
 | H-26 | an overlay with role dialog, and Tab goes on behind it | whoever navigates with the keyboard | **accepted**; Part IX |
 | H-27 | `role="status"` on a node that appears with its text | some screen readers say nothing | **accepted**; Part IX, to be tried with screen readers before a rule is written |
+| H-28 | a composite machine; a reaction on `(Paying, _)` waits for an answer, and the other component makes a step | the step enters the pattern again, so the reaction starts afresh and the payment is requested twice | **accepted** (issue #73). Two machines bound apart in the component do not do this |

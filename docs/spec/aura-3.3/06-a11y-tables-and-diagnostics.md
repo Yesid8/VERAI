@@ -239,9 +239,9 @@ Severity is error unless stated. Core errors (E-xxx) pass through with UI-flavou
 | UI-408 | Raw reference operation (new, get, put), direct `do` on a reactive label or on Telemetry, a handler or a type `Hnd` for one of them, or a name that B.2 marks "elaborator only", in AURA source |
 | UI-501 | Runtime: second write to one signal in one tick. Trap in dev and test; last write wins plus telemetry in production |
 | UI-502 | Runtime report: invariant bound expired with no exit taken, or a timed transition outside the declared tolerance (tests) |
-| UI-503 | Runtime: entry-reaction chain budget exceeded. Trap in dev and test; chain cut plus telemetry in production |
-| UI-601 | Unreachable state: a declared state of a base machine that is not graph-reachable, or a render clause or state test that matches only dead pairs or unreachable states |
-| UI-602 | Graph-reachable state without a render clause |
+| UI-503 | Runtime: chain budget exceeded (2.7). Trap in dev and test; chain cut plus telemetry in production |
+| UI-601 | Unreachable state: a declared state of a base machine that is not graph-reachable, or a render clause, state test or entry reaction that matches only dead pairs or unreachable states |
+| UI-602 | Graph-reachable state without a render clause, or `when` clauses that test two machines |
 | UI-603 | Unknown state, event, context field or clock in a transition, pattern, send or reaction |
 | UI-604 | Guard or action expression not pure and total, or guard not Bool |
 | UI-605 | Timed progress failure: invariant state with no exit satisfiable within the bound |

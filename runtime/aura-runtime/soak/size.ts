@@ -12,4 +12,5 @@ const size = (files: readonly string[]): string => `${(gzipSync(files.map(text).
 
 const all = readdirSync(src).filter((f) => f !== "testing.ts" && f !== "index.ts");
 for (const f of all) console.log(`${f.padEnd(14)} ${size([f])}`);
-console.log(`the package    ${size(all)}  (target for the core: 6 kB)`);
+console.log(`the package    ${size(all)}`);
+console.log(`signals and machines: ${size(["clock.ts", "machine.ts", "runtime.ts"])}, focus, tokens and requests included; the target is 6 kB`);

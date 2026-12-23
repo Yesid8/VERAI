@@ -312,6 +312,29 @@ test("a reaction whose machine moved on before it ran does not wait", () => {
   assert.deepEqual(seen, []);
 });
 
+test("E.12, H-28: a step of the other component starts the reaction again, and the payment is requested twice", () => {
+  const Payment = fsm({ name: "Payment", init: "Ready", ctx: null,
+    transitions: [{ from: "Ready", on: "Pay", to: "Paying" }, { from: "Paying", on: "Done", to: "Paid" }] });
+  const Notice = fsm({ name: "Notice", init: "Shown", ctx: null, transitions: [{ from: "Shown", on: "Hide", to: "Hidden" }] });
+  const Checkout = compose("Checkout", Payment, Notice, []);
+  const page = new Page().show((s: Scope) => {
+    const c = s.machine(Checkout);
+    s.onEnter(c, (x) => matches(x, ["Paying", "_"]), function* (): Waiting<void> {
+      yield get("https://a.example/pay");
+      s.rt.send(c, "Done");
+    });
+    return s.el("div", {}, s.text(matches(s.rt.state(c), ["Paid", "_"]) ? "Paid" : "Not paid yet"),
+      button(s, "pay", () => s.rt.send(c, "Pay")), button(s, "hide", () => s.rt.send(c, "Hide")));
+  }, {});
+  page.click("pay");
+  page.click("hide");
+  assert.equal(page.asked.length, 2, "what the register says; #73 asks whether it should be so");
+  page.asked[0]?.answer(200, "");
+  assert.equal(page.text(), "Not paid yet pay hide");
+  page.asked[1]?.answer(200, "");
+  assert.equal(page.text(), "Paid pay hide");
+});
+
 // ---- Timers
 
 test("ToastLifecycle: every timer fires at its literal, and Dismiss before it", () => {

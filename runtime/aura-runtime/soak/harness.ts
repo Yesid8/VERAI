@@ -106,7 +106,8 @@ const KINDS: readonly Component<object>[] = [ToastOf, Loader, Live, Choice, Sum]
 /** A component to run with the others, to see that the harness finds what is wrong with it. */
 export type Extra = Component<object>;
 
-export async function soak(seconds: number, seed: number, extra: Extra[] = []): Promise<Report> {
+/** Runs for that long, and until there have been that many events and timers. */
+export async function soak(seconds: number, seed: number, extra: Extra[] = [], events = 0, timers = 0): Promise<Report> {
   const kinds = [...KINDS, ...extra];
   let state = seed >>> 0 || 1;
   const below = (n: number): number => {
@@ -169,41 +170,54 @@ export async function soak(seconds: number, seed: number, extra: Extra[] = []): 
     for (const r of page.telemetry) fail(`${r.name} ${JSON.stringify(r.fields)}`);
   };
 
-  // Machines on the clock of the host, and a plain timer of the host to compare with.
+  // Machines on the clock of the host. With each of their timers, one of the host is set for the same moment: a timer of
+  // the runtime may be later than that one by the tolerance, and never early.
   const Tick = fsm<null>({ name: "Tick", init: "A", ctx: null,
     transitions: [{ from: "A", on: 250, to: "B", reset: true }, { from: "B", on: 250, to: "A", reset: true }] });
   const clock = hostClock();
-  let worst = 0;
-  let expected = clock.now() + 50;
-  const control = setInterval(() => {
-    worst = Math.max(worst * 0.9, clock.now() - expected);
-    report.hostLate = Math.max(report.hostLate, clock.now() - expected);
-    expected = clock.now() + 50;
-  }, 50);
-  const silent = new Page();
-  const real = new Runtime({ clock, host: Object.create(silent) as Host });
-  real.start(((s: Scope) => s.el("div", {}, s.keyed(0, Array.from({ length: 20 }, (_, i) => i), (i) => i, () => [s.component(0, One, {})]))), {}, "Real");
+  interface Due {
+    readonly at: number;
+    ours: number | null;
+    host: number | null;
+  }
+  const dues = new WeakMap<Scope, { state: string; due: Due }>();
+  const compare = (d: Due): void => {
+    if (d.ours === null || d.host === null) return;
+    report.timers++;
+    report.late = Math.max(report.late, d.ours);
+    report.hostLate = Math.max(report.hostLate, d.host);
+    if (d.ours - d.host > TOLERANCE) fail(`a timer was ${d.ours.toFixed(1)} ms late, and one of the host ${d.host.toFixed(1)}`);
+  };
+  const arm = (zero: number): Due => {
+    const d: Due = { at: zero + 250, ours: null, host: null };
+    setTimeout(() => {
+      d.host = Math.max(0, clock.now() - d.at);
+      compare(d);
+    }, d.at - clock.now()).unref();
+    return d;
+  };
+  const real = new Runtime({ clock, host: Object.create(new Page()) as Host });
   function One(s: Scope): VNode {
     const m = s.machine(Tick);
-    const life = held.get(s) ?? { due: clock.now() + 250, state: "A" };
-    held.set(s, life);
-    const now = String(s.rt.state(m));
-    if (now !== life.state) {
-      const late = clock.now() - life.due;
-      report.timers++;
-      report.late = Math.max(report.late, late);
-      if (late < 0) fail(`a timer fired ${-late} ms early`);
-      if (late - worst > TOLERANCE) fail(`a timer was ${late.toFixed(1)} ms late, and the host ${worst.toFixed(1)}`);
-      life.due = clock.now() + 250;
-      life.state = now;
+    const state = String(s.rt.state(m));
+    const last = dues.get(s);
+    if (last?.state !== state) {
+      if (last) {
+        // The clock of the machine was reset when the timer fired.
+        last.due.ours = (m.zero[0] ?? 0) - last.due.at;
+        if (last.due.ours < 0) fail(`a timer fired ${-last.due.ours} ms early`);
+        compare(last.due);
+      }
+      dues.set(s, { state, due: arm(m.zero[0] ?? 0) });
     }
-    return s.text(now);
+    return s.text(state);
   }
+  real.start(((s: Scope) => s.el("div", {}, s.keyed(0, Array.from({ length: 20 }, (_, i) => i), (i) => i, () => [s.component(0, One, {})]))), {}, "Real");
 
   const end = clock.now() + seconds * 1000;
   let warm = false;
   try {
-    while (clock.now() < end && report.failures.length === 0) {
+    while ((clock.now() < end || report.events < events || report.timers < timers) && report.failures.length === 0) {
       const slice = clock.now() + 5;
       while (clock.now() < slice) step();
       if (!warm && clock.now() > end - seconds * 750) {
@@ -216,11 +230,9 @@ export async function soak(seconds: number, seed: number, extra: Extra[] = []): 
   } catch (e) {
     fail(e instanceof Error ? e.message : String(e));
   }
-  clearInterval(control);
   real.stop();
   (globalThis as { gc?: () => void }).gc?.();
   report.heap[1] = process.memoryUsage().heapUsed / 1e6;
   if (warm && report.heap[1] > report.heap[0] * 1.5 + 5) fail(`the heap grew from ${report.heap[0].toFixed(1)} to ${report.heap[1].toFixed(1)} MB`);
   return report;
 }
-const held = new WeakMap<Scope, { due: number; state: string }>();

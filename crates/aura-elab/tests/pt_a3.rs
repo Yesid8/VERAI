@@ -506,12 +506,11 @@ fn pt_a3_every_read_is_in_the_graph() {
         let json: Vec<String> = xs.iter().map(|x| x.0.clone()).collect();
         run(&runner, &json)
     };
-    let (ours, theirs) =
-        std::thread::scope(|s| {
-            let a = s.spawn(|| results(&accepted));
-            let b = s.spawn(|| results(&forced));
-            (a.join().unwrap(), b.join().unwrap())
-        });
+    let (ours, theirs) = std::thread::scope(|s| {
+        let a = s.spawn(|| results(&accepted));
+        let b = s.spawn(|| results(&forced));
+        (a.join().unwrap(), b.join().unwrap())
+    });
     let evaluations: usize = ours.iter().map(|r| r.0).sum();
     for ((_, escapes), (_, aura)) in ours.iter().zip(&accepted) {
         assert!(escapes.is_empty(), "Lemma 3.2 fails: {escapes}\n{aura}");
@@ -521,7 +520,11 @@ fn pt_a3_every_read_is_in_the_graph() {
 
     let escaped = theirs.iter().filter(|r| !r.1.is_empty()).count();
     assert!(theirs[0].1.contains("d reads d"), "R-32: {}", theirs[0].1);
-    assert!(escaped >= 50, "only {escaped} of {} forced programs", forced.len());
+    assert!(
+        escaped >= 50,
+        "only {escaped} of {} forced programs",
+        forced.len()
+    );
     eprintln!(
         "PT-A3: {} programs accepted, {evaluations} evaluations; {escaped} of {} forced ones escape; \
          compiled in {compiled:?}, all in {:?}",

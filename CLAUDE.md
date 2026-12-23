@@ -76,10 +76,13 @@ Hard rules (in addition to the VERAI rules):
 - A program that is accepted and fails somebody goes to the register E.12 first. An entry is never removed.
 - Tokens are VERAI affine types. Do not add an AURA-side multiplicity rule.
 
-Crate map (AURA): aura-syntax (A, D)  aura-theme (5.1)  aura-precheck (H.1.1)  aurac (CLI, doc-check)
+Crate map (AURA): aura-syntax (A, D)  aura-theme (5.1)  aura-precheck (H.1.1)
+  aura-elab (3.1-3.3)  aura-fsm (Part IV)  aurac (CLI, doc-check)  runtime/aura-runtime (2.7; TypeScript)
 
 AURA commands:
   cargo run -p aurac -- check FILE... [--profile s] | fmt FILE | doc-check
   python3 docs/spec/aura-3.3/tools/grammar_check.py docs/spec/aura-3.3
   docs/spec/aura-3.3/tools/elaboration/check.sh   # Appendix B against `veraic check`; needs cargo build --release
-  Still to come: npm test --workspace runtime/aura-runtime (S-M1); report FILE and mutate DIR (S-M2); build FILE (S-M3)
+  npm ci; npm test --workspace runtime/aura-runtime     # the runtime; `npm run soak ... -- SECONDS` for the soak
+  npm run build --workspace runtime/aura-runtime        # before cargo test, or PT-A3 is skipped
+  Still to come: report FILE and mutate DIR (S-M2); build FILE (S-M3)

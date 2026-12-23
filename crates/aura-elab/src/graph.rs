@@ -5,6 +5,7 @@ use aura_precheck::types::Type;
 use aura_precheck::{Checked, Region, RegionKind};
 use aura_syntax::ast::*;
 use aura_syntax::{Diag, UiCode};
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use verai_syntax::Span;
 
@@ -301,8 +302,8 @@ fn shortest(from: usize, next: &[Vec<usize>]) -> Vec<usize> {
                 path.reverse();
                 return path;
             }
-            if !before.contains_key(&w) {
-                before.insert(w, v);
+            if let Entry::Vacant(e) = before.entry(w) {
+                e.insert(v);
                 todo.push_back(w);
             }
         }

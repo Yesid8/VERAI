@@ -1096,3 +1096,51 @@ or a tool that comes with it, said less than the code needs. No verdict of Appen
 is rejected for its types (E-401 and E-403). D-014 had foreseen that: the pilot tested the syntax only.
 
 Spec sections affected (AURA): A.4, B.3, H.1.1, and the two tools. VERAI 5.1: none.
+
+## D-029 (2026-12-23) — What the runtime and the machines found in AURA's specification (S-M1)
+
+aura-elab, aura-fsm and aura-runtime exist (issue #70). As in D-028, writing them showed where the text said less than the code needs,
+and in two places something that could not stay. No verdict of Appendix E changes.
+
+**Changes to docs/spec/aura-3.3**
+
+1. **UI-503 counted what does not cause one another** (2.7, Appendix D). "Consecutive reaction ticks" made a chain of a list of 101 rows that
+   each load when they are mounted: a trap in development, and in production rows that never load. And it missed loops that go through a
+   mount, an unmount, the focus or `after(0ms)`, which would never end. Now each stimulus has a length, one more than that of the one that
+   caused it. *Rejected:* a bigger budget, because it moves the first case and does nothing for the others.
+2. **The key path was "joined"** (B.3). With a plain separator, the keys "a", "b/c" and "a/b", "c" of two nested lists give one instance, against
+   2.7. Different sequences must give different texts.
+3. **Orders that two runtimes must share** (2.7), because DT-A2 will compare them: instance-path order takes the positions of the items and not the
+   texts of their keys; unmounts come before mounts; the reactions of one machine follow the order in which it entered the states; only an
+   instance with a `mount` has a mount and an unmount stimulus.
+4. **What ends a computation** (2.7). A reaction whose machine moved on before its turn is cut at its first wait, like one that sends the event itself.
+   An unmount expression that waits is cut. The runtime releases the tokens that the program dropped when the instance ends.
+5. **The focus across a render** (2.7). Moving it to the node with the same label is not an event: otherwise a program could observe whether a node was
+   replaced, and 2.7 says that none can. A node that is no longer focusable has lost the focus.
+6. **UI-601 and UI-602** (4.2, Appendix D). `when` clauses that test two machines are UI-602, because no clause covers the states of the other. An
+   entry reaction on a state that is never entered is UI-601.
+7. **UI-617** (4.2) says what counts as the same node when there is no label, and what a condition that is not a state test counts as.
+8. **The register gets H-28:** in a composite, a step of one half starts again the reaction of the other half, so a payment can be requested twice.
+   Issue #73 has the alternatives; it is not decided here.
+
+**Choices of the implementation**
+
+9. The tolerance of timers, which 4.4 leaves to the project, is 100 ms over a timer that the host sets for the same moment. The soak harness fails beyond it,
+   and always when a timer is early.
+10. The signal and machine core is 7.8 kB compressed, without comments and not minified, with the focus, tokens and requests that share its file. The target of
+    H.7 is 6 kB. It is above the target, and that asks for this entry and not for another design. `npm run size` prints it, and CI runs it.
+11. A test drives a page in memory (`Page`) that does what a browser does with a click, a key and Tab, as far as the runtime decides about it. It is
+    not a browser: that is PT-A2, in S-M3.
+12. A computation that waits is a generator, and each `yield` a request. To cancel it is to forget it. *Rejected:* promises, which resume outside a tick
+    and cannot be dropped.
+13. The composite state budget is a parameter of `aura_fsm::analyse` until `aura.json` is read. UI-616 is one note per control and event, with its states.
+14. A golden program may name in `-- ALSO:` the codes that the same mistake brings.
+15. UI-732 stays in S-M2 (R-29) and UI-733 in S-M3 (R-38), where I.2 has them.
+
+**What is not done.** H.3 asks for 48 hours of soak before each milestone exit. The harness takes `--hours 48`; nobody has run it for so long, and a job of
+GitHub Actions ends after six hours. S-M1 stays open until it is run.
+
+*Seen in the pilot, not an error of the specification:* components 05 and 07 have `onChange` on a check box (UI-105, and UI-103 because `onToggle` is
+missing). D-014 had foreseen it. No component that was accepted is rejected now.
+
+Spec sections affected (AURA): 2.6, 2.7, 4.2, B.3, Appendix D, E.12. VERAI 5.1: none.

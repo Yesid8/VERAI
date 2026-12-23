@@ -273,7 +273,7 @@ layout for narrow screens (E.11).
 
 ## Two mistakes, with their diagnostics
 
-A state without a clause, UI-602 (from milestone S-M1):
+A state without a clause, UI-602:
 
 ```aura rejected UI-602
 fsm Light { states { Off, On } events { Flip } transitions { Off -Flip-> On  On -Flip-> Off } }

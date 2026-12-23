@@ -66,8 +66,8 @@ pub fn size(name: &str, checked: &Checked<'_>) -> Option<usize> {
 
 /// The model of a machine. `None` if a part of it is not declared, a transition names a state that does
 /// not exist, or it is a composite with more states than `budget` (UI-607).
-pub fn explore<'c, 'a>(
-    name: &'c str,
+pub fn explore<'a>(
+    name: &str,
     checked: &Checked<'a>,
     budget: usize,
 ) -> Option<(&'a str, Model<'a>)> {
