@@ -1125,8 +1125,8 @@ and in two places something that could not stay. No verdict of Appendix E change
 
 **Choices of the implementation**
 
-9. The tolerance of timers, which 4.4 leaves to the project, is 100 ms over a timer that the host sets for the same moment. The soak harness fails beyond it,
-   and always when a timer is early.
+9. The tolerance of timers, which 4.4 leaves to the project, is 100 ms over the worse of two timers that the host sets, for the same moment and for 5 ms
+   later. The soak harness fails beyond it, and always when a timer is early.
 10. The signal and machine core is 7.8 kB compressed, without comments and not minified, with the focus, tokens and requests that share its file. The target of
     H.7 is 6 kB. It is above the target, and that asks for this entry and not for another design. `npm run size` prints it, and CI runs it.
 11. A test drives a page in memory (`Page`) that does what a browser does with a click, a key and Tab, as far as the runtime decides about it. It is

@@ -189,7 +189,7 @@ $ npm ci
 $ npm test --workspace runtime/aura-runtime
 ```
 
-The last lines count the tests: 58, and none fails. `npm run soak --workspace runtime/aura-runtime` drives it with random events for a minute, looking for leaks,
+The last lines count the tests: 60, and none fails. `npm run soak --workspace runtime/aura-runtime` drives it with random events for a minute, looking for leaks,
 stale values and late timers. It runs for half an hour every night, and has not yet run for the 48 hours that the plan asks for.
 
 `skills/aura/SKILL.md` is what a model needs to read before it writes AURA. Every program in it is a test.

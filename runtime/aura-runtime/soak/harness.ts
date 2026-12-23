@@ -3,8 +3,14 @@
 // UI-503, what the runtime keeps when the page goes back to empty, the freshness of derived signals (Theorem 3.4), and how
 // late the timers are against the tolerance that DECISIONS.md declares (D-029).
 
-import { type Component, type Element, type Host, type Scope, type Token, type VNode, type Waiting, Runtime, compose, fsm, hostClock } from "../src/index.js";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+import { type Clock, type Component, type Element, type Host, type Scope, type Token, type VNode, type Waiting, Runtime, compose, fsm, hostClock } from "../src/index.js";
 import { Page } from "../src/testing.js";
+
+// Without a collection first, what is measured is the garbage and not what is kept.
+setFlagsFromString("--expose-gc");
+const collect = runInNewContext("gc") as () => void;
 
 /** Milliseconds that a timer may be late when the host itself is not. */
 export const TOLERANCE = 100;
@@ -106,8 +112,16 @@ const KINDS: readonly Component<object>[] = [ToastOf, Loader, Live, Choice, Sum]
 /** A component to run with the others, to see that the harness finds what is wrong with it. */
 export type Extra = Component<object>;
 
-/** Runs for that long, and until there have been that many events and timers. */
-export async function soak(seconds: number, seed: number, extra: Extra[] = [], events = 0, timers = 0): Promise<Report> {
+export interface Setup {
+  readonly extra?: readonly Extra[];
+  /** It goes on until there have been that many. */
+  readonly events?: number;
+  readonly timers?: number;
+  /** The clock of the machines that run in real time. */
+  readonly clock?: Clock;
+}
+
+export async function soak(seconds: number, seed: number, { extra = [], events = 0, timers = 0, clock = hostClock() }: Setup = {}): Promise<Report> {
   const kinds = [...KINDS, ...extra];
   let state = seed >>> 0 || 1;
   const below = (n: number): number => {
@@ -170,11 +184,11 @@ export async function soak(seconds: number, seed: number, extra: Extra[] = [], e
     for (const r of page.telemetry) fail(`${r.name} ${JSON.stringify(r.fields)}`);
   };
 
-  // Machines on the clock of the host. With each of their timers, one of the host is set for the same moment: a timer of
-  // the runtime may be later than that one by the tolerance, and never early.
+  // Machines on the clock of the host. With each of their timers, the host sets two, for the same moment and for just
+  // after: a timer of the runtime may be later than the worse of them by the tolerance, and never early. One alone would not
+  // do, because the process may stop between it and ours.
   const Tick = fsm<null>({ name: "Tick", init: "A", ctx: null,
     transitions: [{ from: "A", on: 250, to: "B", reset: true }, { from: "B", on: 250, to: "A", reset: true }] });
-  const clock = hostClock();
   interface Due {
     readonly at: number;
     ours: number | null;
@@ -190,10 +204,14 @@ export async function soak(seconds: number, seed: number, extra: Extra[] = [], e
   };
   const arm = (zero: number): Due => {
     const d: Due = { at: zero + 250, ours: null, host: null };
+    let first = 0;
     setTimeout(() => {
-      d.host = Math.max(0, clock.now() - d.at);
-      compare(d);
+      first = clock.now() - d.at;
     }, d.at - clock.now()).unref();
+    setTimeout(() => {
+      d.host = Math.max(0, first, clock.now() - d.at - 5);
+      compare(d);
+    }, d.at + 5 - clock.now()).unref();
     return d;
   };
   const real = new Runtime({ clock, host: Object.create(new Page()) as Host });
@@ -205,7 +223,9 @@ export async function soak(seconds: number, seed: number, extra: Extra[] = [], e
       if (last) {
         // The clock of the machine was reset when the timer fired.
         last.due.ours = (m.zero[0] ?? 0) - last.due.at;
-        if (last.due.ours < 0) fail(`a timer fired ${-last.due.ours} ms early`);
+        // By the time of this process, whatever the clock of the runtime says.
+        const early = last.due.at - performance.now();
+        if (early > 0) fail(`a timer fired ${early.toFixed(1)} ms early`);
         compare(last.due);
       }
       dues.set(s, { state, due: arm(m.zero[0] ?? 0) });
@@ -222,7 +242,7 @@ export async function soak(seconds: number, seed: number, extra: Extra[] = [], e
       while (clock.now() < slice) step();
       if (!warm && clock.now() > end - seconds * 750) {
         warm = true;
-        (globalThis as { gc?: () => void }).gc?.();
+        collect();
         report.heap[0] = process.memoryUsage().heapUsed / 1e6;
       }
       await new Promise((r) => setTimeout(r, 1));
@@ -231,7 +251,7 @@ export async function soak(seconds: number, seed: number, extra: Extra[] = [], e
     fail(e instanceof Error ? e.message : String(e));
   }
   real.stop();
-  (globalThis as { gc?: () => void }).gc?.();
+  collect();
   report.heap[1] = process.memoryUsage().heapUsed / 1e6;
   if (warm && report.heap[1] > report.heap[0] * 1.5 + 5) fail(`the heap grew from ${report.heap[0].toFixed(1)} to ${report.heap[1].toFixed(1)} MB`);
   return report;
