@@ -27,7 +27,8 @@ Task: #70; decision D-029.
   [r11.test.ts](runtime/aura-runtime/test/r11.test.ts), [r37.test.ts](runtime/aura-runtime/test/r37.test.ts)
 - [x] PT-A3 on aura-runtime: [pt_a3.rs](crates/aura-elab/tests/pt_a3.rs). 1,355 generated programs that are accepted, 59,404 evaluations of
   derived signals, no read outside reads(d). Of 646 that UI-407 rejects, forced, 578 read something that is not there
-- [ ] The soak harness runs nightly: [nightly.yml](.github/workflows/nightly.yml), half an hour
+- [x] The soak harness runs nightly: [nightly.yml](.github/workflows/nightly.yml), half an hour. The first run, on 2026-12-23: 53 million
+  events and 142,581 timers, nothing found
 - [ ] 48 hours of soak before the milestone closes (H.3): `npm run soak --workspace runtime/aura-runtime -- --hours 48`. Not run yet
 
 Register E.12: H-28 is new, and open in #73.
