@@ -1,0 +1,6 @@
+{
+  "name": "verai",
+  "private": true,
+  "type": "module",
+  "workspaces": ["runtime/aura-runtime"]
+}

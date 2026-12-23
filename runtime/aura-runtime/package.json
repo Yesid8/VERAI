@@ -1,0 +1,23 @@
+{
+  "name": "aura-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The reference runtime of AURA 3.3, section 2.7, in TypeScript: signals, state machines, timers, focus",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "files": ["dist/src"],
+  "exports": {
+    ".": "./dist/src/index.js",
+    "./testing": "./dist/src/testing.js"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "npm run build && node --test \"dist/test/*.test.js\"",
+    "soak": "npm run build && node dist/soak/soak.js",
+    "size": "npm run build && node dist/soak/size.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}
