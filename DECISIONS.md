@@ -1038,6 +1038,11 @@ a tool.
 The first text of 3.3 was attacked in turn: 22 more defects, 3 of them critical, all repaired. That last repair
 has not been attacked; the attack rounds of I.2 are where it will be.
 
+Added after the review, with the owner's approval: a handler, or a type `Hnd`, for one of the four reactive
+labels or for Telemetry is UI-408 as well (3.2, B.2, Appendix D). VERAI has no handler for an effect that a
+primitive performs (D-025, S-16), so one written in source would have ended as ICE-A1, which blames the
+elaborator for a mistake of the author.
+
 It closes #33 (the variant `on selected`) and #38 (a combobox whose list is not rendered has
 `aria-expanded="false"`; 2.7).
 Alternatives considered: patches to 3.2 in place (rejected: verdicts and tables change, and 3.2's own rule
