@@ -93,8 +93,8 @@ What stands behind the verdict on names, types, effects and resources:
   not list, or getting stuck.
 - When any one of 27 safety rules is switched off in the checker, those tests fail.
 - Auditors who did not write it attacked it in six rounds. The first five found defects, in the checker, in the
-  rules that it follows or in what surrounds it. They are repaired, except two about functions marked `total`, which nothing uses
-  before stage 3, and all are listed in `SOUNDNESS.md`. The sixth round found none that `veraic` can reach.
+  rules that it follows or in what surrounds it. They are repaired, and all are listed in `SOUNDNESS.md`; those about contracts
+  are repaired in the rules, which stage 3 will implement. The sixth round found none that `veraic` can reach.
 
 None of this is a proof. And a contract such as `n > 0` is read and not checked: `half(0)` is accepted today.
 

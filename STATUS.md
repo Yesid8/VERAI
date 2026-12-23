@@ -2,7 +2,7 @@
 
 ## Current stage
 - VERAI: **stage 3 (Prove)** -- not started. Stages 0, 1 and 2 are closed. The specification is repaired first:
-  #61, and what the external review found about total functions.
+  #61. What the external review found about total functions is done (D-026).
 - AURA: **Stage S (standalone)** -- not started; it may start, because VERAI stage 0 is closed. Stage P is
   done.
 
@@ -64,8 +64,8 @@ R-19). What it changed: D-015 and D-016. Components: [pilot/](pilot/README.md).
 - Tests: 139 golden by code (E-101..E-107, E-201..E-207, W-208, E-209, E-210, E-301..E-309, W-310, E-401..E-409), 11 printed
   cores and 10 programs with their output / 4 properties (PT-1 to PT-4) / 1 differential (DT-2) / 7 audit regressions
   (F-01 to F-04, F-06, F-08, F-09) / 12 review regressions (RV-01 to RV-07, RV-10, RV-12, RV-16 to RV-18)
-- DECISIONS delta since last update: D-025
-- Soundness defects ([SOUNDNESS.md](SOUNDNESS.md)): 34. Two are open, S-17 and S-18: the next pull request repairs them (D-026).
+- DECISIONS delta since last update: D-026
+- Soundness defects ([SOUNDNESS.md](SOUNDNESS.md)): 34, none open.
   The regressions of S-05 and S-07 are not written yet: they wait for TCLP and for the totality check. Those of S-17, S-18 and S-28 to S-30
   are programs whose verdict needs stage 3; until then a test only runs them. The others are green
 - Open specification changes: #50 (cache of obligations, empty contracts, diagnostics and assumptions; stage 3), #51 (probe for

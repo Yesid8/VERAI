@@ -45,7 +45,7 @@ Each stage lists what is built, what must be green to leave it, and what exists 
 
 *Built:* verai-smt; refinement types, hypotheses and obligations; total functions, `unfold`, lemmas, `decreases`; bounded-quantifier sugar; mode Full; `veraic vc`.
 
-*Exit:* E.1, E.6, E.7 and E.9 give every stated verdict; each code of the refinement group has three golden tests; the corpus has at least 250 programs; audit regressions F-05, F-07; review regressions RV-08, RV-09, RV-11, RV-19; FT-1, FT-2 and DT-3 green; a round of AT-1 without findings; `verai.lock` pins the solver.
+*Exit:* E.1, E.6, E.7 and E.9 give every stated verdict; each code of the refinement group has three golden tests; the corpus has at least 250 programs; audit regressions F-05, F-07; review regressions RV-08, RV-09, RV-11, RV-19; the programs of testsuite/soundness/ marked for this stage (the unfolding cycle, the arguments of `unfold` outside the parameter types, a definition with the name of a symbol of the solver, a name that a rule makes, and a hypothesis outside its branch) are rejected with the code in their header; FT-1, FT-2 and DT-3 green; a round of AT-1 without findings; `verai.lock` pins the solver.
 
 *Afterwards:* small programs with machine-checked contracts and lemmas by induction.
 
