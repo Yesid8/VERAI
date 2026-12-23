@@ -41,6 +41,7 @@ use crate::diag::{Code, Diag, Note};
 use crate::lexer::lex_with_keywords;
 use crate::span::{FileId, Span};
 use crate::token::{Keyword, ReservedTy, Sym, Token, TokenKind};
+use std::cell::Cell;
 
 /// The largest nesting depth (A.6) of an accepted program (DECISIONS.md D-007, D-009).
 pub const MAX_NESTING: usize = 1024;
@@ -69,13 +70,34 @@ pub fn on_deep_stack<T: Send>(f: impl Fn() -> T + Sync) -> T {
     on_stack(PARSE_STACK_SIZE, f)
 }
 
-/// [`on_deep_stack`] with a stack of `size` bytes, for the passes that need more.
+thread_local! {
+    /// Where the stack of this thread begins, and its size, if [`on_stack`] made it.
+    static STACK: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+}
+
+/// More or less where the stack is now.
+#[inline(never)]
+fn stack_now() -> usize {
+    let here = 0_u8;
+    std::ptr::from_ref(std::hint::black_box(&here)).addr()
+}
+
+/// [`on_deep_stack`] with a stack of `size` bytes, for the passes that need more. If this thread has a
+/// stack made here with that much left, `f` runs on it: a thread for each pass costs more than most
+/// passes.
 pub fn on_stack<T: Send>(size: usize, f: impl Fn() -> T + Sync) -> T {
+    let (start, all) = STACK.get();
+    if all.saturating_sub(start.abs_diff(stack_now())) >= size {
+        return f();
+    }
     std::thread::scope(|scope| {
         let spawned = std::thread::Builder::new()
             .name("verai-parse".into())
             .stack_size(size)
-            .spawn_scoped(scope, &f);
+            .spawn_scoped(scope, || {
+                STACK.set((stack_now(), size));
+                f()
+            });
         match spawned {
             Ok(handle) => match handle.join() {
                 Ok(value) => value,

@@ -185,6 +185,20 @@ impl RowSubst {
         }
     }
 
+    /// Makes `eps`, which ends in a variable, contain `r`, and leaves it open for more. What is left of its
+    /// variable closes when that variable would have.
+    pub fn contain(&mut self, eps: &Row, r: &Row) -> Result<(), Diag> {
+        let old = self.open(&self.apply(eps));
+        let mark = self.split.len();
+        row_leq(r, eps, self)?;
+        self.split.truncate(mark);
+        let place = self.split.iter().position(|v| Some(v) == old.as_ref());
+        if let (Some(i), Some(new)) = (place, self.open(&self.apply(eps))) {
+            self.split[i] = new;
+        }
+        Ok(())
+    }
+
     fn mismatch(&self, what: &Id, r1: &Row, r2: &Row) -> Diag {
         let msg = format!(
             "`{what}` is in only one of the rows `{}` and `{}`, which have to be the same",

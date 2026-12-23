@@ -4,17 +4,18 @@
 //! instead, which H.5 permits (DECISIONS.md D-018): a configuration is a term with the environment
 //! that closes it, or a value, and a frame stack. Each step below names the rule that it is.
 
+use crate::given::Declared;
 use crate::host::{Host, HostAction, PrimResult, Suspended};
 use crate::kont::{Kont, Top};
 use crate::memory;
 use crate::prims::{self, Named};
 use crate::value::{Env, Tags, Value};
 use crate::world::World;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
-use verai_core::{Arm, Atom, CorePat, Id, Lit, Param, PrimOp, Program, Term, TermKind};
-use verai_syntax::ast::DeclKind;
+use verai_core::{Arm, Atom, CorePat, Id, Lit, Param, PrimOp, Program, Row, Term, TermKind, Type};
+use verai_syntax::ast::{Decl, DeclKind};
 use verai_syntax::{Code, Diag, FileId, Span, parse_source};
 
 /// The rules of B.3 and B.4, in the order of the document. `veraic doc-check` compares them (D23).
@@ -74,7 +75,7 @@ pub enum Outcome {
         /// Why no rule applies to it.
         msg: String,
     },
-    /// The run needed more memory than its limit.
+    /// The run needed more memory, or more steps, than its limit.
     Exhausted {
         /// The expression that was being evaluated.
         span: Span,
@@ -85,34 +86,63 @@ pub enum Outcome {
     Parked(Suspended),
 }
 
-/// The store: the content of each location.
-#[derive(Debug, Default)]
-pub struct Store(Vec<Value>);
+/// The store: the content of each location. Only a machine makes one, and it stops if a host puts that of
+/// another machine in its place.
+#[derive(Debug)]
+pub struct Store {
+    content: Vec<Value>,
+    /// The machine that it is of.
+    machine: Rc<()>,
+    /// A host tried to write what a location cannot hold, or where there is none.
+    refused: bool,
+}
 
 impl Store {
-    fn size(&self) -> usize {
-        self.0.capacity() * size_of::<Value>()
+    pub(crate) fn new(machine: Rc<()>) -> Store {
+        Store {
+            content: Vec::new(),
+            machine,
+            refused: false,
+        }
     }
 
-    /// A new location that holds `v`.
-    pub fn new_location(&mut self, v: Value) -> Value {
-        self.0.push(v);
-        Value::Loc(self.0.len() - 1)
+    fn size(&self) -> usize {
+        self.content.capacity() * size_of::<Value>()
+    }
+
+    /// A new location that holds `v`. `None` if `v` can be used once: a location holds no such value, and
+    /// the machine stops with E-903 after the primitive.
+    pub fn new_location(&mut self, v: Value) -> Option<Value> {
+        self.refused |= v.is_once_only();
+        (!v.is_once_only()).then(|| self.allocate(v))
+    }
+
+    pub(crate) fn allocate(&mut self, v: Value) -> Value {
+        self.content.push(v);
+        Value::Loc(self.content.len() - 1)
     }
 
     /// What `loc` holds. `None` if it is not a location of this store.
     pub fn get(&self, loc: &Value) -> Option<&Value> {
         match loc {
-            Value::Loc(n) => self.0.get(*n),
+            Value::Loc(n) => self.content.get(*n),
             _ => None,
         }
     }
 
-    /// Makes `loc` hold `v`. False if it is not a location of this store.
+    /// Makes `loc` hold `v`. False if it is not a location of this store, or if `v` can be used once,
+    /// and then the machine stops with E-903 after the primitive.
     #[must_use]
     pub fn put(&mut self, loc: &Value, v: Value) -> bool {
+        let done = !v.is_once_only() && self.write(loc, v);
+        self.refused |= !done;
+        done
+    }
+
+    #[must_use]
+    pub(crate) fn write(&mut self, loc: &Value, v: Value) -> bool {
         let Value::Loc(n) = loc else { return false };
-        match self.0.get_mut(*n) {
+        match self.content.get_mut(*n) {
             Some(slot) => {
                 *slot = v;
                 true
@@ -125,6 +155,7 @@ impl Store {
 /// A definition as a call needs it.
 struct Def {
     params: Vec<Param>,
+    row: Row,
     body: Arc<Term>,
 }
 
@@ -143,12 +174,17 @@ pub struct Machine<'a> {
     multishot: HashSet<Id>,
     /// The effects that the host handles.
     host_effects: HashSet<String>,
+    /// The types of what the host gives.
+    declared: Declared,
+    /// What a suspended run and the machine that it is from share.
+    id: Rc<()>,
     entry: Result<Vec<Value>, Diag>,
     store: Store,
     tags: Tags,
     host: &'a mut dyn Host,
     world: &'a mut dyn World,
     limit: usize,
+    steps: u64,
 }
 
 impl<'a> Machine<'a> {
@@ -178,31 +214,47 @@ impl<'a> Machine<'a> {
                 host_effects.insert(e.name.text.clone());
             }
         }
+        // The program was checked with this host.
+        if declared_by(&extension.decls) != assumed_by(program) {
+            let start = Span::point(FileId(1), 0);
+            let msg = "the effects and primitives of this host are not those of the host that the \
+                       program was checked with";
+            return Err(Diag::new(Code::E903, start, msg));
+        }
         let defs = program.defs.iter().map(|d| {
-            let params = d.params.clone();
+            let (params, row) = (d.params.clone(), d.row.clone());
             let body = d.body.clone();
-            (d.id.clone(), Rc::new(Def { params, body }))
+            (d.id.clone(), Rc::new(Def { params, row, body }))
         });
         let affine = program.datas.iter().filter(|d| d.affine);
         let ctors = affine.flat_map(|d| d.ctors.iter().flatten());
         let multishot = program.effects.iter().filter(|e| e.multishot);
+        let id = Rc::new(());
         Ok(Machine {
             defs: defs.collect(),
             affine: ctors.map(|c| c.id.clone()).collect(),
             multishot: multishot.map(|e| e.label.clone()).collect(),
             entry: entry(program),
             host_effects,
-            store: Store::default(),
-            tags: Tags::default(),
+            declared: Declared::new(program),
+            store: Store::new(id.clone()),
+            tags: Tags::new(id.clone()),
+            id,
             host,
             world,
             limit: DEFAULT_LIMIT,
+            steps: u64::MAX,
         })
     }
 
     /// Sets how many bytes the run may keep, more or less.
     pub fn limit(&mut self, bytes: usize) {
         self.limit = bytes;
+    }
+
+    /// Sets how many steps the machine may take from now on. There is no limit unless this is called.
+    pub fn steps(&mut self, n: u64) {
+        self.steps = n;
     }
 
     /// The store.
@@ -217,9 +269,13 @@ impl<'a> Machine<'a> {
         Ok(self.call("main", args))
     }
 
-    /// Calls the definition `def`.
+    /// Starts a run of the definition `def`, with an empty stack. The row of `def` is closed and contained
+    /// in P (H.5): no handler is around it.
     pub fn call(&mut self, def: &str, args: Vec<Value>) -> Outcome {
         let span = Span::point(FileId(0), 0);
+        if let Err(h) = self.can_start(def, &args) {
+            return halted(h, span);
+        }
         match self.enter(&Value::Global(Id::new(def)), args) {
             Ok(c) => self.run(c, Kont::default(), span),
             Err(h) => halted(h, span),
@@ -233,23 +289,103 @@ impl<'a> Machine<'a> {
         self.run(Control::Eval(t, Env::default()), Kont::default(), span)
     }
 
+    fn can_start(&self, def: &str, args: &[Value]) -> Result<(), Halt> {
+        self.own_tables()?;
+        let Some(d) = self.defs.get(&Id::new(def)) else {
+            return broken(format!(
+                "started a run of `{def}`, which is not a definition"
+            ));
+        };
+        let in_p =
+            |l: &&Id| ["IO", "ST"].contains(&l.as_str()) || self.host_effects.contains(l.as_str());
+        let outside = d.row.labels.iter().find(|l| !in_p(l));
+        if let Some(what) = outside.or(d.row.tail.as_ref()) {
+            return broken(format!(
+                "started a run of `{def}`, which performs `{what}`, and nothing handles it"
+            ));
+        }
+        let labels = &d.row.labels;
+        let again = labels
+            .iter()
+            .enumerate()
+            .find(|(i, l)| labels[..*i].contains(l));
+        if let Some((_, l)) = again {
+            return broken(format!(
+                "started a run of `{def}`, which has `{l}` more than once in its row"
+            ));
+        }
+        if d.params.len() != args.len() {
+            return broken(format!(
+                "started a run of `{def}`, which takes {} arguments, with {}",
+                d.params.len(),
+                args.len()
+            ));
+        }
+        let types = d.params.iter().map(|p| &p.ty);
+        self.given(args.iter().zip(types), || {
+            format!("started a run of `{def}` with")
+        })
+    }
+
+    /// The store and the table of tags are still those of this machine (H.5).
+    fn own_tables(&self) -> Result<(), Halt> {
+        if !Rc::ptr_eq(&self.store.machine, &self.id) {
+            return broken("put the store of another machine in the place of this one");
+        }
+        if !self.tags.are_of(&self.id) {
+            return broken("put the tags of another machine in the place of these");
+        }
+        Ok(())
+    }
+
+    /// Checks the values that the host gives at once, each with its type (H.5).
+    fn given<'v>(
+        &self,
+        vs: impl IntoIterator<Item = (&'v Value, &'v Type)>,
+        who: impl Fn() -> String,
+    ) -> Result<(), Halt> {
+        let found = self.declared.check(vs, self.store.content.len());
+        found.or_else(|what| broken(format!("{} {what}", who())))
+    }
+
     /// Goes on with a run that the host parked, with `v` as the result of its operation. A run can
-    /// go on at most once (H.5); a second time is the trap E-902.
+    /// go on at most once (H.5); a second time is the trap E-902. It goes on in the machine that it is
+    /// from, which has its store.
     pub fn resume(&mut self, s: Suspended, v: Value) -> Outcome {
-        if !self.tags.consume(&s.tag) {
+        if !s.tag.is_live() {
             let msg = "a run that the host suspended is resumed twice";
             return Outcome::Trap(Diag::new(Code::E902, s.span, msg));
         }
+        let (effect, op) = &s.op;
+        let ready = if Rc::ptr_eq(&s.machine, &self.id) {
+            let t = self.declared.op(effect, op);
+            self.own_tables()
+                .and_then(|()| self.given(one(&v, t), || format!("answered `{effect}.{op}` with")))
+        } else {
+            broken("resumed a run in another machine")
+        };
+        if let Err(h) = ready {
+            return halted(h, s.span);
+        }
+        // It is live, so this is the one time.
+        let _ = self.tags.consume(&s.tag);
         self.run(Control::Return(v), s.kont, s.span)
     }
 
     fn run(&mut self, mut control: Control, mut kont: Kont, mut span: Span) -> Outcome {
+        // What an earlier run did is not of this one.
+        self.tags.take_twice();
         loop {
             if memory::live().saturating_add(self.store.size()) > self.limit {
                 let msg = "the program needs too much memory; look for a recursion that does not \
                            end, or that is too deep";
                 return halted(Halt::Exhausted(msg.into()), span);
             }
+            if self.steps == 0 {
+                let msg = "the program took the number of steps that it was given";
+                return halted(Halt::Exhausted(msg.into()), span);
+            }
+            self.steps -= 1;
             let next = match control {
                 Control::Eval(t, env) => {
                     span = t.span;
@@ -372,7 +508,7 @@ impl<'a> Machine<'a> {
             }
             TermKind::New(a) => {
                 let v = atom(a, &env)?;
-                self.store.new_location(v)
+                self.store.allocate(v)
             }
             TermKind::Get(l) => {
                 let l = atom(l, &env)?;
@@ -386,7 +522,7 @@ impl<'a> Machine<'a> {
             }
             TermKind::Put(l, v) => {
                 let l = atom(l, &env)?;
-                if !self.store.put(&l, atom(v, &env)?) {
+                if !self.store.write(&l, atom(v, &env)?) {
                     let l = l.describe();
                     return stuck(format!("`put` needs a reference, and this is {l}"));
                 }
@@ -440,11 +576,30 @@ impl<'a> Machine<'a> {
         if let Some(p) = Named::lookup(id) {
             return prims::named(p, id, args, self.world, &mut self.tags);
         }
-        match self.host.prim(id, args, &mut self.store, &mut self.tags) {
-            PrimResult::Value(v) => Ok(v),
+        let result = self.host.prim(id, args, &mut self.store, &mut self.tags);
+        let failed = || format!("the primitive `{id}` of the host failed");
+        let refused = std::mem::take(&mut self.store.refused);
+        self.own_tables()?;
+        if self.tags.take_twice() {
+            return Err(Halt::Trap(Code::E902, failed()));
+        }
+        if refused {
+            return broken(format!(
+                "wrote, for the primitive `{id}`, a once-only value in the store, or where there is no \
+                 location"
+            ));
+        }
+        match result {
+            PrimResult::Value(v) => {
+                let t = self.declared.prim(id);
+                self.given(one(&v, t), || format!("gave, for the primitive `{id}`,"))?;
+                Ok(v)
+            }
             PrimResult::Trap(code) => {
-                let msg = format!("the primitive `{id}` of the host failed");
-                Err(Halt::Trap(code, msg))
+                a_trap(code, self.declared.acts(id), || {
+                    format!("the primitive `{id}`")
+                })?;
+                Err(Halt::Trap(code, failed()))
             }
         }
     }
@@ -472,7 +627,7 @@ impl<'a> Machine<'a> {
                     fields.fold(env, |e, (x, v)| e.with(x, v.clone()))
                 }
                 (CorePat::Pair(x, y), Value::Pair(p)) => {
-                    env.with(x, p.0.clone()).with(y, p.1.clone())
+                    env.with(x, p.fst.clone()).with(y, p.snd.clone())
                 }
                 (CorePat::Lit(l), v) if literal(l, v) => env,
                 _ => continue,
@@ -515,25 +670,98 @@ impl<'a> Machine<'a> {
         }
         let kont = std::mem::take(kont);
         let tag = self.tags.fresh();
-        let s = Suspended { kont, tag, span };
         // A copy, so that the host can answer at once. Both share the tag: only one can go on.
         let copy = Suspended {
-            kont: s.kont.clone(),
-            tag: s.tag.clone(),
+            kont: kont.clone(),
+            tag: tag.clone(),
             span,
+            machine: self.id.clone(),
+            op: (effect.clone(), op.clone()),
         };
-        match self.host.handle(effect, op, v, copy) {
-            HostAction::Resume(v) if self.tags.consume(&s.tag) => Ok(Performed::Resumed(v, s.kont)),
+        let action = self.host.handle(effect, op, v, copy, &mut self.tags);
+        let failed = || format!("the host's handler of `{effect}.{op}` failed");
+        let twice = self.tags.take_twice();
+        let parked = matches!(&action, HostAction::Park(s) if s.tag.same(&tag));
+        // Unless it is parked, the run goes on here or is over, and what the host may have kept of it
+        // is of no use.
+        let own = self.own_tables();
+        let mine = (parked && !twice && own.is_ok()) || self.tags.consume(&tag);
+        own?;
+        if twice {
+            return Err(Halt::Trap(Code::E902, failed()));
+        }
+        match action {
+            HostAction::Resume(v) if mine => {
+                let t = self.declared.op(effect, op);
+                self.given(one(&v, t), || format!("answered `{effect}.{op}` with"))?;
+                Ok(Performed::Resumed(v, kont))
+            }
             HostAction::Resume(_) => {
                 let msg = "a run that the host suspended is resumed twice";
                 Err(Halt::Trap(Code::E902, msg.into()))
             }
-            HostAction::Park(s) => Ok(Performed::Parked(s)),
+            HostAction::Park(s) if parked => Ok(Performed::Parked(s)),
+            HostAction::Park(_) => broken(format!(
+                "parked another run than the one that performs `{effect}.{op}`"
+            )),
             HostAction::Trap(code) => {
-                let msg = format!("the host's handler of `{effect}.{op}` failed");
-                Err(Halt::Trap(code, msg))
+                a_trap(code, true, || format!("`{effect}.{op}`"))?;
+                Err(Halt::Trap(code, failed()))
             }
         }
+    }
+}
+
+/// The effects with their operations, and the primitives, that a host declares.
+fn declared_by(extension: &[Decl]) -> BTreeSet<String> {
+    let mut all = BTreeSet::new();
+    for d in extension {
+        match &d.kind {
+            DeclKind::Effect(e) => {
+                let ops = e.ops.iter();
+                all.extend(ops.map(|o| format!("{}.{}", e.name.text, o.name.text)));
+            }
+            DeclKind::Primitive(p) => {
+                all.insert(p.name.text.clone());
+            }
+            _ => {}
+        }
+    }
+    all
+}
+
+/// Those of the host that `program` was checked with.
+fn assumed_by(program: &Program) -> BTreeSet<String> {
+    let effects = program.effects.iter().filter(|e| e.host);
+    let ops = effects.flat_map(|e| e.ops.iter().map(move |o| format!("{}.{}", e.label, o.id)));
+    let prims = program.prims.iter().map(|p| &p.id);
+    let prims = prims.filter(|p| Named::lookup(p).is_none());
+    ops.chain(prims.map(Id::to_string)).collect()
+}
+
+/// The host did what H.5 does not permit.
+fn broken<T>(what: impl std::fmt::Display) -> Result<T, Halt> {
+    let msg = format!("the host broke the rule of H.5: it {what}");
+    Err(Halt::Trap(Code::E903, msg))
+}
+
+/// One value of a host with its type, if that is declared.
+fn one<'v>(v: &'v Value, t: Option<&'v Type>) -> Option<(&'v Value, &'v Type)> {
+    t.map(|t| (v, t))
+}
+
+/// The traps of a host are E-901, if the row of what fails has a label, and E-904 (H.5).
+fn a_trap(code: Code, acts: bool, what: impl Fn() -> String) -> Result<(), Halt> {
+    match code {
+        Code::E901 if !acts => broken(format!(
+            "answered E-901 for {}, which has no label in its row",
+            what()
+        )),
+        Code::E901 | Code::E904 => Ok(()),
+        _ => broken(format!(
+            "answered {code} for {}, and a host fails only with E-901 or E-904",
+            what()
+        )),
     }
 }
 

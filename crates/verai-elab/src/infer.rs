@@ -9,9 +9,10 @@
 //! named `{x,y}` with the arguments `Int` and `Str`. [`plain`] turns it into the pairs that it denotes
 //! (A.3) in everything that leaves this crate.
 
-use crate::Elab;
+use crate::{Elab, MAX_TYPE_NODES};
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::cell::Cell;
+use std::collections::HashMap;
 use std::sync::Arc;
 use verai_core::{Atom, Id, Lit, Mult, Param, Row, RowKind, Subst, Type, print};
 use verai_syntax::ast::BaseTy;
@@ -45,8 +46,13 @@ pub(crate) enum Origin {
 
 /// The unknowns of one definition.
 pub(crate) struct Solver {
-    solved: Subst,
-    known: HashSet<Id>,
+    /// What each unknown that was found stands for.
+    known: HashMap<Id, Type>,
+    /// How many nodes a type may have. After one that had more, which is reported, the program is not
+    /// accepted, and no other is worth the time.
+    limit: Cell<usize>,
+    /// A type was larger than that, and stands for an unknown one since then.
+    huge: Cell<bool>,
     metas: Vec<(Id, Span, Origin)>,
     row_metas: Vec<(Id, Span, String)>,
     pub(crate) rows: RowSubst,
@@ -56,10 +62,11 @@ pub(crate) struct Solver {
 }
 
 impl Solver {
-    pub(crate) fn new(multishot: HashSet<Id>, fixed: &[(Id, RowKind)]) -> Solver {
+    pub(crate) fn new(multishot: std::collections::HashSet<Id>, fixed: &[(Id, RowKind)]) -> Solver {
         Solver {
-            solved: Subst::new(),
-            known: HashSet::new(),
+            known: HashMap::new(),
+            limit: Cell::new(MAX_TYPE_NODES),
+            huge: Cell::new(false),
             metas: Vec::new(),
             row_metas: Vec::new(),
             rows: RowSubst::new(multishot, fixed),
@@ -75,28 +82,87 @@ impl Solver {
     }
 
     pub(crate) fn is_open(&self, t: &Type) -> bool {
-        matches!(t, Type::Var(a) if a.as_str().starts_with('?') && !self.known.contains(a))
+        matches!(t, Type::Var(a) if a.as_str().starts_with('?') && !self.known.contains_key(a))
             && !is_error(t)
+    }
+
+    /// True, and noted for [`Solver::was_huge`], if `t` has too many nodes once its unknowns are
+    /// replaced. It is asked before anything goes through the whole type.
+    pub(crate) fn is_huge(&self, t: &Type) -> bool {
+        let mut nodes = 0;
+        let mut todo = vec![t];
+        while let Some(t) = todo.pop() {
+            nodes += 1;
+            if nodes > self.limit.get() {
+                self.huge.set(true);
+                self.limit.set(1000);
+                return true;
+            }
+            match t {
+                Type::Var(a) => todo.extend(self.known.get(a)),
+                Type::Base(_) | Type::Cap(_) => {}
+                Type::Fun { params, ret, .. } => {
+                    todo.extend(params.iter().map(|p| &p.ty));
+                    todo.push(ret);
+                }
+                Type::Data(_, args) => todo.extend(args),
+                Type::Refined { base: t, .. } | Type::RefCell(t) => todo.push(t),
+                Type::Pair(a, b)
+                | Type::Hnd { arg: a, ret: b, .. }
+                | Type::Cont { arg: a, ret: b, .. } => todo.extend([&**a, &**b]),
+            }
+        }
+        false
+    }
+
+    /// True once after some type was too large.
+    pub(crate) fn was_huge(&self) -> bool {
+        self.huge.replace(false)
     }
 
     /// `t` with what is known about its unknowns.
     pub(crate) fn apply(&self, t: &Type) -> Type {
+        if self.is_huge(t) {
+            return unknown();
+        }
         if !has_unknown(t) {
             return t.clone();
         }
-        let mut t = t.clone();
-        if !self.metas.is_empty() {
-            while mentions_unknown(&t, &|a| self.known.contains(a)) {
-                t = self.solved.ty(&t);
-            }
-        }
+        let mut t = self.solution(t, &mut HashMap::new());
         apply_rows(&mut t, &self.rows);
         t
     }
 
+    /// `t` with the types that were found, `done` having those that were asked for already: an unknown
+    /// can stand for a type that mentions another one, twice.
+    fn solution(&self, t: &Type, done: &mut HashMap<Id, Type>) -> Type {
+        let mut found = Vec::new();
+        each_unknown(t, &mut |a| {
+            if self.known.contains_key(a) && !found.contains(a) {
+                found.push(a.clone());
+            }
+        });
+        if found.is_empty() {
+            return t.clone();
+        }
+        let mut s = Subst::new();
+        for a in found {
+            if !done.contains_key(&a)
+                && let Some(t) = self.known.get(&a)
+            {
+                let t = self.solution(t, done);
+                done.insert(a.clone(), t);
+            }
+            if let Some(t) = done.get(&a) {
+                s.ty_var(&a, t.clone());
+            }
+        }
+        s.ty(t)
+    }
+
     fn head<'t>(&self, t: &'t Type) -> Cow<'t, Type> {
         match t {
-            Type::Var(a) if self.known.contains(a) => Cow::Owned(self.apply(t)),
+            Type::Var(a) if self.known.contains_key(a) => Cow::Owned(self.apply(t)),
             _ => Cow::Borrowed(t),
         }
     }
@@ -110,8 +176,7 @@ impl Solver {
         if mentions_unknown(&t, &|b| a == b) || t.free_vars().iter().any(local) {
             return false;
         }
-        self.solved.ty_var(a, t);
-        self.known.insert(a.clone());
+        self.known.insert(a.clone(), t);
         true
     }
 
@@ -808,8 +873,32 @@ impl Elab<'_> {
         (out, self.performed.pop().unwrap_or_default())
     }
 
+    /// A clause that performs `rows` together: if one of them is that of its own handler, not known yet, as
+    /// `resume k(..)` has it, that row contains the others. Said now, because `<IO | r>` would count `IO`
+    /// twice when `r` turns out to be `<IO>`.
+    pub(crate) fn settle_clauses(&mut self, rows: &[Row], at: Span) -> Result<(), Diag> {
+        self.solver.rows.at = at;
+        for eps in self.clause_rows.clone() {
+            let tail = |s: &Self, r: &Row| s.solver.rows.open(&s.solver.rows.apply(r));
+            let own = tail(self, &eps);
+            if own.is_none() || !rows.iter().any(|r| tail(self, r) == own) {
+                continue;
+            }
+            for r in rows {
+                if tail(self, r).is_none() {
+                    self.solver.rows.contain(&eps, r)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The least row that contains `rows`, without the unknown `own`, which is that row itself.
     /// `report` is a place to report that no row contains them all; without it, that was reported.
+    ///
+    /// Two of the unknowns can be the rows of handlers whose clauses are around: `resume j(..); resume
+    /// k(..)` has one of each. The row of the inner handler contains that of the outer one, which this
+    /// notes for the inner clause, so the result ends in the inner one alone.
     pub(crate) fn total(&mut self, rows: Vec<Row>, own: Option<&Id>, report: Option<Span>) -> Row {
         let mut out = Row::default();
         for r in rows {
@@ -820,7 +909,28 @@ impl Elab<'_> {
             out = match rows::join(&out, &r) {
                 Ok(row) => row,
                 Err(v) => {
-                    if let Some(at) = report {
+                    let depth = |s: &Self, t: &Option<Id>| {
+                        let rows = s.clause_rows.iter().map(|r| s.solver.rows.apply(r));
+                        let ends = |r: Row| r.tail.is_some() && r.tail == *t;
+                        rows.map(ends).rposition(|x| x)
+                    };
+                    let (one, other) = (depth(self, &out.tail), depth(self, &r.tail));
+                    if let (Some(one), Some(other)) = (one, other)
+                        && [&out, &r]
+                            .iter()
+                            .all(|r| self.solver.rows.open(r).is_some())
+                    {
+                        if one < other {
+                            std::mem::swap(&mut out.tail, &mut r.tail);
+                        }
+                        let outer = Row {
+                            labels: Vec::new(),
+                            tail: r.tail.take(),
+                        };
+                        if let Some(rows) = self.performed.last_mut() {
+                            rows.push(outer);
+                        }
+                    } else if let Some(at) = report {
                         let msg = format!(
                             "this performs `{v}` besides the effects of another row variable, and no \
                              row has two"

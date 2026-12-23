@@ -1,4 +1,4 @@
--- Golden test of E-203 (Duplicate declaration; a variable bound twice in one pattern, F.5): two datatypes with one constructor.
+-- Golden test of E-203 (Duplicate declaration; a variable bound twice in one pattern, or, in the core, while it is in scope, F.5): two datatypes with one constructor.
 -- EXPECTED: E-203
 -- AT: 5:14
 type Colour = Red | Green

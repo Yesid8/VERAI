@@ -13,7 +13,7 @@ The core is extended with holes: `e ::= ... | ?h`. A **hole context** Delta assi
 1. the hole is the focus; and
 2. the enclosing definition still respects the declaration of x when the focus hole is counted as one use of x and every other hole as no use.
 
-Otherwise it is listed at multiplicity 0: visible to predicates, unusable at runtime. Rule (Hole) charges a hole one use of every variable offered to it.
+Otherwise it is listed at multiplicity 0: visible to predicates, unusable at runtime. (That is a listing and not a binder, so `m fits t` of 2.2 is not asked of it.) Rule (Hole) charges a hole one use of every variable offered to it.
 
 Three consequences follow from rules that already exist. A hole in a branch may be offered a variable that the other branch uses, because usage over alternative paths is a maximum. A hole inside a function or handler body is offered no once-only variable from outside, because closures capture only unrestricted variables (E-307). And a hole standing in the bound position of a `let` is treated by the multishot gate as performing its whole goal row.
 
@@ -78,6 +78,7 @@ Constrained decoding, in which the checker's state masks the model's next token,
 - **State-passing handlers are not typable for one-shot effects** (2.6). Use a reference, or declare the effect multishot and accept the gate.
 - **The multishot gate is coarse.** Any 1-bound variable used after an operation that may be multishot is rejected, even in programs where no handler in fact resumes twice.
 - **Total functions are first-order and not mutually recursive**, and their definitions reach the solver only through explicit `unfold`. Proofs are longer than in systems that unfold automatically.
+- **Abstract types have no contracts.** Nothing is known of their values, so they cannot be refined, and neither can a pair, a list or a datatype that contains one (4.1). They have no `=` either (P.2).
 - **Arithmetic in contracts is linear.**
 - **Polymorphism is prenex and declared.** No higher-rank types, no polymorphic function values, no let-generalisation.
 - **Effects are monomorphic and their operations unary.**

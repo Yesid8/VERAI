@@ -4,7 +4,7 @@
 
 ## 4.1 The fragment phi-0
 
-**Definition 4.1 (refinable types).** A type is refinable if it is Int, Bool, Str or Unit; a type variable; a pair of refinable types; a datatype that is not affine, applied to refinable arguments, all of whose constructor fields are then refinable; or a refinement of a refinable type. Function types, references, capabilities, handlers, continuations and affine types are not refinable. A refinement type `{x: t | phi}` is well-formed only if t is refinable (E-206). `Nat` abbreviates `{n: Int | n >= 0}` (D20).
+**Definition 4.1 (refinable types).** A type is refinable if it is Int, Bool, Str or Unit; a type variable; a pair of refinable types; a datatype that is not affine and has constructors, applied to refinable arguments, all of whose constructor fields are then refinable; or a refinement of a refinable type. Function types, references, capabilities, handlers, continuations, affine types and abstract types are not refinable, nor is a type that contains one of them in this sense. A refinement type `{x: t | phi}` is well-formed only if t is refinable (E-206). `Nat` abbreviates `{n: Int | n >= 0}` (D20).
 
 **Repeated names.** The variable that a refinement or a `forall` binds hides, inside its predicate, a variable of the same name, and the predicate then says something else than it seems to: in `def f(x: Int) : {x: Int | x > 0}` the contract does not mention the parameter. So such a binder may not have the name of a variable in scope (E-210). There is one exception: the refinement that is the whole type of a parameter or of a `let` may bind the name of the variable that it refines, as `d: {d: Int | d != 0}` does, because both names stand for the same value. The rule is about names as they are written. A name that comes from expanding an alias does not count, and neither do the names of definitions, primitives and total functions: only variables do. A variable is not in scope in its own type.
 
@@ -28,7 +28,7 @@ phi ::= q cmp q                                   cmp: = != on any refinable sor
 
 There are no quantifiers. Arithmetic is linear: a product of two non-literal terms is not a predicate term (E-503). Every variable of a predicate must be in scope with a refinable type; it may have any multiplicity, including 0, because occurrences in predicates are not runtime uses.
 
-Two further term formers, the constructor tester `is_C(q)` and the field selector `sel_C_i(q)`, are internal: they appear in the equations produced by `unfold` (4.4) and in the encoding, and cannot be written in source.
+Two further term formers, the constructor tester `is_C(q)` and the field selector `sel_C_i(q)`, are internal: they appear in the equations produced by `unfold` (4.4) and in the encoding, and cannot be written in source: a definition may be called `is_Nil`, and it is another function (4.7).
 
 ## 4.2 Hypotheses
 
@@ -44,7 +44,7 @@ Checking happens under the hypotheses that the context provides. `Hyp(Gamma)` is
   | `p(at, ..., at)`, p a primitive with an exact reflection (Appendix P) | `x = p(at, ..., at)` as given in the table |
   | `g(at, ..., at)`, g total with refinable signature | `x = g(at, ..., at)` |
 
-  In rule form this is exact synthesis: the expression synthesises `{v: t | v = q}` (rule (Exact)), and H1 does the rest.
+  In rule form this is exact synthesis: the expression synthesises `{v: t | v = q}`, with v new (rule (Exact)), and H1 does the rest.
 - **H3, path conditions.** In the branches of `if at then e1 else e2`: `at = true` and `at = false`. In an arm `C(x1..xn) => e` of a match on a scrutinee of refinable type: `at = C(x1, ..., xn)`; in an arm `(x, y) => e`: `at = (x, y)`; in an arm for a literal: `at = lit`; in a wildcard arm that follows literal arms: `at != lit` for each of them. A wildcard arm after constructor arms adds nothing, which is sound and incomplete.
 - **H4, lemma conclusions.** A binding `let x:m = e in ...` whose bound expression has type `{u: Unit | phi}` contributes phi, by H1, whatever the binder's name and multiplicity. This is how lemmas are used (4.5).
 
@@ -112,7 +112,7 @@ A **lemma** is a total function whose result type is `{u: Unit | phi}`. Its body
 - **Definitions** enter through `unfold`.
 - **Other lemmas** are called like any function.
 
-A lemma is used by calling it: `lemma(a, b); e` or, to make sure nothing runs, `let _:0 = lemma(a, b) in e`. A lemma call is a call to a total function with row `<>`, so it may be bound at multiplicity 0 (rule (Let)) and is then erased. Example E.6 proves that the length of an append is the sum of the lengths; example E.7 uses unfolding to establish sortedness of a two-element list.
+A lemma is used by calling it: `lemma(a, b); e` or, to say that only its conclusion matters, `let _:0 = lemma(a, b) in e`. A lemma call is a call to a total function with row `<>`, so it may be bound at multiplicity 0 (rule (Let)) and an implementation may then leave it out. Example E.6 proves that the length of an append is the sum of the lengths; example E.7 uses unfolding to establish sortedness of a two-element list.
 
 This replaces the Curry-Howard kernel that 5.0 named and never specified (RV-08). There is no Proof type, no proof-term syntax and no separate checker: a lemma is checked by the rules that check every other function.
 
@@ -135,5 +135,7 @@ The encoder emits SMT-LIB 2.6 with logic QF_UFDTLIA, one `check-sat` per obligat
 | total function, reflected primitive without exact arithmetic meaning | an uninterpreted function |
 | `+ - *` by a literal, `/` and `%` by a non-zero literal | `+ - * div mod` (SMT-LIB integer division and modulus) |
 | `is_C`, `sel_C_i` | the datatype's tester and selector |
+
+Each thing in the table that has a symbol has one of its own. A variable, a constructor, a definition, a primitive, the function that stands for an operator (P.3) and a tester or selector never share a symbol, even when the program gives two of them the same name: a program may define `mul`, `strConcat` or `is_Nil`, and what it says of them says nothing of `*`, of `++` or of the tester of `Nil`. Two instances of a polymorphic definition are two functions.
 
 Assertions are named (`vc_<file>_<line>_<n>`) so that an unsat core maps back to source spans. The solver is cvc5; its version and binary hash are pinned in `verai.lock`, so a reproducible build reproduces verification verdicts. Each obligation has a time limit and a memory limit (configuration; defaults in H.6) and results are cached by obligation hash. Proof certificates are requested and stored under `target/vc/` when the solver produces them. Checking them with an independent checker is a task of the mechanisation track; until that exists the solver is in the trusted computing base, and the documentation says so in those words.

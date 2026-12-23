@@ -3,22 +3,36 @@
 use crate::kont::Kont;
 use crate::machine::Store;
 use crate::value::{Tag, Tags, Value};
+use std::rc::Rc;
 use verai_core::Id;
 use verai_syntax::{Code, Span};
 
 /// The one way to extend the interpreter. What a host adds is in its trusted base.
+///
+/// After each thing that a host does, the configuration is still well typed (C.10) and satisfies the
+/// invariant of D.6: every value that it gives has the type declared for it, with its refinements; each tag
+/// in it, at any depth, is new or is one that the host received, and is given once; and by itself the host
+/// does only what the labels say. H.5 says what follows from this, and which part the machine checks: it
+/// stops with E-903 where that part does not hold.
 pub trait Host {
     /// Declarations that are parsed with the prelude (P.1): abstract types, permissions, primitives,
     /// and the effects that the host handles itself.
     fn prelude_extension(&self) -> &str;
 
-    /// Runs a primitive that the extension declares. It must respect the types that it declares, and
-    /// for a parameter of an affine type consume its tag and make a new one (B.4).
+    /// Runs a primitive that the extension declares. For each tag in a parameter it consumes the tag,
+    /// keeps it, or gives it back (B.4). It does not read an argument of multiplicity 0.
     fn prim(&mut self, id: &Id, args: &[Value], st: &mut Store, tags: &mut Tags) -> PrimResult;
 
     /// Handles an operation of an effect that the extension declares, when no handler of the program
-    /// does. `k` is the rest of the run, which can go on at most once.
-    fn handle(&mut self, effect: &Id, op: &Id, arg: Value, k: Suspended) -> HostAction;
+    /// does. `k` is the rest of the run, which can go on at most once, in the machine that it is from.
+    fn handle(
+        &mut self,
+        effect: &Id,
+        op: &Id,
+        arg: Value,
+        k: Suspended,
+        tags: &mut Tags,
+    ) -> HostAction;
 }
 
 /// What a primitive of a host gives.
@@ -35,7 +49,7 @@ pub enum PrimResult {
 pub enum HostAction {
     /// Goes on now, with this result of the operation.
     Resume(Value),
-    /// Leaves the run as it is. `Machine::resume` goes on with it later.
+    /// Leaves the run that it received as it is. `Machine::resume` goes on with it later.
     Park(Suspended),
     /// Ends the run with a trap.
     Trap(Code),
@@ -48,6 +62,10 @@ pub struct Suspended {
     /// Consumed when the run goes on.
     pub(crate) tag: Tag,
     pub(crate) span: Span,
+    /// The machine that it is from.
+    pub(crate) machine: Rc<()>,
+    /// The effect and the operation that wait for a result.
+    pub(crate) op: (Id, Id),
 }
 
 /// The host of the `veraic` command, which adds nothing.
@@ -65,7 +83,7 @@ impl Host for NoHost {
     }
 
     /// Not reached: there is no effect to handle.
-    fn handle(&mut self, _: &Id, _: &Id, _: Value, _: Suspended) -> HostAction {
+    fn handle(&mut self, _: &Id, _: &Id, _: Value, _: Suspended, _: &mut Tags) -> HostAction {
         HostAction::Trap(Code::E903)
     }
 }

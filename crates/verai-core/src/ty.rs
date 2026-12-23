@@ -6,7 +6,7 @@ use verai_syntax::ast::{BaseTy, BinOp};
 
 /// A row: labels with an optional variable at the end. Duplicate labels are legal and keep their
 /// order (B.5).
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
 pub struct Row {
     /// The labels, in the written order.
     pub labels: Vec<Id>,
@@ -15,7 +15,7 @@ pub struct Row {
 }
 
 /// A parameter of a function type, a function value or a definition.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Param {
     /// Its name; absent in a function type that does not write one.
     pub name: Option<Id>,
@@ -26,7 +26,7 @@ pub struct Param {
 }
 
 /// A core type. Aliases are expanded and records are right-nested pairs.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
     /// `Int`, `Bool`, `Str` or `Unit`.
     Base(BaseTy),
@@ -109,7 +109,7 @@ impl Drop for Type {
 }
 
 /// A predicate (4.1). Bounded quantifiers are expanded (4.6).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Pred {
     /// A comparison of two terms.
     Cmp(BinOp, PTerm, PTerm),
@@ -126,7 +126,7 @@ pub enum Pred {
 }
 
 /// A predicate term (4.1).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PTerm {
     /// A variable in scope.
     Var(Id),

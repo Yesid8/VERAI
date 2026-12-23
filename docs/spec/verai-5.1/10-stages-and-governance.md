@@ -37,7 +37,7 @@ Each stage lists what is built, what must be green to leave it, and what exists 
 
 *Built:* the rest of verai-elab; verai-types in mode NoRefinements: types, rows and their kinds, ceilings and usage counting, the gate, the capture rule, handlers and continuations, polymorphism, exhaustiveness, `main`; `veraic check`.
 
-*Exit:* E.2, E.3, E.4, E.5, E.8 and E.10 give every stated verdict; every other example is accepted in mode NoRefinements; each code of the name, usage and type groups of F.5, and E-106, has three golden tests; audit regressions F-01, F-02, F-03, F-04, F-06, F-08; review regressions RV-01, RV-02, RV-03, RV-04, RV-05, RV-07, RV-10, RV-12, RV-17, RV-18; PT-1, PT-2, PT-3, PT-4 and DT-2 green.
+*Exit:* E.2, E.3, E.4, E.5, E.8 and E.10 give every stated verdict; every other example is accepted in mode NoRefinements; each code of the name, usage and type groups of F.5, and E-106, has three golden tests; audit regressions F-01, F-02, F-03, F-04, F-06, F-08; review regressions RV-01, RV-02, RV-03, RV-04, RV-05, RV-07, RV-10, RV-12, RV-17, RV-18; PT-1, PT-2, PT-3, PT-4 and DT-2 green, with the test of the tests (H.8); a round of AT-1 without findings, those that need a host aside (H.8).
 
 *Afterwards:* a type-and-effect checker in which a resource cannot be used twice, including across handlers. This is the stage at which the central repair of 5.1 becomes executable, and PT-4 is its most important test.
 
@@ -45,7 +45,7 @@ Each stage lists what is built, what must be green to leave it, and what exists 
 
 *Built:* verai-smt; refinement types, hypotheses and obligations; total functions, `unfold`, lemmas, `decreases`; bounded-quantifier sugar; mode Full; `veraic vc`.
 
-*Exit:* E.1, E.6, E.7 and E.9 give every stated verdict; each code of the refinement group has three golden tests; the corpus has at least 250 programs; audit regressions F-05, F-07; review regressions RV-08, RV-09, RV-11, RV-19; FT-1, FT-2 and DT-3 green; `verai.lock` pins the solver.
+*Exit:* E.1, E.6, E.7 and E.9 give every stated verdict; each code of the refinement group has three golden tests; the corpus has at least 250 programs; audit regressions F-05, F-07; review regressions RV-08, RV-09, RV-11, RV-19; FT-1, FT-2 and DT-3 green; a round of AT-1 without findings; `verai.lock` pins the solver.
 
 *Afterwards:* small programs with machine-checked contracts and lemmas by induction.
 
@@ -75,7 +75,7 @@ RV-20, RV-21 and RV-22 are checks on the repository and the document themselves 
 
 Within a stage the crates are independent enough to be built by different people: the interfaces of H.2 and H.4 are fixed by this document, so a contributor can write against them before the other side exists. Tests can always be written ahead of code. The only hard ordering is between stages, and its reason is practical: a checker with nothing to run is hard to trust, and a prover on top of an untested checker is worse.
 
-AURA relates to these stages as follows. AURA's standalone stage needs stage 0 only. AURA's elaborated stage needs stage 3, and its protocol work needs stage 4. Neither project waits for stage 5 of the other.
+AURA relates to these stages as follows. AURA's standalone stage needs stage 0 only. AURA's elaborated stage needs stage 3, and its protocol work needs stage 4. It is also the first with a host that adds something to the interpreter, so it does not close without a round of AT-1 on that host that finds nothing (H.5, H.8), whatever the rounds of the VERAI stages found with other hosts. Neither project waits for stage 5 of the other.
 
 ## I.4 Governance
 

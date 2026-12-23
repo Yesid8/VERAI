@@ -3,7 +3,8 @@
 //! An expression is elaborated with the type that its place expects, if there is one. What it needs
 //! computed first goes into a list of bindings, in evaluation order. The bindings of the right-hand
 //! side of a `let` join those of the `let` itself, so the core has no `let` inside the right-hand
-//! side of another, and a type can still mention what was computed there.
+//! side of another, and a type can still mention what was computed there. Those of a `let` of
+//! multiplicity 0 are of multiplicity 0 too.
 
 use crate::infer::{self, BOOL, INT, Origin, STR, as_pair, is_error, record, show, unknown, widen};
 use crate::{Elab, Global};
@@ -12,7 +13,7 @@ use verai_core::{
     Atom, Id, Kappa, Lit, Mult, OpClause, Param, PrimOp, Row, Subst, Term, TermKind, Type,
 };
 use verai_syntax::ast::{self, BinOp, Binder, Expr, ExprKind, LetLhs, Name, UnOp};
-use verai_syntax::{Code, Span};
+use verai_syntax::{Code, Diag, Span};
 use verai_types::{Scheme, no_equality, rows};
 
 /// A `let` that is waiting for its body.
@@ -137,7 +138,19 @@ impl<'a> Elab<'a> {
         let known = want
             .as_ref()
             .filter(|t| !self.solver.is_open(t) && !is_error(t));
-        let out = self.form(e, known, binds);
+        let mut out = self.form(e, known, binds);
+        // These have the type of a part of them.
+        let own = !matches!(
+            e.kind,
+            ExprKind::Paren(_) | ExprKind::Let { .. } | ExprKind::Seq(..)
+        );
+        if own && self.solver.is_huge(&out.ty) {
+            out.ty = unknown();
+        }
+        if self.solver.was_huge() && !self.too_large {
+            self.too_large = true;
+            self.not_yet(e.span, "the type of this expression is too large");
+        }
         if let Some(want) = want.as_ref().filter(|_| !out.fitted) {
             self.fits(&out.ty, want, e.span);
         }
@@ -191,7 +204,7 @@ impl<'a> Elab<'a> {
         let rhs = Arc::new(out.term);
         if m.is_none() && infer::has_unknown(&self.solver.apply(&ty)) {
             let at = crate::finish::address(&rhs);
-            self.unsettled.insert(at, ty.clone());
+            self.unsettled.insert(at, (rhs.clone(), ty.clone()));
         }
         binds.0.push(Bind {
             x,
@@ -259,7 +272,17 @@ impl<'a> Elab<'a> {
                 Out::new(TermKind::If { c, t, e }, ty, span).fitted(want.is_some())
             }
             ExprKind::Match { scrut, arms } => {
-                let (scrut, ty) = self.operand(scrut, None, binds);
+                let at = scrut.span;
+                let (mut scrut, ty) = self.operand(scrut, None, binds);
+                // The field of a record with one field is the variable of the record, which is known by
+                // the type of the record. The patterns need a variable of the type of the field.
+                let one = |t: &Type| infer::fields(t.unrefined()).is_some_and(|f| f.len() == 1);
+                if one(&self.atom_ty(&scrut)) && !one(&self.solver.apply(&ty)) {
+                    let x = self.fresh();
+                    let out = Out::atom(scrut, ty.clone(), at);
+                    self.bind_term(x.clone(), None, None, out, None, binds);
+                    scrut = Atom::Var(x);
+                }
                 let (t, ty) = self.match_(span, scrut, &ty, arms, want);
                 Out::new(t.kind.clone(), ty, span).fitted(want.is_some())
             }
@@ -299,7 +322,7 @@ impl<'a> Elab<'a> {
             }
             ExprKind::Resume { k, arg } => {
                 let k_out = self.var(k, None);
-                let t = self.solver.apply(&k_out.ty);
+                let t = self.solver.apply(&k_out.ty).unrefined().clone();
                 let (
                     TermKind::Atom(k_atom),
                     Type::Cont {
@@ -569,6 +592,7 @@ impl<'a> Elab<'a> {
         let Some(e) = self.effects.get(&effect.text).copied() else {
             return self.unbound(effect, "effect");
         };
+        self.handled(effect);
         for (i, c) in clauses.iter().enumerate() {
             let name = &c.op.text;
             let msg = if !e.ops.iter().any(|o| o.name.text == *name) {
@@ -1036,8 +1060,15 @@ impl<'a> Elab<'a> {
                     Binder::Wildcard(_) => None,
                 };
                 let ty = ty.as_deref().map(|t| self.ty_of(name, t));
-                let rhs = self.go(rhs, ty.as_ref(), binds);
                 let m = mult.as_ref().map(|m| crate::types::mult(m.mult));
+                let first = binds.0.len();
+                let rhs = self.go(rhs, ty.as_ref(), binds);
+                if m == Some(Mult::Zero) {
+                    for b in &mut binds.0[first..] {
+                        b.m = Mult::Zero;
+                        self.unsettled.remove(&crate::finish::address(&b.rhs));
+                    }
+                }
                 let x = match name {
                     Some(n) => self.bind(&n.text),
                     None => Id::wildcard(),
@@ -1167,7 +1198,12 @@ impl<'a> Elab<'a> {
             self.collect_rows(allowed, |s| s.tail(body, result.as_ref()));
         let row = match &written_row {
             Some(r) => r.clone(),
-            None => self.total(performed, None, any.then_some(span)),
+            None => {
+                if let Err(d) = self.settle_clauses(&performed, span) {
+                    self.error(d.code(), span, d.msg());
+                }
+                self.total(performed, None, any.then_some(span))
+            }
         };
         if let Some((_, want)) = &expected {
             self.solver.rows.at = span;
@@ -1201,7 +1237,7 @@ impl<'a> Elab<'a> {
         let literal = strip(handler);
         let ExprKind::Handler { effect, .. } = &literal.kind else {
             let (h, t) = self.operand(handler, None, binds);
-            let t = self.solver.apply(&t);
+            let t = self.solver.apply(&t).unrefined().clone();
             let Type::Hnd {
                 effect,
                 arg,
@@ -1231,20 +1267,16 @@ impl<'a> Elab<'a> {
         let inside = self.allowed.as_ref().map(|r| rows::with(&label, r));
         let ((body, t), performed) = self.collect_rows(inside, |s| s.tail(body, None));
         let any = self.allowed.is_none().then_some(span);
-        let rest = rows::without(&self.total(performed, None, any), &label);
         let h = self.handler(literal, (t.clone(), want.cloned(), None));
         // The effects of the handler are the least row that contains those of its clauses and what the
         // handled expression performs besides the effect (D-022).
         let mut all = h.performed;
-        all.push(rest);
-        let own = self.solver.rows.open(&h.row);
-        let row = self.total(all, own.as_ref(), any);
+        for r in performed {
+            all.push(rows::without(&self.solver.rows.apply(&r), &label));
+        }
+        let settled = self.settle_clauses(&all, span);
         let opened = self.solver.rows.split.len();
-        self.solver.rows.at = span;
-        let fits = match own {
-            Some(v) if h.row.labels.is_empty() => self.solver.rows.bind(&v, row),
-            _ => rows::row_leq(&row, &h.row, &mut self.solver.rows),
-        };
+        let fits = settled.and_then(|()| self.handler_row(&h.row, all, any, span));
         if let Err(d) = fits {
             self.error(d.code(), span, d.msg());
         }
@@ -1263,6 +1295,26 @@ impl<'a> Elab<'a> {
         self.perform(&row, span);
         let handler = Atom::Var(x);
         Out::new(TermKind::Handle { body, handler }, result, span).fitted(want.is_some())
+    }
+
+    /// Makes `row`, that of a handler, the least one that contains what was `performed`. A clause may have
+    /// settled the unknown at its end already, by giving `k` to a function: then what was performed has
+    /// to fit in what `row` is now.
+    fn handler_row(
+        &mut self,
+        row: &Row,
+        performed: Vec<Row>,
+        report: Option<Span>,
+        at: Span,
+    ) -> Result<(), Diag> {
+        let row = self.solver.rows.apply(row);
+        let own = self.solver.rows.open(&row);
+        let least = self.total(performed, own.as_ref(), report);
+        self.solver.rows.at = at;
+        match own {
+            Some(v) if row.labels.is_empty() => self.solver.rows.bind(&v, least),
+            _ => rows::row_leq(&least, &row, &mut self.solver.rows),
+        }
     }
 
     /// The handler `e` for computations of the type `arg`. If its result type is not given it is that
@@ -1296,6 +1348,7 @@ impl<'a> Elab<'a> {
             None if given.is_some() => None,
             None => self.allowed.clone(),
         };
+        self.clause_rows.push(eps.clone());
         let depth = self.scope.len();
         let mark = self.order;
         let ((ret, ops, result), performed) = self.collect_rows(allowed, |s| {
@@ -1329,11 +1382,12 @@ impl<'a> Elab<'a> {
             }
             ((x, body), ops, result)
         });
+        self.clause_rows.pop();
         // A handler in a place that expects one with a row that is not known yet.
         if let (None, Some(given)) = (&known, &given) {
-            let row = self.total(performed.clone(), Some(&own), Some(e.span));
-            self.solver.rows.at = e.span;
-            let bound = self.solver.rows.bind(&own, row);
+            let settled = self.settle_clauses(&performed, e.span);
+            let bound = settled
+                .and_then(|()| self.handler_row(&eps, performed.clone(), Some(e.span), e.span));
             let same = bound.and_then(|()| rows::row_unify(given, &eps, &mut self.solver.rows));
             if let Err(d) = same {
                 self.error(d.code(), e.span, d.msg());

@@ -10,12 +10,12 @@ interface and once-only resources are to be decided at compile time, and one sou
 React components, CSS, stories and tests.
 
 **Status.** You can parse, format, check and run VERAI programs. The checker covers names, types, effects and
-resources that are used twice. It has not been tested against an independent checker yet, so do not rely on
-its verdict: that is the work left in stage 2. That a contract holds is not checked at all. AURA has a specification and a tested grammar, and no compiler.
+resources that are used twice, and its verdict has been tested in the ways described below. That a contract holds
+is not checked at all yet. AURA has a specification and a tested grammar, and no compiler.
 
 | | Done | Next |
 |---|---|---|
-| VERAI | Stage 0, Read; stage 1, Run | Stage 2, Check |
+| VERAI | Stage 0, Read; stage 1, Run; stage 2, Check | Stage 3, Prove |
 | AURA | Stage P, the syntax pilot | Stage S, the standalone compiler |
 
 This is an open-source project built by volunteers. Stages have an order and no dates.
@@ -85,8 +85,18 @@ $ cargo run -q -p veraic -- check twice.verai
 twice.verai:12:55: error E-301: `k` has multiplicity 1, and this is another use of it
 ```
 
-What it accepts is not evidence yet. The tests that compare it with a second checker, and with what the
-interpreter does, come before stage 2 closes. What it finds wrong is worth reading.
+What stands behind the verdict on names, types, effects and resources:
+
+- It agrees with a second, slower checker, written from the specification without reading the first one: on every
+  small program of the core language (48,563 of them) and on random ones.
+- Random programs that it accepts run without using a resource twice, performing an effect that their type does
+  not list, or getting stuck.
+- When any one of 27 safety rules is switched off in the checker, those tests fail.
+- Auditors who did not write it attacked it in six rounds. The first five found defects, in the checker, in the
+  rules that it follows or in what surrounds it. They are repaired, except two about functions marked `total`, which nothing uses
+  before stage 3, and all are listed in `SOUNDNESS.md`. The sixth round found none that `veraic` can reach.
+
+None of this is a proof. And a contract such as `n > 0` is read and not checked: `half(0)` is accepted today.
 
 **`veraic doc-check`** checks the specification against the code, and every cross-reference in it:
 
@@ -101,7 +111,6 @@ There are more programs to try in `testsuite/golden/run/`.
 
 | What | Arrives in |
 |---|---|
-| Evidence that the checker is right: a second checker, random programs and an adversarial audit | VERAI stage 2 |
 | Verifying contracts with a solver (`veraic vc`), and running only what was verified (`veraic run`) | VERAI stage 3 |
 | The protocol with models (`veraic tclp-serve`) | VERAI stage 4 |
 | Measuring whether that protocol helps | VERAI stage 5 |
@@ -134,11 +143,12 @@ python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
 - What the tests cover is syntax, names, the translation to the core language and running it: the
   parser, the formatter, the elaborator, the checker, the interpreter, their error codes, and the consistency of the
   VERAI specification.
-- No theorem is proved. They are sketches, each with a named test that is not written yet. The only
+- No theorem is proved. They are sketches, each with a named test. Those about running, effects and
+  resources are written and pass; those about erased code, contracts and the protocol are not written yet. The only
   statement that AURA marks as proved holds by the construction of a compiler that does not exist yet.
 - The interpreter gives the values that the examples of the VERAI specification state. The checker gives
-  the verdicts that they state about types, effects and resources, which were derived by hand; no second
-  tool has confirmed them. Nothing has checked those about contracts and accessibility.
+  the verdicts that they state about types, effects and resources, which were derived by hand, and a second
+  checker written apart agrees with it. Nothing has checked those about contracts and accessibility.
 - Whether any of this helps a model write better code is not known. Both plans end in a measurement
   designed so that it can fail.
 
@@ -150,7 +160,7 @@ python3 docs/spec/aura-3.2/tools/grammar_check.py docs/spec/aura-3.2
 | `docs/spec/*/tools/` | The independent grammar checkers, in Python. |
 | `docs/spec/archive/` | Superseded versions, kept for history. |
 | `docs/reviews/` | Reviews, in Spanish: the one that led to VERAI 5.1, and a comparison with Rattle. |
-| `crates/` | The Rust code. Three of the eight crates are stubs until their stage. |
+| `crates/` | The Rust code. Two of the eight crates are stubs until their stage. |
 | `prelude/` | The declarations every VERAI program starts with. |
 | `testsuite/` | The programs the tests run on: examples, error codes, programs with their output and a corpus. |
 | `pilot/` | Ten AURA components written by a model to test the syntax, unedited. |

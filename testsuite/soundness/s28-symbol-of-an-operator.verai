@@ -1,0 +1,13 @@
+-- S-28 (SOUNDNESS.md): the product of the solver is not the definition of that name. Were both the symbol `mul`, the
+-- unfold would prove the contract, and lie(3, 4) is 12.
+-- STAGE: 3
+-- EXPECTED: E-505
+-- UNCHECKED: 12
+
+total def mul(a: Int, b: Int) : Int = a + b
+
+def lie(x: Int, y: Int) : {r: Int | r = x + y} =
+  let _ = unfold mul(x, y) in
+  x * y
+
+def run() : Int = lie(3, 4)

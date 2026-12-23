@@ -1,12 +1,13 @@
 //! Core terms, in A-normal form (2.1, H.2).
 
 use crate::{BigInt, Id, Mult, PTerm, Param, Row, Type};
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock};
 use verai_syntax::ast::{BinOp, UnOp};
 use verai_syntax::{FileId, Span};
 
 /// A literal.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Lit {
     /// An integer, of any size.
     Int(BigInt),
@@ -19,7 +20,7 @@ pub enum Lit {
 }
 
 /// An atom: what can be an argument, an operand, a scrutinee or a condition.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Atom {
     /// A variable.
     Var(Id),
@@ -30,7 +31,7 @@ pub enum Atom {
 }
 
 /// A primitive of Appendix P: an operator of the language, or a declared `primitive`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PrimOp {
     /// A binary operator other than `&&` and `||`, which are `if`s in the core (A.7).
     Bin(BinOp),
@@ -41,7 +42,7 @@ pub enum PrimOp {
 }
 
 /// A core pattern: one constructor level.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum CorePat {
     /// `C(x1, ..., xn)`; `_` for a field that the arm does not use.
     Con(Id, Vec<Id>),
@@ -54,7 +55,7 @@ pub enum CorePat {
 }
 
 /// An arm of a match.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Arm {
     /// The pattern.
     pub pat: CorePat,
@@ -63,7 +64,7 @@ pub struct Arm {
 }
 
 /// A clause of a handler: `op(x, k) => e`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct OpClause {
     /// The operation.
     pub op: Id,
@@ -85,7 +86,7 @@ pub struct Term {
 }
 
 /// The forms of a core term.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TermKind {
     /// An atom.
     Atom(Atom),
@@ -264,6 +265,28 @@ impl Term {
     }
 }
 
+/// The place in the source is left out: a digest does not see it (F-09). The bodies of nested `let`s are
+/// walked by a loop, for the reason that [`Term`] is dropped by one.
+impl Hash for Term {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        let mut t = self;
+        while let TermKind::Let {
+            x,
+            m,
+            ty,
+            rhs,
+            body,
+        } = &t.kind
+        {
+            true.hash(h);
+            (x, m, ty, rhs).hash(h);
+            t = body;
+        }
+        false.hash(h);
+        t.kind.hash(h);
+    }
+}
+
 /// A-normal form turns a long argument list into as many nested `let`s, so a term can be much
 /// deeper than its source: it is dropped by iteration.
 impl Drop for Term {
@@ -284,6 +307,45 @@ impl Drop for Term {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// S-31: a digest walks a chain of `let`s of any length.
+    #[test]
+    fn a_very_deep_term_has_a_digest() {
+        let span = Span::point(FileId(0), 0);
+        let chain = |last: Lit| {
+            let mut t = Term::atom(Atom::Lit(last), span);
+            for _ in 0..2_000_000 {
+                t = Term::new(
+                    TermKind::Let {
+                        x: Id::wildcard(),
+                        m: Mult::Many,
+                        ty: None,
+                        rhs: LEAF.clone(),
+                        body: Arc::new(t),
+                    },
+                    span,
+                );
+            }
+            let def = crate::Def {
+                id: Id::new("f"),
+                span,
+                total: false,
+                ty_params: vec![],
+                row_params: vec![],
+                params: vec![],
+                ret: Type::UNIT,
+                row: Row::default(),
+                decreases: None,
+                body: Arc::new(t),
+            };
+            crate::Program {
+                defs: vec![def],
+                ..Default::default()
+            }
+            .digest()
+        };
+        assert_ne!(chain(Lit::Unit), chain(Lit::Bool(true)));
+    }
 
     #[test]
     fn a_very_deep_term_is_dropped_without_exhausting_the_stack() {

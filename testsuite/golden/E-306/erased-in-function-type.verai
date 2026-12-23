@@ -1,0 +1,4 @@
+-- Golden test of E-306 (Multiplicity of a binder that does not fit its type: above the ceiling of the type, or 0 at a once-only type, F.5): multiplicity 0 at a once-only type, in a function type (D-025).
+-- EXPECTED: E-306
+-- AT: 4:13
+def f(g: (h:0 FileH) -> Int) : Int = 1

@@ -143,7 +143,7 @@ This is the complete table. 5.0 gave its table as a delta against a superseded d
 |---|---|
 | E-201 | Unbound variable |
 | E-202 | Unbound type, constructor, effect, operation or permission |
-| E-203 | Duplicate declaration; a variable bound twice in one pattern |
+| E-203 | Duplicate declaration; a variable bound twice in one pattern, or, in the core, while it is in scope |
 | E-204 | Wrong number of arguments to a type or constructor; record field missing, extra or duplicated |
 | E-205 | Type annotation required here |
 | E-206 | Refinement of a type that is not refinable |
@@ -159,10 +159,10 @@ This is the complete table. 5.0 gave its table as a delta against a superseded d
 | E-301 | Variable used more often than its multiplicity allows |
 | E-302 | Multiplicity-0 variable used at runtime |
 | E-305 | A binder of multiplicity 1 is used after an operation that may be multishot (the gate of rule (Let)); the message names the operation or call and the variable |
-| E-306 | Multiplicity annotation above the ceiling of the binder's type |
+| E-306 | Multiplicity of a binder that does not fit its type: above the ceiling of the type, or 0 at a once-only type |
 | E-307 | A function value or handler captures a binder of multiplicity 1 |
 | E-308 | Once-only type where an unrestricted type is required: type argument, content of `Ref`, or field of a datatype not declared `affine` |
-| E-309 | Multiplicity-0 `let` whose bound computation is neither a value nor a call of a total definition with row `<>`, or has a free variable of a once-only type |
+| E-309 | Multiplicity-0 `let` whose bound computation is not erasable, that is, may have an effect or may not end (C.3), or has a free variable of a once-only type |
 | W-310 | Warning: a value of a once-only type, other than a continuation, is never consumed: its binder has no use, or it is the result of `e1` in `e1; e2` |
 
 **Types and effects.**
@@ -173,7 +173,7 @@ This is the complete table. 5.0 gave its table as a delta against a superseded d
 | E-402 | Application of something that is not a function, or with the wrong number of arguments |
 | E-403 | Effect not permitted: the row of the expression is not contained in the expected row |
 | E-404 | Row unification failed the occurs check |
-| E-405 | Ill-formed handler: missing, duplicated or unknown clause, or a handler for a different effect than the one required |
+| E-405 | Ill-formed handler: missing, duplicated or unknown clause, a handler for a different effect than the one required, or a handler for a native effect (C.1) |
 | E-406 | Type or row arguments of a polymorphic name cannot be inferred; write them explicitly |
 | E-407 | Row kind violation: a one-shot row variable instantiated with a row that contains a multishot label or variable |
 | E-408 | `=` or `!=` at a type that is not an equality type (P.2) |

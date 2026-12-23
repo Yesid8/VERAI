@@ -6,13 +6,17 @@ Every typing rule of the calculus is in this appendix; Parts II, IV and V explai
 
 ## C.1 Contexts and well-formedness
 
-A context Gamma is a finite map from variables to (multiplicity, type), together with a list of hypotheses `[phi]` (4.2). `Gamma1 + Gamma2` adds multiplicities pointwise and requires equal types; `m * Gamma` scales them; hypotheses are unaffected by both. `Gamma <= Gamma'` means the same variables and types with pointwise smaller or equal multiplicities. The top-level environment G assigns a scheme to every definition and is available everywhere at multiplicity w.
+A context Gamma is a finite map from variables to (multiplicity, type), together with a list of hypotheses `[phi]` (4.2). `Gamma1 + Gamma2` adds multiplicities pointwise and requires equal types and the same hypotheses, which the sum has too; `m * Gamma` scales the multiplicities and keeps the hypotheses. `Gamma <= Gamma'` means the same variables, types and hypotheses, with pointwise smaller or equal multiplicities: so (Weaken) neither drops a hypothesis nor adds one. The top-level environment G assigns a scheme to every definition and is available everywhere at multiplicity w.
 
-A type is **well-formed** in Gamma when: every name in it is declared and applied to the right number of arguments [E-202, E-204]; every type argument and the content type of every `Ref` has ceiling w [E-308]; every parameter `x:m t` of a function type has m <= ceil(t) [E-306]; every refinement `{x: t | phi}` has a refinable t [E-206] and a predicate phi that is well-sorted over x and the variables of Gamma of refinable type [E-501], within phi-0 [E-503]; every row variable is in scope with its kind.
+A type is **well-formed** in Gamma when: every name in it is declared and applied to the right number of arguments [E-202, E-204]; every type argument and the content type of every `Ref` has ceiling w [E-308]; every parameter `x:m t` of a function type has m fits t [E-306]; every refinement `{x: t | phi}` has a refinable t [E-206] and a predicate phi that is well-sorted over x and the variables of Gamma of refinable type [E-501], within phi-0 [E-503]; every row variable is in scope with its kind; no `Hnd(E, ..)` is about a native effect E [E-405]. In an application `D s1..sk`, an argument is also refinable [E-206] if it takes the place of a type parameter that a field of D has in a type that is refined, has in the type of a variable that a predicate mentions, or gives to a datatype application that asks this of it: with `type Box a = Box({y: a | true})`, `Box (Ref Int)` is not well-formed.
 
-A declaration is well-formed when its types are, and: every parameter `x:m t` of a definition or of a primitive has m <= ceil(t) [E-306]; a datatype with a field of ceiling 1 is declared `affine` [E-308]; the operation types of an effect are closed and monomorphic; the type and row parameters of a definition are distinct.
+A declaration is well-formed when its types are, and: every parameter `x:m t` of a definition or of a primitive has m fits t [E-306]; a datatype with a field of ceiling 1 is declared `affine` [E-308]; the operation types of an effect are closed and monomorphic; the parameters of a datatype or an alias, and the type and row parameters of a definition or a primitive, are distinct [E-203]; no effect, not even one of a host, is named `IO` or `ST`, which are the primitive labels (2.7) [E-203].
 
-`ceil` is Definition 2.2. `ms(eps)` is defined in B.5.
+A name means one thing. What a term binds has a name that is not in Gamma, and the parameters of one function type, primitive or definition, the variables of one pattern, and the two variables of one clause of a handler have distinct names [E-203]. Otherwise a type that mentions a name could be compared with one that means another variable: with an inner `x` that hides an outer one, the goal `{v: Int | v = x}` would speak of the wrong one. The elaborator gives each binder of a definition a name of its own, so the source may repeat names. This is asked of the program that is checked. In the proofs, terms and types are taken up to a change of the names that they bind, so a step that puts a term under a binder keeps it. A type may bind a name that is in Gamma. Two types that differ only in the names that they bind are the same type, and a substitution renames a binder that would capture a variable of what it puts in. And a name that a rule takes from a type and puts in Gamma, as (S-Fun) does with parameters, is a new one there, so that no hypothesis about another variable is one about it. The same holds of a name that a rule makes for a binder, as (Exact), (Unfold) and (S-Refine) do: it is none of the names that occur in what the rule puts under it, nor one in Gamma. In general, a rule that writes a name which comes neither from the term nor from the context writes a new one. `_` is not a name: it may be bound many times, and nothing refers to it, not even a predicate [E-501]. What is bound as `_`, or without a name, is a variable of its own all the same, in a `let` or a pattern as well as in a function: each one stands for a new name, different from every other, so a hypothesis about one says nothing of the others. A checker makes such names for itself, and it refuses a variable of the program that has one of them [E-203]; no name that can be written in the source is one.
+
+`ceil` is Definition 2.2. `m fits t` means: m <= ceil(t), and if m = 0 then ceil(t) = w (2.2). `ms(eps)` is defined in B.5.
+
+An effect is **native** when its label is written in the row of a primitive of a host: the row of the primitive itself, and not one in the type of a parameter or of the result, which says what a function may perform when something calls it. A primitive performs a native effect by itself, without a `do`, so a handler for it would take the label out of the row and intercept nothing. As (Handler) checks against a type `Hnd(E, ..)`, and that type is not well-formed, no program has a handler for a native effect, and neither the declarations of the host nor those of a program name the type of one. An operation of a native effect can still be performed with `do`, when the host handles that effect (H.5).
 
 ## C.2 Structural rules, atoms, values
 
@@ -36,6 +40,7 @@ A declaration is well-formed when its types are, and: every parameter `x:m t` of
 (Inst)      G(g) = forall a1..aj, r1..rk. t
             each s_i well-formed with ceil(s_i) = w                   [E-308]
             each eps_i of a kind permitted for r_i                     [E-407]
+            t[s/a, eps/r] is well-formed (C.1)                         [E-206, E-501]
             --------------------------------------------------
             0Gamma |- g[s1..sj ; eps1..epsk] => t[s/a, eps/r] ! <>
 
@@ -43,12 +48,18 @@ A declaration is well-formed when its types are, and: every parameter `x:m t` of
             --------------------------------------------------
             0Gamma | Sigma |- loc => Ref t ! <>
 
-(Abs)       Gamma, x1:m1 t1, ..., xn:mn tn |- e <= s ! eps
-            each t_i well-formed in Gamma, x1..x(i-1)                  m_i <= ceil(t_i)   [E-306]
+(Abs)       Gamma, x1:m1 t1, ..., xn:mn tn |- e => s ! eps
+            each t_i well-formed in Gamma, x1..x(i-1)                  m_i fits t_i       [E-306]
             --------------------------------------------------
             w * Gamma |- fn(x1:m1 t1, ..., xn:mn tn) => e  =>  (x1:m1 t1, ..., xn:mn tn) -> s ! eps  ! <>
 
+            Gamma, x1:m1 t1, ..., xn:mn tn |- e <= s ! eps               where a function type with the result s
+            each t_i well-formed, m_i fits t_i, as above                 and the row eps is expected
+            --------------------------------------------------
+            w * Gamma |- fn(x1:m1 t1, ..., xn:mn tn) => e  <=  (x1:m1 t1, ..., xn:mn tn) -> s ! eps  ! <>
+
 (Con)       C : (t1, ..., tn) -> D a1..ak   declared;   each s_j well-formed, ceil(s_j) = w
+            D s1..sk is well-formed (C.1)                                                       [E-206]
             Gamma_i |- at_i <= t_i[s/a] ! <>                           for i = 1..n
             --------------------------------------------------
             Gamma_1 + ... + Gamma_n |- C(at_1, ..., at_n) => D s1..sk ! <>
@@ -67,6 +78,8 @@ A declaration is well-formed when its types are, and: every parameter `x:m t` of
 
 In (Abs) and (Handler) the conclusion context is scaled by w: a variable the body uses must be available without restriction, so a binder of multiplicity 1 cannot be captured. The checker reports this case as E-307 rather than as a plain usage error. (Handler) is a checking rule. The elaborator supplies the expected type: t from the handled expression; t' from the type expected of the `handle` expression or, in synthesis position, from the return clause; and eps as the least row that contains what the clauses perform and what the handled expression performs besides E. A handler value in any other position needs a type annotation [E-205].
 
+No rule synthesises a type for a `let`, an `if`, a `match` or a constructor of a datatype with parameters. So where nothing gives the type, one of them needs an annotation [E-205]: bound by a `let` without a type, or as the body of a function value in synthesis position, the first form of (Abs). The elaborator writes these types (A.7, step 7).
+
 ## C.3 Computations
 
 ```
@@ -75,13 +88,15 @@ In (Abs) and (Handler) the conclusion context is scaled by w: a variable the bod
             --------------------------------------------------
             Gamma0 + m1 * Gamma_1 + ... + mn * Gamma_n |- at(at_1, ..., at_n) => s[at/x] ! eps
 
-(Prim)      p has the type (x1:m1 t1, ..., xn:mn tn) -> s ! eps in Appendix P
-            premises and conclusion as (App), with p in place of at
+(Prim)      p has the type forall a1..aj, r1..rk. (x1:m1 t1, ..., xn:mn tn) -> s ! eps in Appendix P or in the
+            prelude extension of a host (H.5)
+            the arguments s1..sj ; eps1..epsk satisfy the premises of (Inst)           [E-308, E-407, E-206, E-501]
+            premises and conclusion as (App), with p at the type of (Inst) in place of at
 
 (Let)       Gamma1 |- e1 => t1 ! eps1            eps1 <= eps
             Gamma2, x:m t1 |- e2 <= t2 ! eps
-            m <= ceil(t1)                                                [E-306]
-            m = 0  implies  e1 is a value or a call of a total definition with row <>,
+            m fits t1                                                    [E-306]
+            m = 0  implies  e1 is erasable, eps1 = <>,
                             and no free variable of e1 has a type of ceiling 1              [E-309]
             m0 = 0 if m = 0, else m0 = 1                                 (e1 is evaluated once)
             c = w if ms(eps1), else c = 1                                (the multishot gate)
@@ -111,7 +126,16 @@ In (Abs) and (Handler) the conclusion context is scaled by w: a variable the bod
             Gamma1 + Gamma2 |- match at with { lit_i => e_i ... ; _ => e_n } <= t ! eps
 ```
 
-In the match rules H is the path hypothesis of 4.2 (H3): `[at = C_i(x..)]`, `[at = (x, y)]`, `[at = lit_i]`, or the disequalities for a wildcard after literals; it is present only when the scrutinee type is refinable. A wildcard arm in (Match) stands for the constructors not listed and binds nothing. All arms are typed in the same Gamma2: usage over alternatives is a maximum, not a sum.
+In (Let) with m = 0, a computation is **erasable** if its evaluation is known to end and to have no effect. That is so for:
+
+- a value, which here means an atom, an instantiation `g[s.. ; eps..]`, a function value, a handler value, a pair, or a constructor application;
+- an application of an operator, or of a primitive whose row, after (Inst), is `<>`, and `unfold`;
+- a call of a total definition: `g(..)`, or `x(..)` where x is bound by a `let` directly to an instantiation `g[s.. ; eps..]`, with g marked `total`. The second form is what a call of a polymorphic definition is in the core. A call of any other variable is E-309, even if the function that it holds is total;
+- an `if`, a `match` or a `let` whose parts are all erasable. What such a `let` binds has the multiplicity that its own type allows.
+
+The row that must be `<>` is that of the whole computation, eps1.
+
+In the match rules H is the path hypothesis of 4.2 (H3): `[at = C_i(x..)]`, `[at = (x, y)]`, `[at = lit_i]`, or the disequalities for a wildcard after literals; it is present only when the scrutinee type is refinable. A wildcard arm in (Match) stands for the constructors not listed and binds nothing. The constructors of an abstract type are not known, so its arms are exhaustive only with a wildcard. All arms are typed in the same Gamma2: usage over alternatives is a maximum, not a sum.
 
 ```
 (Do)        E declares op : ta -> tb                                     [E-202]
@@ -131,7 +155,11 @@ In the match rules H is the path hypothesis of 4.2 (H3): `[at = C_i(x..)]`, `[at
 
 (New)       Gamma |- at => t ! <>          ceil(t) = w                   [E-308]
             --------------------------------------------------
-            Gamma |- new at => Ref t ! <ST>
+            Gamma |- new at => Ref t ! <ST>                              where t has no refinement around it
+
+            Gamma |- at <= t ! <>          ceil(t) = w                   [E-308]
+            --------------------------------------------------
+            Gamma |- new at <= Ref t ! <ST>                              where the type Ref t is expected
 
 (Get)       Gamma |- at => Ref t ! <>
             --------------------------------------------------
@@ -144,6 +172,7 @@ In the match rules H is the path hypothesis of 4.2 (H3): `[at = C_i(x..)]`, `[at
 (Unfold)    g is a reflectable total definition  def g(x1: t1, ..., xn: tn) : s = e_g          [E-504]
             each q_i is a predicate term of the sort of t_i over the variables of Gamma          [E-501]
             Hyp(Gamma) |= the refinements of t_i at q_1..q_n,  for i = 1..n                      [E-505]
+            u is new (C.1): it does not occur in q_1..q_n
             --------------------------------------------------
             0Gamma |- unfold g(q_1, ..., q_n) => {u: Unit | g(q_1, ..., q_n) = [[e_g]][q/x]} ! <>
 ```
@@ -158,6 +187,7 @@ In (Handle) the handled expression is checked against a row in which E is the fi
             Gamma |- e <= t ! eps
 
 (Exact)     Gamma |- e => t ! eps        t refinable        e has one of the forms of table H2 (4.2), with predicate term q_e
+            v is new (C.1): it does not occur in q_e
             --------------------------------------------------
             Gamma |- e => {v: t | v = q_e} ! eps
 ```
@@ -189,7 +219,8 @@ In (Handle) the handled expression is checked against a row in which E is the fi
             --------------------------------------------------
             Gamma |- {v: t | phi1} <: {v: t' | phi2}                          an unrefined t counts as {v: t | true}
 
-(S-Fun)     for i = 1..n:   Gamma, x_1 : t_1', ..., x_(i-1) : t_(i-1)' |- t_i' <: t_i        m_i <= m_i'
+(S-Fun)     x_1..x_n are new for Gamma (C.1)
+            for i = 1..n:   Gamma, x_1 : t_1', ..., x_(i-1) : t_(i-1)' |- t_i' <: t_i        m_i <= m_i'
             Gamma, x_1 : t_1', ..., x_n : t_n' |- s <: s'                     eps <= eps'
             --------------------------------------------------
             Gamma |- (x_1:m_1 t_1, ..., x_n:m_n t_n) -> s ! eps  <:  (x_1:m_1' t_1', ..., x_n:m_n' t_n') -> s' ! eps'
@@ -224,7 +255,9 @@ The conclusion context is Gamma_h itself: a hole is charged one use of every var
             G(g) = forall a.., r.. . (x_1:m_1 t_1, ..., x_n:m_n t_n) -> s ! eps
 
 (Main)      exactly one definition is named main                                [E-209]
-            G(main) = (c_1: Cap[p_1], ..., c_n: Cap[p_n]) -> Unit ! eps   with n >= 0, the p_i distinct and declared, eps <= <IO, ST>
+            G(main) = (c_1: Cap[p_1], ..., c_n: Cap[p_n]) -> Unit ! eps   with n >= 1, the p_i distinct and declared, or
+            G(main) = (_: Unit) -> Unit ! eps                             which `def main() : Unit ! eps` declares (A.2); a name other than `_` is E-209
+            eps <= <IO, ST>, with the labels that the host handles (H.5)
             --------------------------------------------------
             the program is accepted
 ```
@@ -233,7 +266,7 @@ A program is accepted when every declaration is well-formed, every definition sa
 
 ## C.9 Algorithmic reading
 
-The checker does not guess context splits. For every expression it computes a usage map U from variables to M, bottom-up: U of a variable occurrence is 1 for that variable; contexts joined by `+` in a rule add their maps; arms of `if` and `match` take the pointwise maximum; a factor `m_i *`, `m0 *`, `w *` or `c *` in a rule scales the map of that premise. The condition of (Let) on a binder of multiplicity 0 is about occurrences and not about usage, because the factor 0 hides the usage: a variable of a once-only type may not occur free in the bound computation at all, not even in the body of a function value or as an argument of multiplicity 0. The parameters of a function value are not free in it. Occurrences in types and predicates do not count, and a once-only type has none there (4.1). At each binder `x:m t` it checks `U(x) <= m`. The error is classified by what pushed the usage up:
+The checker does not guess context splits. For every expression it computes a usage map U from variables to M, bottom-up: U of a variable occurrence is 1 for that variable; contexts joined by `+` in a rule add their maps; arms of `if` and `match` take the pointwise maximum; a factor `m_i *`, `m0 *`, `w *` or `c *` in a rule scales the map of that premise. The condition of (Let) on a binder of multiplicity 0 is about occurrences and not about usage, because the factor 0 hides the usage: a variable of a once-only type may not occur free in the bound computation at all, not even in the body of a function value. The parameters of a function value are not free in it. Occurrences in types and predicates do not count, and a once-only type has none there (4.1). At each binder `x:m t` it checks `m fits t` and `U(x) <= m`. The error is classified by what pushed the usage up:
 
 | Situation | Code |
 |---|---|
@@ -248,7 +281,17 @@ Types in synthesis position come from annotations: definitions carry full signat
 
 ## C.10 Typing of runtime values
 
-For Preservation the rules are extended to the values of B.1 that source programs cannot contain: `cap(p)` has type `Cap[p]`; `tok(n)` has the abstract affine type recorded for tag n; `C(v..)@n` has the type of `C(v..)`; a continuation `cont(K)` or `cont(K)@n` has type `Cont[kappa](tb, t', eps)` when the frame stack K, plugged with a value of type tb, is a computation of type t' and row eps under the frame typing of D.2. These are proof devices and are not implemented by the checker.
+For Preservation the rules are extended to the values of B.1 that source programs cannot contain: `cap(p)` has type `Cap[p]`; `tok(n)` has the abstract affine type recorded for tag n; `C(v..)@n` has the type of `C(v..)`; a continuation `cont(K)` or `cont(K)@n` has type `Cont[kappa](tb, t', eps)` when the frame stack K, plugged with a value of type tb, is a computation of type t' and row eps under the frame typing of D.2. A value of an abstract type that is not affine, which only a host can give (H.5), has that type.
+
+One more rule is needed for the proofs, because (Abs) synthesises the least row and `Ref` is invariant, so that a value put in the place of a variable may synthesise another type than the variable had:
+
+```
+(Value)     0Gamma | Sigma |- v <= t ! <>          v a closed value
+            --------------------------------------------------
+            0Gamma | Sigma |- v => t ! <>
+```
+
+All of this is for the proofs only. The checker implements none of it: it never sees a value in the place of a variable.
 
 # APPENDIX D: PROOF OBLIGATIONS
 
@@ -256,10 +299,10 @@ Status labels: **[SKETCH]** argued on paper here; **[TESTED]** held by a named e
 
 One caution applies to the whole appendix and is stated once. Rules (Let), (Abs), (Handler) and the ceiling discipline are new in 5.1. They follow a published design (D14) and standard practice (D13, D15), but their combination in this calculus has not been checked by anyone but the authors of this document. D.6 is the obligation most likely to hide an error, and its property test PT-4 is correspondingly the most valuable test in the suite.
 
-- **D.1 Progress (Theorem 3.1) [SKETCH, M].** Induction on the typing of the expression of a well-typed configuration. Each non-value form has a rule: applications by canonical forms for function types and (Global); `match` by exhaustiveness; primitives by the totality of their delta rules on arguments of their types, with a trap for external failure and, in unchecked mode, for a failed precondition; `do E.op v` for a user effect E finds a handler frame because the row of the whole program is contained in P and Theorem 3.3 applies; `resume` by canonical forms for `Cont`. Executable form: PT-2.
-- **D.2 Preservation (Theorem 3.2) [SKETCH, M].** Induction on the step, using Substitution (Theorem 3.4) and store extension for (new). **Frame typing:** a stack K is typed as a function from an input type and row to an output type and row; LetBody(x, e2) maps (t1, eps) to (t2, eps) when `x:m t1 |- e2 <= t2 ! eps`; HandleFrame(h) maps (t, <E | eps>) to (t', eps) when h has type Hnd(E, t, t', eps). **Lemma D.2.1 (continuation typing):** in rule (op), the captured `cont(K1 ++ [HandleFrame(h)])` has type `Cont[kappa](tb, t', eps)`. For (resume) the stack K' is reinstalled above K, and the composite is typed by composing the frame typings. Executable form: PT-2; DT-2.
-- **D.3 Effect containment (Theorem 3.3) [SKETCH, M].** By induction on reduction, the invariant: every user-effect operation occurrence not under a handler frame for its label is accounted for in the row of the configuration's expression after composing with the frame typing. Only (op), (return), (handle-push) and (resume) change the relation, and each preserves it. Executable form: PT-2 (an unhandled operation is a stuck configuration).
-- **D.4 Refinement soundness and decidability (Theorem 4.2) [SKETCH].** Decidability: every hypothesis of 4.2 and every obligation of C.5 and C.6 is quantifier-free by inspection of the grammar of Definition 4.2 and of the translation in 4.4; the encoding of 4.7 lands in QF_UFDTLIA with uninterpreted sorts. Soundness, relative to the solver: each hypothesis is true of the runtime values of its variables --- H1 by Preservation, H2 by the delta rules of the reflected primitives and by the definition of constructor values, H3 by the rule that selected the branch, the equations of `unfold` because the unfolded function is total on arguments satisfying its parameter types, which (Unfold) checks. Executable form: FT-1 (random evaluation of accepted programs with runtime assertion of every hypothesis and obligation); FT-2 (solver killed mid-query yields E-502).
+- **D.1 Progress (Theorem 3.1) [SKETCH, M].** Induction on the typing of the expression of a well-typed configuration, which is typed with the rules of C.10. Each non-value form has a rule: applications by canonical forms for function types and (Global); `match` by exhaustiveness; primitives by the totality of their delta rules on arguments of their types, with a trap for external failure and, in unchecked mode, for a failed precondition; `do E.op v` for a user effect E finds a handler frame because the row of the whole program is contained in P and Theorem 3.3 applies; `resume` by canonical forms for `Cont`. Executable form: PT-2.
+- **D.2 Preservation (Theorem 3.2) [SKETCH, M].** Induction on the step, using Substitution (Theorem 3.4) and store extension for (new). The substituted value has the type of the variable by (Value) of C.10. **Frame typing:** a stack K is typed as a function from an input type and row to an output type and row; LetBody(x, e2) maps (t1, eps1) to (t2, eps) when `x:m t1 |- e2 <= t2 ! eps` and eps1 <= eps, and, if ms(eps1), when e2 holds no tag; the row eps1 of the bound computation is part of the frame, because the gate of (Let) depends on it and (a) of D.6 needs what the gate gave; HandleFrame(h) maps (t, <E | eps>) to (t', eps) when h has type Hnd(E, t, t', eps). **Lemma D.2.1 (continuation typing):** in rule (op), the captured `cont(K1 ++ [HandleFrame(h)])` has type `Cont[kappa](tb, t', eps)`. For (resume) the stack K' is reinstalled above K, and the composite is typed by composing the frame typings. Executable form: PT-2; DT-2.
+- **D.3 Effect containment (Theorem 3.3) [SKETCH, M].** By induction on reduction, the invariant: every user-effect operation occurrence not under a handler frame for its label is accounted for in the row of the configuration's expression after composing with the frame typing. Only (op), (return), (handle-push) and (resume) change the relation, and each preserves it. A primitive of a host performs by itself only the labels written in its row (H.5). Those are native effects (C.1), for which there is no handler frame, so nothing takes them out of the row of the configuration. Executable form: PT-2 (an unhandled operation is a stuck configuration).
+- **D.4 Refinement soundness and decidability (Theorem 4.2) [SKETCH].** Decidability: every hypothesis of 4.2 and every obligation of C.5 and C.6 is quantifier-free by inspection of the grammar of Definition 4.2 and of the translation in 4.4; the encoding of 4.7 lands in QF_UFDTLIA with uninterpreted sorts. Soundness, relative to the solver: each hypothesis is true of the runtime values of its variables --- H1 by Preservation, H2 by the delta rules of the reflected primitives and by the definition of constructor values, for which each symbol of the solver must have one meaning (4.7), H3 by the rule that selected the branch, the equations of `unfold` because the unfolded function is total on arguments satisfying its parameter types, which (Unfold) checks. Executable form: FT-1 (random evaluation of accepted programs with runtime assertion of every hypothesis and obligation); FT-2 (solver killed mid-query yields E-502).
 - **D.5 TCLP (Lemma 5.3, Theorems 5.4 and 5.5) [SKETCH].** Lemma 5.3: by induction on the derivation for the session state, replacing the (Hole) leaf for h by the derivation of the filling; the context required by the filling is at most Gamma_h, which is what (Hole) charged, so usage elsewhere is unchanged; goals of other holes are recomputed and can only gain offered variables that the filling left unused. Theorem 5.4: induction on protocol steps with invariant I-1. Theorem 5.5: by inspection of the grammar, a hole derives only from `primary`, and `primary` is reached only from the `expr` after the `=` of a `def`: types, predicates and measures contain no expression. A filling is parsed as an `expr` and replaces the hole, so every token outside the bodies is that of the request; induction on protocol steps. Executable form: the server asserts the session-state judgement after every Commit; PT-5; PT-6.
-- **D.6 Usage soundness (Theorem 3.6) [SKETCH, M].** Invariant on configurations: (a) *tag-freedom of unrestricted values:* every value of a type of ceiling w contains no tag; (b) *single occurrence:* each live tag has at most one occurrence in the expression and frame stack that lies on any single execution path, counting the arms of `if` and `match` as separate paths, and leaving out the arguments of parameters of multiplicity 0, where no rule consumes it. (a) is preserved because function and handler values are built in w-scaled contexts and so substitute only values of w-bound variables, which have ceiling-w types by the ceiling rule; ordinary datatypes have no once-only fields; references hold ceiling-w values; multishot continuations are built from frames whose bodies were typed in a w-scaled context by the gate, and from handler values. (b) is preserved because a tagged value has a type of ceiling 1, is therefore substituted only for a binder of multiplicity 1, and the usage of such a binder is at most 1 on every path; the bound computation of a `let` of multiplicity 0, whose usage is not counted although the machine evaluates it, has no free variable of a once-only type; (resume) of a one-shot continuation moves its frames, with the tags they hold, into the stack exactly once because the continuation's own tag is consumed. Consumption of a consumed tag would require two occurrences on one path. Executable form: PT-4; the interpreter runs the instrumented semantics in every test.
-- **D.7 Substitution and Erasure (Theorems 3.4, 3.5) [SKETCH, M].** Substitution: induction on the typing of e. The value is closed, so at each occurrence of x its typing uses `0Gamma`, and no scaled premise ((App), (Let), (Abs), (Handler)) adds a use; that its copies share no tag is invariant (a) of D.6, for m = w, and the count of uses, for m = 1. Erasure: a multiplicity-0 variable has no runtime occurrence, so replacing what is bound to it does not change any step; the bound computation of a multiplicity-0 let is a value or a total call, so skipping it removes finitely many steps and no effect, and it has no free variable of a once-only type, so skipping it leaves every tag of the rest of the program as it was. Executable form: DT-3 (the interpreter with and without erasure produces the same observable behaviour on the corpus).
+- **D.6 Usage soundness (Theorem 3.6) [SKETCH, M].** Invariant on configurations: (a) *tag-freedom of unrestricted values:* every value of a type of ceiling w contains no tag; (b) *single occurrence:* each live tag has at most one occurrence in the expression and frame stack that lies on any single execution path, counting the arms of `if` and `match` as separate paths; (c) *no consumed tag:* a tag that was consumed has no occurrence there, at any depth. (a) is preserved because function and handler values are built in w-scaled contexts, so a variable that they use is w-bound and has a type of ceiling w by the ceiling rule, and a variable that they only mention in a position of multiplicity 0 has a type of ceiling w: as an argument because the multiplicity 0 fits no other, and in the bound computation of a `let` because (Let) asks for it (E-309); ordinary datatypes have no once-only fields; references hold ceiling-w values; multishot continuations are built from frames whose bodies were typed in a w-scaled context by the gate, and from handler values. (b) is preserved because a tagged value has a type of ceiling 1, is therefore substituted only for a binder of multiplicity 1, and the usage of such a binder is at most 1 on every path; the bound computation of a `let` of multiplicity 0, whose usage is not counted although the machine evaluates it, has no free variable of a once-only type; (resume) of a one-shot continuation moves its frames, with the tags they hold, into the stack exactly once because the continuation's own tag is consumed. (c) is preserved because what consumes a tag takes its only occurrence out of the expression: (match) and (resume) leave what the value held and not the value, and a primitive leaves its result, whose tags are new. So no step consumes a tag that is already consumed. Executable form: PT-4; the interpreter runs the instrumented semantics in every test.
+- **D.7 Substitution and Erasure (Theorems 3.4, 3.5) [SKETCH, M].** Substitution: induction on the typing of e. The value is closed, so at each occurrence of x its typing uses `0Gamma`, and no scaled premise ((App), (Let), (Abs), (Handler)) adds a use; that its copies share no tag is invariant (a) of D.6, for m = w, and the count of uses, for m = 1. Erasure: a variable of multiplicity 0 occurs only as an argument of multiplicity 0 or in the bound computation of a let of multiplicity 0, which are replaced as well, so replacing what is bound to it changes no other step. The machine does evaluate the bound computation of such a let. It is erasable (C.3), so its evaluation ends, and leaving it out removes finitely many steps and no effect. It has no free variable of a once-only type, so its evaluation leaves every tag of the rest of the program as it was. What is replaced holds no tag, because its type has ceiling w. Executable form: DT-3 (the interpreter with and without erasure produces the same observable behaviour on the corpus).

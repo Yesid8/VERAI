@@ -1,7 +1,7 @@
 //! The context Gamma (C.1, H.2) and the goals of holes.
 
 use std::collections::{BTreeMap, HashMap};
-use verai_core::{Id, Mult, Row, RowKind, Type};
+use verai_core::{Id, Mult, Row, RowKind, Type, UNNAMED};
 
 /// A context: the variables in scope with their multiplicities and types, and the type and row
 /// parameters of the definition. The hypotheses of 4.2 join it at stage 3.
@@ -26,12 +26,13 @@ impl Ctx {
         }
     }
 
-    /// Adds the binder `x:m t`; `_` binds nothing. False if `x` is already in scope: no name of the
-    /// core hides another, so that a name in a type means one thing.
+    /// Adds the binder `x:m t`; `_` binds nothing. False if `x` is already in scope, or is a name that the
+    /// checker makes ([`is_reserved`]): no name of the core hides another, so that a name in a type means
+    /// one thing.
     #[must_use]
     pub fn push(&mut self, x: &Id, m: Mult, t: Type) -> bool {
         if !x.is_wildcard() {
-            if self.index.contains_key(x) {
+            if is_reserved(x) || self.index.contains_key(x) {
                 return false;
             }
             self.index.insert(x.clone(), self.bindings.len());
@@ -71,6 +72,17 @@ impl Ctx {
         &self.bindings
     }
 }
+
+/// True if `x` is a name that the checker makes for itself, which no variable of a program may have (C.1):
+/// a parameter in the comparison of two function types, and one that has no name. `$` was one, and stays
+/// refused: no name of the source is `$`. A free name of a well-formed type is always in the context, so to
+/// keep these names out of it is enough.
+pub(crate) fn is_reserved(x: &Id) -> bool {
+    x.as_str() == "$" || x.as_str().starts_with(COMPARED) || x.as_str().starts_with(UNNAMED)
+}
+
+/// What the names of parameters that are compared begin with.
+pub(crate) const COMPARED: &str = "parameter ";
 
 /// What a hole has to be filled with (Definition 5.1).
 #[derive(Clone, Debug)]

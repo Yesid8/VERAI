@@ -1,0 +1,13 @@
+-- S-18 (SOUNDNESS.md): g ends on each value of W, and W(0 - 1) is not one, although it has the sort of W.
+-- STAGE: 3
+-- EXPECTED: E-505
+-- UNCHECKED: E-904
+
+type W = W(Nat)
+
+total def g(z: W) : Int decreases 0 =
+  match z with
+  | W(n) => if n < 0 then 1 + g(z) else 0
+  end
+
+def run() : Int = unfold g(W(0 - 1)); 1 / 0

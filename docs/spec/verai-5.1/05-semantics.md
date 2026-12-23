@@ -18,6 +18,7 @@ v ::= lit                                        literal, including the unit val
     | loc                                        store location
     | cap(p)                                     capability token for permission p
     | tok(n)                                     resource token of an abstract affine type
+    | host(n)                                    value of an abstract type that is not affine, given by a host
     | cont(K)                                    continuation of a multishot effect
     | cont(K)@n                                  continuation of a one-shot effect, with its tag
 
@@ -27,7 +28,7 @@ F ::= LetBody(x, e)                              waiting for the bound computati
 K ::= [] | F :: K                                innermost frame first
 ```
 
-Locations, capability tokens, resource tokens, tagged values and continuations cannot be written in source programs. An untagged constructor application is a value only for a datatype that is not affine; for an affine datatype it becomes one by rule (con-affine) of B.4. Evaluation is by substitution: `e[v/x]`. Because the core is in A-normal form and programs are closed, every atom in an operand position is a value when its rule fires.
+Locations, capability tokens, resource tokens, values of a host, tagged values and continuations cannot be written in source programs. An untagged constructor application is a value only for a datatype that is not affine; for an affine datatype it becomes one by rule (con-affine) of B.4. Evaluation is by substitution: `e[v/x]`. Because the core is in A-normal form and programs are closed, every atom in an operand position is a value when its rule fires.
 
 ## B.2 Evaluation contexts
 
@@ -135,9 +136,10 @@ A **trap** is a terminal configuration `trap(code)` with one of these codes:
 
 | Code | Raised by | Reachable when |
 |---|---|---|
-| E-901 | a primitive of P.4 whose external action failed | always possible; the outside world is not typed |
+| E-901 | a primitive of P.4, or what a host adds (H.5), whose external action failed | always possible; the outside world is not typed |
 | E-902 | consumption of a consumed tag (B.4) | never, for an accepted program (Theorem 3.6) |
-| E-904 | a primitive precondition of P.3 failing at runtime | only in unchecked mode (P.5) |
+| E-903 | a host that breaks the part of the general rule of H.5 that the interpreter checks | never, with the empty host |
+| E-904 | a precondition of a primitive of P.3, or of what a host adds, failing at runtime | only in unchecked mode (P.5) |
 
 A configuration is **stuck** iff it is not final, not a trap, and no rule applies. Theorem 3.1 says that accepted programs do not get stuck. The situations that would be stuck --- applying a non-function, matching with no arm, an operation with no handler, reading a missing location --- are each excluded by a typing rule, and property test PT-2 searches for one (H.8).
 

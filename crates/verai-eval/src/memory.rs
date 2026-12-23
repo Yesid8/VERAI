@@ -11,6 +11,7 @@
 use crate::kont::{Frames, Handlers};
 use crate::value::{Env, Value};
 use std::cell::{Cell, RefCell};
+use std::mem::ManuallyDrop;
 
 /// A link that a dropped node had.
 pub(crate) enum Garbage {
@@ -21,10 +22,16 @@ pub(crate) enum Garbage {
 }
 
 thread_local! {
-    static QUEUE: RefCell<Vec<Garbage>> = const { RefCell::new(Vec::new()) };
+    // It is never dropped, so it is there to the end of the thread, when a host may still let go of a value
+    // that it kept in a variable of the thread. What is lost is a small buffer for each thread.
+    static QUEUE: RefCell<ManuallyDrop<Vec<Garbage>>> =
+        const { RefCell::new(ManuallyDrop::new(Vec::new())) };
     static DRAINING: Cell<bool> = const { Cell::new(false) };
     static LIVE: Cell<usize> = const { Cell::new(0) };
 }
+
+/// How many links the queue has room for between two uses.
+const KEPT: usize = 64;
 
 /// The bytes of a node that holds a `T`: with the counters of its `Rc`, and what an allocator adds.
 pub(crate) const fn node<T>() -> usize {
@@ -43,26 +50,21 @@ pub(crate) fn claim(n: usize) {
 
 /// Lets go of a node of `n` bytes, with the links that it had.
 pub(crate) fn release(n: usize, links: impl IntoIterator<Item = Garbage>) {
-    // While the thread is ending its queue is gone, and the links are dropped where they are.
-    let _ = LIVE.try_with(|l| l.set(l.get().saturating_sub(n)));
-    let links = links.into_iter();
-    let draining = DRAINING.try_with(Cell::get);
-    let Ok(draining) = draining else {
-        return links.for_each(drop);
-    };
+    LIVE.with(|l| l.set(l.get().saturating_sub(n)));
     for g in links {
         // What is not a link is dropped here, outside of the borrow: a string releases itself.
         if g.is_link() {
-            let _ = QUEUE.try_with(|q| q.borrow_mut().push(g));
+            QUEUE.with(|q| q.borrow_mut().push(g));
         }
     }
-    if draining {
+    if DRAINING.with(Cell::get) {
         return;
     }
     DRAINING.with(|d| d.set(true));
     while let Some(g) = QUEUE.with(|q| q.borrow_mut().pop()) {
         drop(g);
     }
+    QUEUE.with(|q| q.borrow_mut().shrink_to(KEPT));
     DRAINING.with(|d| d.set(false));
 }
 

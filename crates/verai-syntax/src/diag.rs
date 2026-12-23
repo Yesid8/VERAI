@@ -111,7 +111,7 @@ codes! {
 
     E201 = "E-201", NamesAndDeclarations, "Unbound variable";
     E202 = "E-202", NamesAndDeclarations, "Unbound type, constructor, effect, operation or permission";
-    E203 = "E-203", NamesAndDeclarations, "Duplicate declaration; a variable bound twice in one pattern";
+    E203 = "E-203", NamesAndDeclarations, "Duplicate declaration; a variable bound twice in one pattern, or, in the core, while it is in scope";
     E204 = "E-204", NamesAndDeclarations, "Wrong number of arguments to a type or constructor; record field missing, extra or duplicated";
     E205 = "E-205", NamesAndDeclarations, "Type annotation required here";
     E206 = "E-206", NamesAndDeclarations, "Refinement of a type that is not refinable";
@@ -123,17 +123,17 @@ codes! {
     E301 = "E-301", Usage, "Variable used more often than its multiplicity allows";
     E302 = "E-302", Usage, "Multiplicity-0 variable used at runtime";
     E305 = "E-305", Usage, "A binder of multiplicity 1 is used after an operation that may be multishot (the gate of rule (Let)); the message names the operation or call and the variable";
-    E306 = "E-306", Usage, "Multiplicity annotation above the ceiling of the binder's type";
+    E306 = "E-306", Usage, "Multiplicity of a binder that does not fit its type: above the ceiling of the type, or 0 at a once-only type";
     E307 = "E-307", Usage, "A function value or handler captures a binder of multiplicity 1";
     E308 = "E-308", Usage, "Once-only type where an unrestricted type is required: type argument, content of `Ref`, or field of a datatype not declared `affine`";
-    E309 = "E-309", Usage, "Multiplicity-0 `let` whose bound computation is neither a value nor a call of a total definition with row `<>`, or has a free variable of a once-only type";
+    E309 = "E-309", Usage, "Multiplicity-0 `let` whose bound computation is not erasable, that is, may have an effect or may not end (C.3), or has a free variable of a once-only type";
     W310 = "W-310", Usage, "Warning: a value of a once-only type, other than a continuation, is never consumed: its binder has no use, or it is the result of `e1` in `e1; e2`";
 
     E401 = "E-401", TypesAndEffects, "Type mismatch: the synthesised type is not a subtype of the expected type";
     E402 = "E-402", TypesAndEffects, "Application of something that is not a function, or with the wrong number of arguments";
     E403 = "E-403", TypesAndEffects, "Effect not permitted: the row of the expression is not contained in the expected row";
     E404 = "E-404", TypesAndEffects, "Row unification failed the occurs check";
-    E405 = "E-405", TypesAndEffects, "Ill-formed handler: missing, duplicated or unknown clause, or a handler for a different effect than the one required";
+    E405 = "E-405", TypesAndEffects, "Ill-formed handler: missing, duplicated or unknown clause, a handler for a different effect than the one required, or a handler for a native effect (C.1)";
     E406 = "E-406", TypesAndEffects, "Type or row arguments of a polymorphic name cannot be inferred; write them explicitly";
     E407 = "E-407", TypesAndEffects, "Row kind violation: a one-shot row variable instantiated with a row that contains a multishot label or variable";
     E408 = "E-408", TypesAndEffects, "`=` or `!=` at a type that is not an equality type (P.2)";

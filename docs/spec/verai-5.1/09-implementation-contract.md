@@ -148,7 +148,7 @@ pub struct Checked {
 
 The interpreter implements the rules of B.3 and always runs the instrumented semantics of B.4. An environment-based implementation is permitted in place of textual substitution, with a DECISIONS.md entry, provided the golden corpus shows identical observable behaviour. Erasure of multiplicity-0 bindings is an option, off by default, compared by DT-3.
 
-Unchecked mode is P.5. A test-only entry point runs a hand-built core term without checking it; it exists so that the traps E-902 and E-904 have tests, and is not reachable from `veraic run`.
+Unchecked mode is P.5. A test-only entry point runs a hand-built core term without checking it; it exists so that the traps E-902 and E-904 have tests, is not reachable from `veraic run`, and an embedding does not call it.
 
 An embedding extends the interpreter through one trait:
 
@@ -156,14 +156,28 @@ An embedding extends the interpreter through one trait:
 pub trait Host {
     fn prelude_extension(&self) -> &str;                       // extra declarations, parsed with the prelude (P.1)
     fn prim(&mut self, id: PrimId, args: &[Value], st: &mut Store, tags: &mut Tags) -> PrimResult;
-    fn handle(&mut self, effect: Label, op: OpName, arg: Value, k: Suspended) -> HostAction;
+    fn handle(&mut self, effect: Label, op: OpName, arg: Value, k: Suspended, tags: &mut Tags) -> HostAction;
 }
 pub enum PrimResult { Value(Value), Trap(Code) }
 pub enum HostAction { Resume(Value), Park(Suspended), Trap(Code) }
 ```
 
-- **Native primitives.** A host may add primitives, with their types declared in its prelude extension. They are trusted to respect those types and, for parameters of affine types, to follow the consume-and-reissue discipline of B.4.
-- **Native handlers.** A host may declare effects that it handles itself. Their labels are added to the primitive row P of that embedding, so (Main) admits them, and an operation of such an effect that reaches the bottom of the frame stack is passed to `handle` together with the suspended machine state. The host may resume it immediately, or park it and resume it later, at most once: host-handled effects are one-shot.
+**The general rule.** The theorems are about a machine whose steps are those of Appendix B, and a host takes steps of its own. So this is asked of it: **after each thing that a host does, the configuration is still well typed (C.10) and still satisfies the invariant of D.6, and what the host did by itself is an effect that the row of the configuration has.** The configuration counts here together with what the host keeps: the values that it received or made and did not give back, and the runs that it parked. In particular:
+
+1. **Types.** Every value that a host gives has the type declared for it, with its refinements, at the instance of the call: the result of a primitive has the type of the result, and the result of an operation has the type that the effect declares.
+2. **Tags.** A once-only value is counted by its tags, at any depth: the tag of a constructor or of a continuation, and those of what it holds. Each tag in what a host gives is live, is new or is one that the host received and no longer keeps, and is given once. A box with a new tag around an old ticket gives the ticket again, and so does the box itself when the host consumed the ticket in it. A resource token has a number besides its tag, by which its kind finds the resource: two live tokens of one kind never have the same number, and a token of the prelude (`FileH`) has one that the `World` of this machine gave.
+3. **Effects.** By itself, a primitive does only what the labels written in its declared row stand for, and the handler of an effect does only what the label of that effect stands for. If handling `Log` changed a signal, that would be the effect `SigWrite`, and no row would say it. This is about what the host does by itself. While a run is parked, others go on in the same machine, each with its own row, and may change the store: after an operation that the host handles, a program knows of a reference only its type.
+4. **Runs.** A run that a host starts begins with an empty stack, in the machine that made the values it is given, and with a closed row that is contained in P. The handlers that were around when the host received a function, a handler or a continuation are not around any more when the host runs it. A run that ended with a trap is over: what the host kept of it does not go on.
+
+These are all the ways in which a host gives something to a program, and the rule holds for each: the result of `prim`; the result in `HostAction::Resume`, and that given to `Machine::resume`; the run in `HostAction::Park`, which is the one that `handle` received; the arguments of `Machine::call`; what a primitive writes in the store, where it allocates and writes but never replaces the store or the table of tags; the trap codes, which are two: E-901 when what fails is outside and the row of the primitive has a label, or in a handler, and E-904 when a refinement of an argument does not hold (E-902 is for the machine to say, when a host consumes a tag that was consumed before); what the `World` of P.4 answers, where two open files never have the same number; and `prelude_extension`, which is always the same text, that with which the program was checked.
+
+What follows from the rule for each kind of extension:
+
+- **Native primitives.** A host may add primitives, with their types declared in its prelude extension. A row variable in the declared row of one permits nothing: it stands for what a function that the primitive receives may perform, and a primitive cannot call a function value that it is given. So a primitive without labels in its declared row ends, does not trap with E-901, and gives the same result for the same arguments, new tags aside, whatever the instance of its row. An effect with its label in the row of a primitive is native, and no program has a handler for it (C.1). For a parameter with a once-only part, the primitive follows the consume-and-reissue discipline of B.4 for every tag in it: it consumes the tag, keeps it, or gives it back. It does not read an argument of multiplicity 0, which an erased run does not have (Theorem 3.5). Without refinement checking (P.5), the host checks the refinements of the parameters of its own primitives and of the arguments of its own operations, and answers `Trap(E-904)` when one does not hold: the interpreter does not evaluate predicates.
+- **Native handlers.** A host may declare effects that it handles itself. Their labels are added to the primitive row P of that embedding, so (Main) admits them, and an operation of such an effect that reaches the bottom of the frame stack is passed to `handle` together with the suspended machine state. The host may resume it immediately, or park it and resume it later, at most once and in the machine that suspended it: host-handled effects are one-shot. `handle` receives the table of tags as `prim` does, because an operation can take a once-only value or give one.
+- **Functions and continuations that a host keeps.** A host runs one later by giving it to a definition with `Machine::call`. The rule about runs holds for it wherever it is, also inside a record, a list or a datatype. So a primitive or an operation that keeps one declares its type with a closed row contained in P, and not with a row variable: a function of type `Unit -> Unit ! r` could have been given under a handler that is gone when it runs.
+
+**What the interpreter checks.** It checks what costs nothing that grows with the value, and stops with E-903, naming the primitive or the operation, when it does not hold: that a value given by a host has the outermost form of its declared type, components of pairs included, and for a function that it exists and takes as many arguments; that the tags of that form are live and different, in all the arguments of `Machine::call` together; that `Machine::call` names a definition and gives it all its arguments; that a run is resumed in its own machine, and that `Park` returns the run that `handle` received; that the row of a definition given to `Machine::call` is closed, has no label twice and is contained in P; that a run which ended is not resumed (E-902); and that a primitive without labels in its declared row does not answer E-901, and that no host answers a code other than E-901 and E-904; that the effects, operations and primitives of the host have the names of those that the program was checked with; that what a primitive writes in the store is not once-only in its outermost form, components of pairs included, and is written in a location that exists; and that the store and the table of tags are those of the machine, after each primitive and operation and before each run. **The rest is trusted** (1.7): what is deeper in a value and in the store, the refinements, a location of another machine, a location or a tag that the host keeps after giving it, the number of a resource, the types behind a type variable, the row of a function value, and what the host does by itself.
 
 The standalone `veraic` binary has the empty host: P is `<IO, ST>` and the primitives are those of Appendix P. Everything a host adds is in its trusted base and must be listed as such by the embedding.
 
@@ -209,6 +223,14 @@ A session is a persistent checker state: the program text, its elaborated core, 
 | DT-3 | The interpreter with and without erasure of multiplicity-0 bindings has the same observable behaviour on the corpus. |
 | FT-1 | Accepted programs are run on random inputs with every hypothesis of 4.2 and every discharged obligation asserted at runtime; no assertion fails. |
 | FT-2 | The solver killed mid-query yields E-502. |
+
+**A test of the tests.** With any one safety rule of the checker switched off --- a premise on multiplicities, ceilings, capture, the gate, the row of a handler or invariance --- DT-2 or PT-4 fails. The generator reports how many of its programs are accepted and how many use each construct, and fails below a stated minimum. A test that cannot fail is not evidence.
+
+**Adversarial audit.**
+
+| ID | Statement |
+|---|---|
+| AT-1 | Auditors who did not write the checker try to make it accept a program that reaches `trap(E-902)`, gets stuck, performs an effect that its row does not list or, from stage 3 on, breaks its contract. A stage that has this audit among its exit criteria closes only after a round, made by auditors who took part in no earlier one, that finds nothing of this. From stage 2, round 4, on, a finding that needs a host which adds something (H.5) is repaired like any other, but does not keep a VERAI stage open: `veraic` has the empty host. It counts for the stage that brings such a host, AURA's elaborated stage (I.2). What else a round finds, as a correct program that is rejected, becomes an issue and asks for no other round. Every finding is an entry of `SOUNDNESS.md` with its regression (I.4), and the report is in DECISIONS.md. |
 
 DT-1 of 5.0 compared two evaluators and is retired with the big-step evaluator (D24).
 

@@ -334,3 +334,681 @@ fn a_record_type_is_neither_another_record_type_nor_a_pair_type() {
         check(&[(&format!("{decls}{src}"), want)]);
     }
 }
+
+/// The verdict on a program is always the same one (found by the audit AT-1, round 1). The elaborator knew
+/// the lets whose type was found later by the address of a term. The body of an arm that nothing reaches is
+/// dropped, and another term could take its address, and with it a multiplicity that was not its own.
+#[test]
+fn the_verdict_does_not_depend_on_where_terms_are_in_memory() {
+    let dead: String = (0..3)
+        .map(|i| format!("let a{i} = Nil in let b{i} = Cons(1, a{i}) in "))
+        .collect();
+    let program = |last: &str| {
+        format!(
+            "affine type T = N | A(Int)
+             def main(c: Cap[Console]) : Unit ! <IO> =
+               (match 0 with | _ => () | 1 => {dead} () end);
+               {last}"
+        )
+    };
+    let twice = program("let x:1 = 5 in print(intToStr(x), c); print(intToStr(x), c)");
+    let once = program("let t = N in let u = N in let v = N in print(\"x\", c)");
+    for _ in 0..300 {
+        check(&[
+            (&twice, &["E-301"]),
+            (&once, &["W-208", "W-310", "W-310", "W-310"]),
+        ]);
+    }
+}
+
+/// Checks each program, in one line of `cases`, after `decls`.
+fn check_after(decls: &str, cases: &[(&str, &str)]) {
+    for (src, want) in cases {
+        let want: Vec<&str> = want.split_whitespace().collect();
+        check(&[(&format!("{decls}\n{src}"), &want)]);
+    }
+}
+
+/// (Inst): the type that comes out is well-formed (C.1). Theorem 4.2 speaks of refinable types only, and
+/// `a := (Int) -> Int` in `{y: a | true}` is not one.
+#[test]
+fn s14_the_type_of_an_instance_is_well_formed() {
+    let decls = "type Box a = Box({y: a | true})
+type Nest a = Nest(Box a)
+type Free a = Free(a)
+type Dep a = Dep((x: a) -> {n: Int | n = size(x)})
+total def size[a](x: a) : Int = 1
+total def length[a](xs: List a) : Int = match xs with | Nil => 0 | Cons(_, r) => 1 + length(r) end
+def same[a](x: a) : {y: a | true} = x
+def count[a](xs: List a) : {n: Int | n = length(xs)} = length(xs)
+def inc(n: Int) : Int = n + 1";
+    check_after(
+        decls,
+        &[
+            ("def f() : Int = same(1)", ""),
+            ("def f() : (Int) -> Int = same(inc)", "E-206"),
+            ("def f() : Unit = let g = same(inc) in ()", "E-206"),
+            ("def f() : Unit = let g = same[(Int) -> Int] in ()", "E-206"),
+            ("def f(r: Ref Int) : Ref Int = same(r)", "E-206"),
+            ("def f() : Int = count(Cons(1, Nil))", ""),
+            ("def f() : Int = count(Cons(inc, Nil))", "E-501"),
+            (
+                "def f(xs: List ((Int) -> Int)) : {n: Int | n = length(xs)} = 0",
+                "E-501",
+            ),
+            (
+                "def f(g: (xs: List ((Int) -> Int)) -> {n: Int | n = length(xs)}) : Int = 0",
+                "E-501",
+            ),
+            // What a datatype refines, its argument has to allow.
+            ("def f(b: Box Int) : Int = 0", ""),
+            ("def f(b: Box (Ref Int)) : Int = 0", "E-206"),
+            ("def f(b: Nest (Ref Int)) : Int = 0", "E-206"),
+            ("def f(b: Dep (Ref Int)) : Int = 0", "E-206"),
+            ("def f(b: Free (Ref Int)) : Int = 0", ""),
+            ("def f(b: Free (Box (Ref Int))) : Int = 0", "E-206"),
+        ],
+    );
+}
+
+/// (Let) with multiplicity 0 (C.3): what is computed ends and performs nothing, and what the elaborator
+/// takes out of it to name it is erased with it (A.7, step 3).
+#[test]
+fn s15_an_erased_let_takes_only_what_ends_and_performs_nothing() {
+    let decls = "effect Ask { ask : Unit -> Int }
+total def lem(n: Int) : Unit = ()
+total def holds(b: Bool) : Unit = ()
+total def g(n: Int) : Int = n
+total def id[a](x: a) : a = x
+def maybe(n: Int) : Int = maybe(n)";
+    check_after(
+        decls,
+        &[
+            ("def f(n: Int) : Unit = let _:0 = lem(n - 1) in ()", ""),
+            ("def f(n: Int) : Unit = let _:0 = lem(g(n)) in ()", ""),
+            ("def f(n: Int) : Unit = let _:0 = lem(id(id(n))) in ()", ""),
+            (
+                "def f(a: Bool, b: Bool) : Unit = let _:0 = holds(a && b) in ()",
+                "",
+            ),
+            (
+                "def f(n: Int) : Unit = let _:0 = lem((intToStr(n) ++ \"a\" = \"b\"; n)) in ()",
+                "",
+            ),
+            ("def f(n: Int) : Unit = let _:0 = unfold g(n) in ()", ""),
+            (
+                "def f(n: Int) : Unit = let _:0 = (n, fn(x: Int) => maybe(x)) in ()",
+                "",
+            ),
+            (
+                "def f(n: Int) : Unit =
+                   let _:0 = if n > 0 then (let m = g(n) in lem(m + 1)) else lem(0) in ()",
+                "",
+            ),
+            (
+                "def f(p: (Int, Int)) : Unit = let _:0 = match p with | (0, y) => id(y) | (x, _) => x end in ()",
+                "",
+            ),
+            (
+                "def f(c: Cap[Console]) : Unit ! <IO> = let _:0 = print(\"x\", c) in ()",
+                "E-309",
+            ),
+            (
+                "def f(c: Cap[Console]) : Unit ! <IO> = let _:0 = lem((print(\"x\", c); 1)) in ()",
+                "E-309",
+            ),
+            (
+                "def f(b: Bool, c: Cap[Console]) : Unit ! <IO> =
+                   let _:0 = if b then print(\"x\", c) else () in ()",
+                "E-309",
+            ),
+            (
+                "def f() : Unit ! <Ask> = let _:0 = lem(do Ask.ask ()) in ()",
+                "E-309",
+            ),
+            ("def f() : Unit ! <ST> = let _:0 = new(1) in ()", "E-309"),
+            ("def f(n: Int) : Unit = let _:0 = maybe(n) in ()", "E-309"),
+            (
+                "def f(n: Int) : Unit = let _:0 = lem(maybe(n)) in ()",
+                "E-309",
+            ),
+            (
+                "def f(n: Int) : Unit = let _:0 = if n > 0 then maybe(n) else 1 in ()",
+                "E-309",
+            ),
+            (
+                "def f(n: Int, h: (Int) -> Int) : Unit = let _:0 = lem(h(n)) in ()",
+                "E-309",
+            ),
+            // It is erased whatever is written inside, so nothing that remains can use it.
+            ("def f(n: Int) : Int = let x:0 = g(n - 1) in x", "E-302"),
+        ],
+    );
+}
+
+/// A pair with a once-only part that an earlier arm took apart is built again for a later one (A.7, step 5;
+/// found by the audit AT-1, round 1).
+#[test]
+fn an_arm_can_take_a_once_only_pair_that_the_match_took_apart() {
+    let decls = "affine type T = A(Int) | B
+affine type W = W((T, Int)) | V
+alias R = {t: T, n: Int}
+effect Ask { ask : Unit -> Int }
+def t(x: T) : Int = match x with | A(n) => n | B => 0 end
+def p(x: (T, Int)) : Int = let (y, n) = x in t(y) + n
+def q(x: (Int, (T, Int))) : Int = let (n, y) = x in p(y) + n
+def r(x: R) : Int = let (y, n) = x in t(y) + n
+def ww(x: W) : Int = match x with | W(y) => p(y) | V => 0 end";
+    check_after(
+        decls,
+        &[
+            ("def f(v: (T, Int)) : Int = match v with | (x, 1) => t(x) | y => p(y) end", ""),
+            ("def f(v: R) : Int = match v with | (x, 1) => t(x) | y => r(y) end", ""),
+            (
+                "def f(v: (Int, (T, Int))) : Int =
+                   match v with | (1, (x, 2)) => t(x) | (3, y) => p(y) | z => q(z) end",
+                "",
+            ),
+            ("def f(v: W) : Int = match v with | W((x, 1)) => t(x) | W(y) => p(y) | V => 0 end", ""),
+            ("def f(v: W) : Int = match v with | W((x, 1)) => t(x) | y => ww(y) end", ""),
+            (
+                "def f(v: (T, Int)) : Int = match v with | (A(1), 1) => 0 | (x, 2) => t(x) | y => p(y) end",
+                "",
+            ),
+            (
+                "def f(b: Bool) : Int =
+                   handle do Ask.ask () with handler Ask {
+                   | return(x) => x
+                   | ask(u, k) => match (k, 1) with | (j, 2) => resume j(1) | y => let (j, n) = y in resume j(n) end }",
+                "",
+            ),
+            // It is still used once.
+            ("def f(v: (T, Int)) : Int = match v with | (x, 1) => t(x) | y => p(y) + p(y) end", "E-301"),
+        ],
+    );
+}
+
+/// An operator uses each operand once (P.3).
+#[test]
+fn an_operator_uses_each_operand_once() {
+    check(&[
+        ("def f(x:1 Int, y:1 Int) : Bool = x + 1 < -y", &[]),
+        ("def f(x:1 Str) : Bool = x ++ \"a\" = \"b\"", &[]),
+        ("def f(x:1 Bool) : Bool = !x", &[]),
+        ("def f(x:1 Int) : Int = x + x", &["E-301"]),
+        ("def f(x:1 Int) : Bool = x = x", &["E-301"]),
+        // A primitive with a name has the parameters of its signature.
+        ("def f(x:1 Int) : Str = intToStr(x)", &["E-301"]),
+    ]);
+}
+
+/// `IO` and `ST` are not names for an effect, not even in the prelude of a host (C.1). With a handler of a
+/// declared `IO`, a program that prints would have the row `<>`.
+#[test]
+fn s12_a_primitive_label_is_not_the_name_of_an_effect() {
+    for label in ["IO", "ST"] {
+        let decl = format!("effect {label} {{ op : Unit -> Int }}");
+        check(&[(&decl, &["E-203"])]);
+        assert_eq!(codes_with(&decl, "def main() : Unit = ()"), ["E-203"]);
+    }
+}
+
+/// The codes of a program whose host has this prelude.
+fn codes_with(host: &str, src: &str) -> Vec<&'static str> {
+    match verai_elab::check(host, &[src]) {
+        Ok(a) => a.warnings.iter().map(|d| d.code().as_str()).collect(),
+        Err(ps) => ps
+            .iter()
+            .map(|p| match p {
+                verai_elab::Problem::Diag(d) => d.code().as_str(),
+                verai_elab::Problem::NotYet { msg, .. } => panic!("not supported yet: {msg}"),
+            })
+            .collect(),
+    }
+}
+
+/// Nothing is known of the values of an abstract type: it has no `=`, and neither it nor a type that
+/// contains it is refined (P.2, 4.1).
+#[test]
+fn s13_an_abstract_type_has_neither_equality_nor_refinements() {
+    let host = "type Key\nprimitive key(n: Int) : Key ! <>\nprimitive show[a](x: a) : Str ! <>";
+    for (src, want) in [
+        ("def f(k: Key) : (Key, Str) = (k, show(k))", ""),
+        ("def f(k: Key, l: Key) : Bool = k = l", "E-408"),
+        ("def f(k: Key, l: Key) : Bool = (k, 1) = (l, 1)", "E-408"),
+        ("def f(k: List Key) : Bool = k = Nil", "E-408"),
+        ("def f(k: {k: Key | true}) : Int = 1", "E-206"),
+        ("def f(k: {k: (Int, Key) | true}) : Int = 1", "E-206"),
+        ("def f(k: {k: List Key | true}) : Int = 1", "E-206"),
+        // (Prim) asks of the arguments of a primitive what (Inst) asks of those of a definition.
+        ("def f(h: FileH) : Str = show(h)", "E-308"),
+    ] {
+        let src = format!("{src}\ndef main() : Unit = ()");
+        let want: Vec<&str> = want.split_whitespace().collect();
+        assert_eq!(codes_with(host, &src), want, "{src}");
+    }
+}
+
+/// A short program can ask for a type of any size. It is told so, and the memory of the computer is not
+/// used up (found by the audit AT-1, round 1, and by an external review).
+#[test]
+fn an_inferred_type_that_is_too_large_is_reported() {
+    let ids = format!(
+        "def id[a](x: a) : a = x\ndef main() : Unit = let x = id{}(3) in ()",
+        "(id)".repeat(40)
+    );
+    let mut pairs = "def main() : Unit = let x0 = (1, 1) in ".to_string();
+    for i in 0..60 {
+        pairs += &format!("let x{} = (x{i}, x{i}) in ", i + 1);
+    }
+    pairs += "()";
+    for src in [ids, pairs] {
+        let Err(ps) = verai_elab::check("", &[&src]) else {
+            panic!("it is accepted")
+        };
+        assert!(
+            matches!(&ps[..], [verai_elab::Problem::NotYet { msg, .. }] if msg.contains("too large")),
+            "{ps:?}"
+        );
+    }
+    // Large, and not too large.
+    let some = format!(
+        "def id[a](x: a) : a = x\ndef main() : Unit = let x = id{}(3) in ()",
+        "(id)".repeat(8)
+    );
+    check(&[(&some, &[])]);
+}
+
+/// A handler whose row waits for the type parameters of the function that takes it, when one of its clauses
+/// has settled that row by giving `k` to a function. The core checker rejected what the elaborator made of
+/// these programs (E-903). Found by the audit AT-1, round 2.
+#[test]
+fn a_clause_that_settles_the_row_of_its_handler_is_not_overruled() {
+    let wth = "effect E { op : Unit -> Int }\n\
+        def wth[row r](h: Hnd(E, Int, Int, r)) : Int ! r = handle do E.op(()) with h\n";
+    let main = |clause: &str| {
+        format!(
+            "def main(c: Cap[Console]) : Unit ! <IO> =\n  \
+             let n = wth(handler E {{ | return(x) => x | op(x, k) => {clause} }}) in print(intToStr(n), c)"
+        )
+    };
+    let once = "def once(k: Cont[1](Int, Int, <IO>)) : Unit = ()\n";
+    let any = "def any[row r](k: Cont[1](Int, Int, r)) : Int ! r = resume k(2)\n";
+    let pure = "def pure(k: Cont[1](Int, Int, <>)) : Int = resume k(2)\n";
+    let program = |f: &str, clause: &str| format!("{wth}{f}{}", main(clause));
+    check(&[
+        (&program(once, "once(k); 3"), &NONE),
+        (&program(once, "once(k); print(\"p\", c); 3"), &NONE),
+        (&program(any, "print(\"p\", c); any(k)"), &NONE),
+        (&program(pure, "pure(k)"), &NONE),
+        // The clause prints, and `k` goes to a function that asks for a handler that does not.
+        (&program(pure, "print(\"p\", c); pure(k)"), &["E-403"]),
+    ]);
+}
+
+/// A clause that resumes its `k` inside another `handle` performs together the row of its own handler, not
+/// known yet, and the other effects. A label was counted twice: E-403, or E-903 from the core checker. Found
+/// by the audit AT-1, round 2.
+#[test]
+fn a_handler_inside_a_clause_counts_the_effects_of_the_clause_once() {
+    let effects = "effect Ask { ask : Int -> Int }\neffect Cnt { tick : Unit -> Unit }\n\
+        multishot effect Amb { flip : Unit -> Bool }\n";
+    let prints = format!(
+        "{effects}def f(c: Cap[Console]) : Int ! ROW =
+          handle do Ask.ask 1 with handler Ask {{
+            | return(x) => x
+            | ask(n, k) => handle resume k(n) with handler Cnt {{
+                | return(y) => print(\"a\", c); y
+                | tick(u, j) => resume j(())
+              }}
+          }}"
+    );
+    let flips = format!(
+        "{effects}def f() : Int ! <Amb> =
+          handle (handle 0 with handler Amb {{
+            | return(y) => 1
+            | flip(y, kk) => (handle 0 with handler Ask {{
+                | return(x) => resume kk(true)
+                | ask(a, j) => let z = do Amb.flip () in resume kk(true)
+              }})
+          }}) with handler Amb {{ | return(f) => 0 | flip(x, k) => 0 }}"
+    );
+    check(&[
+        (&prints.replace("ROW", "<IO>"), &NONE),
+        (&prints.replace("ROW", "<>"), &["E-403"]),
+        (&flips, &NONE),
+    ]);
+}
+
+/// The same when a function value in the clause resumes `k`, and when one expression resumes the `k` of two
+/// clauses, one inside the other: the row of the inner handler contains that of the outer one. The first
+/// was E-903 or E-403, and the second lost one of the two rows. Found by the audit AT-1, round 3.
+#[test]
+fn a_function_or_two_continuations_in_a_clause_count_its_effects_once() {
+    let effects = "multishot effect M { m : Int -> Int }\neffect E { e : Int -> Int }\n";
+    let function = "def main(c: Cap[Console]) : Unit ! ROW =
+          let run = fn(n: Int) => handle do M.m (n) with handler M {
+            | return(x) => x
+            | m(x, k) => let g = fn(u: Int) => (print(\"try\", c); resume k(u)) in g(1) + g(2)
+          } in print(intToStr(run(1)), c)";
+    let two = |body: &str| {
+        format!(
+            "def main(c: Cap[Console]) : Unit ! ROW =
+              handle do M.m (1) with handler M {{ | return(x) => print(\"r\", c)
+                | m(x, k) => handle do M.m (1) with handler M {{ | return(y) => ()
+                  | m(y, j) => {body} }} }}"
+        )
+    };
+    let bodies = [
+        "handle 1 with handler E { | return(z) => (resume j(1); resume k(1)) | e(a, b) => () }",
+        "handle (resume j(1); resume k(1)) with handler M { | return(z) => () | m(z, i) => () }",
+        "let g = fn(u: Int) => (resume j(u); resume k(u)) in g(1)",
+        "(resume k(1); resume j(1))",
+    ];
+    let mut programs = vec![format!("{effects}{function}")];
+    programs.extend(bodies.iter().map(|b| format!("{effects}{}", two(b))));
+    for p in &programs {
+        check(&[
+            (&p.replace("ROW", "<IO>"), &NONE),
+            (&p.replace("ROW", "<ST, IO>"), &NONE),
+        ]);
+        let found = codes(&[&p.replace("ROW", "<>")]);
+        assert!(found.contains(&"E-403"), "{p}: {found:?}");
+    }
+}
+
+/// What an embedding such as AURA declares (its Appendix B): effects that its primitives perform by
+/// themselves, effects that only the functions given to a primitive perform, and one that is in no
+/// primitive.
+const REACTIVE: &str = "
+type Signal a
+affine type SubToken
+affine type Held = HNone | HSub(SubToken)
+effect SigRead { track : Int -> Unit ; alloc : Unit -> Int }
+effect SigWrite { mark : Int -> Unit }
+effect Dom { focus : Str -> Unit }
+effect Fetch { request : Str -> Str ; subscribe : (Str, (Str -w-> Unit ! <SigWrite, Dom, Fetch>)) -> SubToken ;
+               unsubscribe : SubToken -> Unit }
+primitive sigNew[a](init: a) : Signal a ! <SigRead>
+primitive sigRead[a](s: Signal a) : a ! <SigRead>
+primitive sigWrite[a](s: Signal a, v: a) : Unit ! <SigWrite>
+primitive compLifecycle(onMount: Unit -w-> Held ! <SigRead, SigWrite, Dom, Fetch>,
+                        onUnmount: Held -1-> Unit ! <SigRead, SigWrite, Dom, Fetch>) : Unit ! <SigRead>
+primitive later(n: Int) : (u: Unit) -> Unit ! <Dom>
+primitive during[row r](f: (u: Unit) -> Unit ! r) : Unit ! r
+";
+
+/// S-16: a primitive performs its effects without a `do`, so a handler for one of them would take it out
+/// of the row and intercept nothing (C.1).
+#[test]
+fn s16_an_effect_that_a_primitive_performs_has_no_handler() {
+    let hides = "handler SigWrite { | return(x) => x | mark(n, k) => resume k(()) }";
+    let fetch = "handler Fetch { | return(x) => x | request(q, k) => resume k(\"answer\")
+        | subscribe(s, k) => \"\" | unsubscribe(t, k) => \"\" }";
+    let dom = "handler Dom { | return(x) => x | focus(s, k) => resume k(()) }";
+    for (src, want) in [
+        (
+            format!("def quiet(s: Signal Int) : Unit = handle sigWrite(s, 42) with {hides}"),
+            "E-405",
+        ),
+        // Nor is there a name for the type of one, wherever it is.
+        (
+            "def f(h: Hnd(SigWrite, Int, Int, <>)) : Unit = ()".into(),
+            "E-405",
+        ),
+        ("alias H = Hnd(SigRead, Int, Int, <>)".into(), "E-405"),
+        ("type Box = Box(Hnd(SigRead, Int, Int, <>))".into(), "E-405"),
+        // The operations of a native effect are for the host.
+        (
+            "def f() : Unit ! <SigWrite> = do SigWrite.mark 1".into(),
+            "",
+        ),
+        (
+            "def f(s: Signal Int) : Unit ! <SigWrite> = sigWrite(s, 1)".into(),
+            "",
+        ),
+        // `compLifecycle` and `later` mention Fetch and Dom in the types of functions only. The handler
+        // is accepted, and the warning is about the token that it drops.
+        (
+            format!("def f(q: Str) : Str = handle do Fetch.request q with {fetch}"),
+            "W-310",
+        ),
+        (
+            format!("def f() : Unit = handle (do Dom.focus \"a\"; later(1)(())) with {dom}"),
+            "",
+        ),
+        // A row variable names no effect.
+        (
+            format!("def f() : Unit = handle during(fn(u: Unit) => do Dom.focus \"a\") with {dom}"),
+            "",
+        ),
+    ] {
+        let src = format!("{src}\ndef main() : Unit = ()");
+        let want: Vec<&str> = want.split_whitespace().collect();
+        assert_eq!(codes_with(REACTIVE, &src), want, "{src}");
+    }
+    // The same for what the host declares.
+    let host = format!("{REACTIVE}primitive give(h: Hnd(SigWrite, Int, Int, <>)) : Unit");
+    assert_eq!(codes_with(&host, "def main() : Unit = ()"), ["E-405"]);
+}
+
+/// The same with the whole prelude of AURA, as its Appendix B.1 and B.2 have it: `compLifecycle` and
+/// `fsmOnEnter` take functions with all ten effects, and only four are native.
+#[test]
+fn s16_with_the_prelude_of_aura() {
+    let specs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/spec");
+    let aura = std::fs::read_dir(&specs)
+        .expect("docs/spec")
+        .map(|e| e.expect("an entry").path())
+        .find(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("aura-"))
+        })
+        .expect("the specification of AURA");
+    let text = std::fs::read_to_string(aura.join("05-grammar-and-elaboration.md"));
+    let text = text.expect("Appendix B").replace("\r\n", "\n");
+    let (_, b) = text.split_once("\n# APPENDIX B").expect("Appendix B");
+    let blocks: Vec<&str> = b.split("\n```\n").skip(1).step_by(2).take(2).collect();
+    let labels: Vec<&str> = blocks[0]
+        .lines()
+        .filter_map(|l| l.strip_prefix("effect ")?.split_whitespace().next())
+        .collect();
+    assert_eq!(labels.len(), 10);
+    let host = blocks
+        .join("\n")
+        .replace("! H", &format!("! <{}>", labels.join(", ")));
+    for (label, want) in [
+        ("SigRead", "E-405"),
+        ("SigWrite", "E-405"),
+        ("FsmRead", "E-405"),
+        ("FsmSend", "E-405"),
+        ("Dom", ""),
+        ("Clock", ""),
+        ("Fetch", ""),
+        ("Storage", ""),
+        ("Navigate", ""),
+        ("Telemetry", ""),
+    ] {
+        let src =
+            format!("def f(h: Hnd({label}, Int, Int, <>)) : Unit = ()\ndef main() : Unit = ()");
+        let want: Vec<&str> = want.split_whitespace().collect();
+        assert_eq!(codes_with(&host, &src), want, "{label}");
+    }
+    let src = "
+def answered(q: Request) : Response =
+  handle do Fetch.request q with handler Fetch {
+    | return(x) => x
+    | request(r, k) => resume k({status = 200, body = \"\"})
+    | subscribe(s, k) => {status = 500, body = \"\"}
+    | unsubscribe(t, k) => {status = 500, body = \"\"}
+  }
+def main() : Unit = ()";
+    assert_eq!(codes_with(&host, src), ["W-310"]);
+}
+
+/// S-22: what an alias stands for binds a name that one of its arguments mentions. The verdict does not
+/// depend on the name that the alias uses.
+#[test]
+fn s22_an_alias_does_not_capture_what_its_arguments_mention() {
+    for n in ["n", "m"] {
+        let cases = [
+            // The program of the audit: `pick(5)(7)` gave a reference to 7.
+            (
+                format!("alias P a = ({n}: Int) -> a ! <ST>"),
+                "def make(z: Int) : Ref {v: Int | v = z} ! <ST> = new(z)
+                 def pick(n: Int) : P (Ref {v: Int | v = n}) = make",
+                &["E-401"] as &[&str],
+            ),
+            (
+                format!("alias P a = ({n}: Int) -> a ! <ST>"),
+                "def same(n: Int, r: Ref {v: Int | v = n}) : P (Ref {v: Int | v = n}) = fn(z: Int) => r",
+                &[],
+            ),
+            // In a later parameter, and through another alias.
+            (
+                format!("alias K a = ({n}: Int, r: Ref a) -> Int"),
+                "def f(n: Int, g: (z: Int, r: Ref {v: Int | v = z}) -> Int) : K {v: Int | v = n} = g",
+                &["E-401"],
+            ),
+            (
+                format!("alias I a = ({n}: Int) -> a\nalias O b = (k: Int) -> I b"),
+                "def f(n: Int, g: (k: Int) -> (z: Int) -> Ref {v: Int | v = z}) : O (Ref {v: Int | v = n}) = g",
+                &["E-401"],
+            ),
+            (
+                format!("alias I a = (k: Int) -> a\nalias O b = ({n}: Int) -> I b"),
+                "def f(n: Int, g: (z: Int) -> (k: Int) -> Ref {v: Int | v = z}) : O (Ref {v: Int | v = n}) = g",
+                &["E-401"],
+            ),
+        ];
+        for (alias, defs, want) in &cases {
+            let src = format!("{alias}\n{defs}");
+            check(&[(&src, want)]);
+        }
+    }
+}
+
+/// S-32: S-22 came back where a type binds the name around the alias, and not a term. Each program is
+/// written with an alias whose binder has one name after another, and with what the alias stands for in
+/// its place, with a name that nothing else has: the verdict is always that one.
+#[test]
+fn s32_the_verdict_does_not_depend_on_the_names_inside_an_alias() {
+    // `X` is the binder and `A` the parameter of the alias.
+    let bodies = [
+        "(X: Int) -> A ! <ST>",
+        "(k: Int, X: Int) -> A ! <ST>",
+        "(X: Int, e: A) -> Unit",
+        "(X: Int) -> (Int) -> A",
+        "(k: Int) -> (X: Int) -> A",
+        "(X: {X: Int | X > 0}) -> A",
+        "({X: Int | X > 0}) -> A",
+    ];
+    // `P[T]` is the alias at T, and `Q[T]` the same with a binder that can be told from all others.
+    let refs = "Ref {v: Int | v = n}";
+    let places = [
+        "def f(n: Int, g: G) : P[R] = g",
+        "def f(g: (n: Int) -> G) : (n: Int) -> P[R] = g",
+        "def f(g: (k: Int) -> G) : (n: Int) -> P[R] = g",
+        "def f(g: (n: Int) -> P[R]) : (m: Int) -> P[Ref {v: Int | v = m}] = g",
+        "def f(g: (n: Int) -> G) : Int = let h: (n: Int) -> P[R] = g in 1",
+        "type Box = Box((n: Int) -> P[R])\ndef f(g: (n: Int) -> G) : Box = Box(g)",
+        "effect E { op : Int -> (n: Int) -> P[R] }
+         def f(g: (n: Int) -> G) : Int = handle let h = do E.op 1 in 1 with handler E {
+           | return(x) => x | op(a, k) => resume k(g) }",
+        "def f(g: (n: Int) -> (z: Int) -> G) : (n: Int) -> (z: Int) -> P[Ref {v: Int | v = n + z}] = g",
+        "def f(g: (n: Int) -> P[G]) : (n: Int) -> P[P[R]] = g",
+        "def f(n: Int, g: (n: Int) -> G) : (n: Int) -> P[R] = g",
+    ];
+    // What `g` gives: the right type, one about the binder of the alias, and one about another number.
+    let given = |body: &str, about: &str| {
+        let r = format!("Ref {{v: Int | v = {about}}}");
+        body.replace('X', "q").replace('A', &r)
+    };
+    let expand = |place: &str, with: &dyn Fn(&str) -> String| {
+        // From the innermost one out.
+        let mut s = place.replace("[R]", &format!("[{refs}]"));
+        while let Some(i) = s.rfind("P[") {
+            let end = i + s[i..].find(']').expect("closed");
+            s = format!("{}{}{}", &s[..i], with(&s[i + 2..end]), &s[end + 1..]);
+        }
+        s
+    };
+    let mut counts = [0, 0];
+    for body in bodies {
+        for place in places {
+            for about in ["n", "q", "0"] {
+                let place = place.replace('G', &given(body, about));
+                let plain = expand(&place, &|t| {
+                    format!("({})", body.replace('X', "q").replace('A', t))
+                });
+                let want = codes(&[&plain]);
+                counts[usize::from(want.is_empty())] += 1;
+                for x in ["q", "n", "m", "v", "z", "g", "f"] {
+                    // `v` is the binder of the refinement in the argument, and `k` that of the alias.
+                    let alias = format!("alias P a = {}", body.replace('X', x).replace('A', "a"));
+                    let used = expand(&place, &|t| format!("P ({t})"));
+                    let src = format!("{alias}\n{used}");
+                    assert_eq!(codes(&[&src]), want, "{src}\n\n{plain}");
+                }
+            }
+        }
+    }
+    assert!(counts[0] >= 60 && counts[1] >= 40, "{counts:?}");
+}
+
+/// S-23: the parameters of two function types that are compared are new names, though a variable in
+/// scope has the name of one.
+#[test]
+fn s23_a_parameter_of_a_function_type_is_not_the_variable_of_that_name() {
+    check(&[
+        (
+            "def f(x: Int, g: (x: Int) -> Ref {v: Int | v = x}) : Int =
+               let h: (y: Int) -> Ref {v: Int | v = x} = g in 1",
+            &["E-401"],
+        ),
+        (
+            "def f(x: Int, g: (x: Int) -> Ref {v: Int | v = x}) : Int =
+               let h: (y: Int) -> Ref {v: Int | v = y} = g in 1",
+            &[],
+        ),
+    ]);
+}
+
+/// S-24: a constructor gives a well-formed type, or it is an error.
+#[test]
+fn s24_a_constructor_does_not_give_a_type_that_is_not_well_formed() {
+    let data = "type Box a = Box({y: a | true})\n";
+    let bad = format!("{data}def f(r: Ref Int) : Unit = let b = Box(r) in ()");
+    let good = format!("{data}def f(r: Int) : Unit = let b = Box(r) in ()");
+    check(&[(&bad, &["E-206"]), (&good, &[])]);
+}
+
+/// Found by round 4 of the audit: a `match` on the field of a record with one field was E-401, or E-903.
+#[test]
+fn a_match_on_the_field_of_a_record_with_one_field_has_the_type_of_the_field() {
+    check(&[
+        (
+            "def f(r: {p: (Int, Int)}) : Int = match r.p with | (a, b) => a + b end",
+            &[],
+        ),
+        (
+            "affine type U a = U(a) | O
+             affine type V a b = V(a, U b) | Z
+             def g(z: V Int Str) : Str = match z with | V(_, U(s)) => s | _ => \"z\" end
+             def f(r: {p: V Int Str}) : Str =
+               match r.p with | V(1, _) => \"one\" | V(_, U(\"a\")) => \"a\" | x => g(x) end",
+            &[],
+        ),
+        (
+            "def f(r: {a: {b: {c: Int, d: Int}}}) : Int = match r.a.b with | (x, y) => x - y end
+             def g(r: {a: {b: Int, c: Int}}) : Int = let (x, y) = r.a in x - y
+             def h(r: {a: {b: Int}}) : Int = match r.a with | x => x.b end",
+            &[],
+        ),
+        (
+            "affine type U a = U(a)
+             def f(r: {p: U Int}) : (U Int, U Int) = (r.p, r.p)",
+            &["E-301"],
+        ),
+    ]);
+}

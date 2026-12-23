@@ -249,6 +249,21 @@ fn main_gets_a_capability_for_each_parameter() {
     }
 }
 
+/// RV-10: `main` may allocate and print. PT-2 covers it with the programs that it makes
+/// (tests/evidence/), and a user effect in the row of `main` is in the next test.
+#[test]
+fn rv10_a_program_that_allocates_and_prints_is_accepted_and_runs() {
+    let src = "def main(c: Cap[Console]) : Unit ! <IO, ST> =
+      let r = new(\"hello\") in put(r, \"hello again\"); print(get(r), c)";
+    assert!(verai_elab::check("", &[src]).is_ok());
+    let mut world = Rehearsal::default();
+    assert_eq!(
+        main_in(&mut world, &[src]).map(show).ok().as_deref(),
+        Some("()")
+    );
+    assert_eq!(world.printed, ["hello again"]);
+}
+
 #[test]
 fn a_main_that_cannot_be_started_is_e209() {
     let cases = [
@@ -260,6 +275,9 @@ fn a_main_that_cannot_be_started_is_e209() {
         "def main[a]() : Unit = ()",
         "def main[row r]() : Unit ! <IO | r> = ()",
         "effect Counter { tick : Unit -> Unit } def main() : Unit ! <IO, Counter> = ()",
+        // Rows are multisets, and `<IO, IO>` is not within `<IO, ST>` (found by DT-2).
+        "def main() : Unit ! <IO, IO> = ()",
+        "def main() : Unit ! <ST, IO, ST> = ()",
     ];
     for src in cases {
         // The elaborator reports a `main` with a wrong signature, and the machine that there is none.

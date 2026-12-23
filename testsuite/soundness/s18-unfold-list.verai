@@ -1,0 +1,18 @@
+-- S-18 (SOUNDNESS.md): g ends on each `List Nat`, and ys is a `List Int`. Both have the same sort.
+-- STAGE: 3
+-- EXPECTED: E-401
+-- UNCHECKED: E-904
+
+total def g(xs: List Nat) : Int decreases 0 =
+  match xs with
+  | Nil => 0
+  | Cons(n, t) => if n < 0 then 1 + g(xs) else 0
+  end
+
+def one(ys: List Int) : Int =
+  match ys with
+  | Nil => 1
+  | Cons(h, t) => if h < 0 then (unfold g(ys); 1 / 0) else 1
+  end
+
+def run() : Int = one(Cons(0 - 1, Nil))

@@ -1,0 +1,19 @@
+-- S-28 (SOUNDNESS.md): `is_Nil` of the program is not the tester of Nil that the equation of `len` has. Were both one symbol,
+-- the two unfolds would prove `false`.
+-- STAGE: 3
+-- EXPECTED: E-505
+-- UNCHECKED: E-904
+
+total def is_Nil(xs: List Int) : Bool = false
+
+total def len(xs: List Int) : Int =
+  match xs with
+  | Nil => 0
+  | Cons(h, t) => 1 + len(t)
+  end
+
+def run() : Int =
+  let xs: List Int = Nil in
+  let _ = unfold is_Nil(xs) in
+  let _ = unfold len(xs) in
+  1 / 0

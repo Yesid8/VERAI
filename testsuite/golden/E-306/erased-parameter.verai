@@ -1,0 +1,6 @@
+-- Golden test of E-306 (Multiplicity of a binder that does not fit its type: above the ceiling of the type, or 0 at a once-only type, F.5): multiplicity 0 at a once-only type (D-025). The function value would hold a token, under a type of ceiling w.
+-- EXPECTED: E-306
+-- AT: 5:19
+affine type Token = Token(Int)
+total def ghost(x:0 Token) : Int = 1
+def hidden(t: Token) : (u: Unit) -> Int = fn(u: Unit) => ghost(t)

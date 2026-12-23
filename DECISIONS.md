@@ -781,3 +781,219 @@ Alternatives considered: for point 4, counting in the elaborator too (two counts
 them has no authority); for point 6, following function values to see what they are (the totality check of 4.4
 looks at definitions only).
 Spec sections affected: 3.2, 6.1, 6.2, C.1, C.9, F.5 (W-310), H.4; AURA 2.3 and its table of codes.
+
+## D-025 (2026-12-22) — Evidence for the core checker: what DT-2 found, multiplicity 0, the audit
+Issue #55 (S2-C). Points 1 to 4 were decided by the owner, after DT-2 stopped the work.
+
+Changes of the specification:
+1. **(New) against an expected type** (C.3). The rule only synthesised `Ref t` from the type of the argument,
+   and `Ref` is invariant, so by its letter `let r: Ref Nat = new(5)` was E-401, against A.7, step 6. It has now
+   a second form, for an expected `Ref t`: the argument is checked against t. The reference is new, so nobody
+   can hold it at another type.
+2. **What may be bound at multiplicity 0** (C.3, 2.4). An instantiation counts as a value, and a call through a
+   variable that a `let` binds to an instantiation of a total definition counts as a call of it (point 6 of
+   D-024, which had not reached C.3). The reason is that the evaluation of such a term ends and has no effect,
+   **not** that it does not happen: the machine evaluates erased positions (S-09). Theorem 3.5 and D.7 now say
+   it that way, and that the theorem is about mode Full.
+3. **E-205** (C.2). A `let`, an `if`, a `match` or a constructor of a datatype with parameters has no
+   synthesised type, so as the body of a function value without an expected type it is E-205. (Abs) has now a
+   form that synthesises and one that checks. Only core terms made by hand are concerned.
+4. **Multiplicity 0 fits only a type of ceiling w** (2.2, C.1, C.2, C.3, E-306). With
+   `total def ghost(x:0 Token)`, `fn(u: Unit) => ghost(t)` was a function value, of ceiling w, that held a token:
+   the count of uses does not see an erased position. Nothing consumed it there, so no program went wrong, and
+   this is not an entry of SOUNDNESS.md; but it made part (a) of the invariant of D.6 false, on which D-023
+   relies. The new condition, written `m fits t`, holds for every binder: `let`, function values, definitions,
+   primitives and function types. 2.4 and D.6 are then true as they stand. The condition of S-09 stays: it is
+   about what the bound computation mentions, and this one about what the binder receives.
+   No example and no program of testsuite/ used multiplicity 0 at a once-only type.
+   Regressions: testsuite/golden/E-306/erased-*.verai.
+
+Defects of verai-types that DT-2 found, both repaired without a change of the rules, and neither unsound:
+5. **The row of `main`** was compared label by label, so `<IO, IO>` passed. Rows are multisets: E-209.
+6. **Operators** counted one use of each operand, and P.3 did not say so. By A.7, step 4, their parameters
+   were at w, so `x + 1` with `x:1 Int` was E-301. The owner decided the contrary: point 19.
+
+How the evidence is made (crates/verai-eval/tests/evidence/):
+7. **The slow checker** (`slow.rs`) was written by a subagent from the specification and the types of verai-core
+   only, without reading verai-types, and changed by the same one after points 1 to 4 and
+   after points 15 to 20, 22 and 27. It searches for a
+   derivation where the rules give a choice.
+8. **DT-2.** Every term of a small language up to 4 nodes, whatever its types, and up to 5 nodes when its types
+   fit: 48,563 terms. And 400 generated programs with 8 random changes each. The two checkers must give the
+   same verdict; when both reject, the codes may differ, because the rules give no order to the errors.
+9. **PT-1, PT-2 and PT-4** on 600 generated programs. Each run is bounded by a number of steps
+   (`Machine::steps`). The generator counts how many programs are accepted and how many use each construct, and
+   the tests fail below a minimum. PT-4 also makes nine kinds of double use, each rejected with its code.
+   `VERAI_EVIDENCE=n` makes n times more programs.
+10. **The test of the tests** (tools/rules_off.py, and a job of CI). It switches off 21 safety rules, one at a
+    time, in a copy of the workspace, and DT-2 or PT-4 fails for each of them.
+11. **`on_stack`** (verai-syntax) uses the stack that it is on if it was made by `on_stack` and has room, instead
+    of making a new thread each time. The tests above are a hundred times faster with it.
+
+The audit AT-1, round 1 (four new subagents, on 2026-12-22): resources and handlers in the surface language;
+the code of the core checker, with core programs made by hand; effects, polymorphism and the elaborator; and the
+rules by their letter. No program in the surface language broke soundness. What was found:
+12. **S-11**: a name bound again was taken for a total definition. Core made by hand only; repaired.
+13. **A verdict that changed from one run to the next.** The elaborator knew some lets by the address of a term,
+    and the body of an arm that nothing reaches is dropped, so another term could take its address and its
+    multiplicity. Repaired, with a regression that repeats the check.
+14. **Defects of the specification**: points 15 to 24, decided by the owner after the round. S-12 to S-15 are
+    those that are about soundness.
+
+Changes of the specification after round 1:
+15. **`IO` and `ST` are reserved** (C.1, 2.7): no effect has these names, not even in the prelude of a host (E-203).
+16. **(Prim) has the premises of (Inst)** for the type and row arguments of a polymorphic primitive (E-308, E-407).
+17. **Abstract types that are not affine** have no `=` (E-408), are not refinable (E-206), and a `match` on one needs a
+    wildcard (E-207). B.1 has the form of their values. The cost, in 6.1: a type that contains one is not
+    refinable either.
+18. **(Main)**: a `main` that asks for no capability has the parameter `_: Unit`. `def main() : Unit = ()` in a source
+    file declares it (A.2). In the core, an empty list of parameters is E-209.
+19. **Operators use each operand once** (P.3), all of them, so `x + 1` with `x:1 Int` is accepted, as F-04 asks, and
+    `x + x` is E-301. Primitives with a name keep the multiplicities of their signature.
+20. **The type that (Inst) gives is well-formed** (C.1): E-206 if it refines a type that is not refinable, and E-501 if a
+    predicate mentions a variable of such a type. For this to hold inside a datatype too, C.1 also asks for a
+    refinable argument where the fields of a datatype refine their parameter: `Box (Ref Int)`, with
+    `type Box a = Box({y: a | true})`, is E-206.
+21. **A.7, step 5**: a pair or a record with a once-only part that an earlier arm took apart is built again, wherever it is
+    in the scrutinee. Before, a correct program was E-301.
+22. **Erased `let`s** (C.3, A.7, step 3). What the elaborator takes out of one has multiplicity 0 too. And more may be
+    bound at 0, or `let _:0 = lem(n - 1)` would be E-309: values, operators and pure primitives, total calls,
+    `unfold`, and an `if`, `match` or `let` made only of these.
+23. **Refined parameters of the primitives of a host** (H.5, P.5): in unchecked mode the host checks them, and answers E-904.
+24. **C.10** has a rule by which a closed value synthesises any type that it checks against, for the proofs only, and
+    D.1 to D.3 are stated with `<=`. The typing of frames in D.2 keeps the row of the bound computation and the
+    condition of the gate. No checker implements this rule.
+
+And one limit of the tools, not of the language:
+25. **The size of a type.** The limit on what an alias expands to (300,000 nodes) holds for inferred types too: `id(id)(id)...`
+    doubles its type at each step, and 163 bytes used 6 GB. It is reported as not supported, not as an error.
+26. **When a round of the audit is clean**: when it finds nothing that AT-1 names. Other findings become issues, and do not
+    ask for another round.
+
+The audit AT-1, round 2 (four other new subagents, on 2026-12-22), with the same four subjects. Three of them found no
+accepted program that goes wrong: between them, more than 580,000 accepted core programs were run, and more than
+15,000 in the surface language were compared with interpreters that the auditors wrote. The fourth found S-16. The
+owner decided:
+27. **A native effect has no handler** (C.1, E-405): one with its label in the row of a primitive of a host. No type
+    `Hnd(E, ..)` of it is well-formed either, not even in what the host declares. Only the row of the primitive
+    itself counts: AURA's `compLifecycle` mentions Fetch and Dom in the types of its parameters, and both keep their
+    handlers. *Rejected:* primitives that may carry only labels without operations, because AURA's
+    Appendix B would have to change.
+28. **What a primitive is trusted for** (H.5) is said of its declared row: by itself it does only what the labels
+    written there say, and a row variable permits nothing. Without labels it ends and does not trap with E-901, whatever
+    the instance. Before, a primitive with the row `r` could be bound at multiplicity 0 for `r := <>`, and nothing
+    promised that it ends.
+
+Repaired in the code after the same round, without a change of the rules: two faults of the elaborator that rejected
+correct programs (E-903 for a handler literal whose clause gives `k` to a function, and E-403 or E-903 for a
+handler inside a clause), and a stack that overflowed on a chain of 2,000 aliases. The minor findings are in
+issues #64 and #65.
+
+The audit AT-1, round 3 (five other new subagents, on 2026-12-22): hosts; resources and continuations; the code of
+the core checker; the elaborator and effects; the rules by their letter. The auditors of resources and of the
+elaborator found nothing that AT-1 names, in more than 500,000 generated programs. The other three found S-19,
+S-20 and S-21, and the one who read the rules also found again a defect of the rules for stage 3 (`unfold` in what
+proves that a function ends), which has its own pull request. From here on the owner left the repairs to the implementer, with
+the rule to reject too much rather than too little and to take the smallest repair.
+29. **The general rule for hosts** (H.5): after each thing that a host does, the configuration is well typed (C.10) and
+    satisfies the invariant of D.6, together with what the host keeps, and the host did only what the row
+    says. The rest of H.5 follows from it, for each way in which a host gives something. Once-only values are counted by
+    their tags, at any depth. What a host keeps and runs later runs with an empty stack, in the same machine, with a
+    closed row contained in P. *Rejected:* a list of conditions only, which is what had the gaps.
+30. **`handle` receives the table of tags**, as `prim` does. *Rejected:* an operation that cannot take or give a once-only
+    value, because AURA's tokens go through native handlers.
+31. **What the interpreter checks of a host** is what costs nothing that grows with the value, and it is E-903. The rest
+    is trust, and 1.7 lists it. *Rejected:* to walk through every value at each call, which makes a loop over a
+    list quadratic; and to say nothing, because a wrong host then fails far from its fault. A definition that
+    `Machine::call` starts must have a closed row in P, so a polymorphic one is not started from outside.
+32. **Unnamed parameters** (S-20): each `_` or missing name stands for a new name, unique in the whole check of a
+    definition and unlike those of the comparison of types, and a message shows it as `_`. *Rejected:* names by
+    position, which are the same in two nested functions; and to refuse such core terms, because the elaborator
+    writes `_` in definitions. DT-2 has a new test that changes only names, and it finds S-20 without
+    the repair.
+33. **A name means one thing** (C.1, S-21): a binder with a name in scope is E-203, and a predicate about `_` is E-501.
+    *Rejected:* rules that rename, which every checker would have to follow. This settles points 4 and 12 of #65.
+34. **Findings that need a host** (H.8, I.2), decided by the owner: from round 4 on they are repaired, and do not keep
+    a stage of VERAI open, because `veraic` has the empty host. AURA's elaborated stage, the first with
+    a host that adds something, does not close without a round of AT-1 on it that finds nothing.
+
+Repaired in the code after round 3, without a change of the rules: two more causes of E-903 in the elaborator, for a function
+value in a clause that resumes its continuation, and for an expression that resumes those of two clauses. What a
+function value in a clause performs now counts for the handler of the clause, also when it is called under a
+handler that takes the effect away. So a few correct programs that were accepted are now E-403 (4 of 27,000
+random ones, where 150 others are now accepted); to write the type of the function avoids it. The minor findings
+are in issues #61, #64 and #65, and #66 is for AURA.
+
+The audit AT-1, round 4 (five other new subagents, on 2026-12-22): hosts; the code changed since round 2; the rules by
+their letter; the core checker; the elaborator and the surface language. An external review sent its own audit of
+the core checker on the same day, and it counts as part of this round. The auditor of the surface language found
+nothing that AT-1 names, in 54,000 changed programs. The others found S-22 to S-27.
+35. **An alias keeps the meaning of its arguments** (A.3, S-22): when what it stands for binds a name that is in scope
+    where the alias is used, the binder is renamed. *Rejected:* an error in that case, because the author of the
+    program does not see the names inside an alias.
+36. **A name that a rule takes from a type is new in Gamma** (C.1, (S-Fun), S-23), types that differ only in what they
+    bind are one type, and each `_` is a variable of its own. *Rejected:* E-203 for a function type that binds
+    a name in scope, because it is common and harmless in the source.
+37. **(Con) asks that its result is well-formed** (S-24), as (Inst) and (Prim) do. And in (New), when nothing is expected, the
+    content has no refinement around it: the rule had two results and the two checkers took different ones. *Rejected:*
+    to keep the refinements, because `Ref` is invariant and a `Ref Nat` would not be a `Ref Int`.
+38. **Hosts** (D.6, H.5, S-25). No consumed tag occurs in a configuration; two live tokens of a kind have different numbers;
+    a host fails only with E-901 or E-904, and E-902 is said by the machine, when a host consumes a tag twice; a run that
+    trapped is over; `prelude_extension` is always one text. The interpreter now also checks that the
+    store is its own, that `Machine::call` names a definition and gives all its arguments, that no two of them
+    share a tag, that a function given exists and takes as many arguments, that nothing once-only goes to the
+    store inside pairs, that the effects of the host are those of the check, and the codes of its traps.
+    *Rejected:* to give `Store` by value or behind a handle, which changes the interface for one check of a pointer.
+39. **The names that the checker makes are its own** (C.1, S-26): a variable that has one is E-203. *Rejected:* to look for a
+    name that is not in use at each comparison, which costs more and has to be right in more places.
+40. **The digest is that of the program and not of its printed form** (F-09, S-27). *Rejected:* a mark on definitions in the
+    printed form, which would leave the next two things that print alike.
+41. **DT-2 has a test about names in types**, from the program that came with the review: types with binders from a small pool
+    of names, which repeat, hide and capture. Each program is also compared with itself after every binder got a
+    name of its own, so a fault that both checkers share shows. The generator now covers datatypes whose fields
+    bind names, and multiplicities; four of five programs are accepted, where one of five was. Five rules about names are
+    in `tools/rules_off.py`, which has 27.
+
+Repaired in the code after round 4, without a change of the rules: a `match` on the field of a record with one field was
+E-401 or E-903. The minor findings are in issue #64.
+
+The audit AT-1, round 5 (five other new subagents, on 2026-12-22): the same areas as round 4. The one who read the rules
+found three gaps in the text for stage 3 (S-28 to S-30), and none in the checker. The one of hosts found two ways to make the
+interpreter crash, which need a host, and two others found one that does not (S-31). And two repairs of round 4 were
+incomplete: that of S-22 (S-32) and that of S-26 (S-33).
+42. **Each thing that the solver knows has a symbol of its own** (4.7, S-28), whatever the names in the program are. *Rejected:* to
+    forbid definitions with those names, because the list grows with each datatype and `mul` is a good name.
+43. **Every name that a rule makes is new** (C.1, S-29), said once for all the rules, and written in (Exact) and (Unfold). The
+    rules were read again one by one for this: those that make a name are (Exact), (Unfold), (S-Refine) and (S-Fun). The
+    variables of a pattern and those of a clause are also distinct (E-203), and so are the parameters of a datatype, an alias and a
+    primitive; both checkers did it. *Rejected:* a condition in the one rule that failed, which is how S-21 left S-23
+    and S-29.
+44. **The hypotheses are part of the order and of the sum of contexts** (C.1, S-30): both ask for the same ones. *Rejected:* an order
+    where the larger context may have more hypotheses, which is sound and which no rule needs.
+45. **What the interpreter does with the values of a host** (S-31): a pair knows from its making whether it holds a
+    once-only value, so only `Value::pair` makes one, and `Value::data` the others; and the queue that frees values lives as long
+    as the thread. The machine now also compares the names of the operations and primitives of the host, refuses a row with a label twice in
+    `Machine::call`, and does not resume a run that ended with a trap. *Rejected:* to look only at the outermost pair, which
+    lets a ticket into the store.
+46. **The binder of an alias is renamed until its name is free** (S-32) in every scope around the place that uses the alias. The regression
+    compares each program with the one where the alias is written out by hand, for seven aliases, ten places and seven
+    names. *Rejected:* to rename every binder of every alias, which makes the messages harder to read.
+47. **A parameter without a name has none in a comparison** (S-33), in place of a name that nothing else should have. A test
+    compares every pair of 576 small types with what their names mean, and DT-2 now puts names of the checker inside types.
+    *Rejected:* to refuse such names inside types too, which adds a rule to C.1 for no program.
+48. **The digest walks the chain of `let`s by a loop** (S-31), as the checker and the machine do.
+
+Repaired in the code after round 5, without a change of the rules: a `match` on the field of a one-field record, when the
+field is itself a record. The minor findings are in issues #64 and #65.
+
+The audit AT-1, round 6 (five other new subagents, on 2026-12-23): **clean**. The areas were the machine and hosts; the code changed since
+round 5; the rules by their letter; the core checker; the elaborator and the surface language. Nobody found a program that
+`veraic` accepts and that does what AT-1 names. Among other things they ran 105,000 core programs of a new generator, which finds
+the faults when a rule is off, and compared 20,792 definitions with aliases with their expansions. The auditors of hosts and of the changed
+code each found a defect that needs a host (S-34), which by point 34 is repaired and does not keep the stage open.
+49. **What a host gives is checked by a loop** (S-34), and the components of a pair are private, so nothing changes one after
+    it is made. The table of tags is tied to its machine, as the store is, and a pair with a once-only value inside is refused where the type is a
+    variable. *Rejected:* to run the check on a larger stack, which starts a thread for each value.
+
+What the round noted beside that, a caller of the library that changes the prelude's declarations inside a core program, is point 7 of
+issue #65. The other minor findings are in issues #64 and #65.

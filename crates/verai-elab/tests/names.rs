@@ -93,6 +93,13 @@ fn every_kind_of_name_that_is_not_declared() {
     }
 }
 
+/// A function type inside another one may use its names again.
+#[test]
+fn a_function_type_may_repeat_a_name_of_the_one_around_it() {
+    let src = "def f(x: Int, g: (x: Int) -> (x: Int) -> {v: Int | v > x}) : Int = g(1)(2)";
+    assert!(codes(src).is_empty(), "{:?}", codes(src));
+}
+
 #[test]
 fn duplicates_and_wrong_numbers_of_arguments() {
     for (src, code) in [
@@ -105,6 +112,11 @@ fn duplicates_and_wrong_numbers_of_arguments() {
         ("effect IO { a : Unit -> Unit }", "E-203"),
         ("permission FS", "E-203"),
         ("def f(x: Int, x: Int) : Int = 1", "E-203"),
+        ("def f(g: (x: Int, x: Int) -> Int) : Int = g(1, 2)", "E-203"),
+        (
+            "alias A = (x: Int, y: Int, x: {x: Int | x > y}) -> Int",
+            "E-203",
+        ),
         ("def f[a, a](x: a) : Int = 1", "E-203"),
         (
             "def f(p: (Int, Int)) : Int = match p with | (x, x) => x end",

@@ -8,7 +8,7 @@
 //! rule expects comes from the outside, so that an effect that is not permitted is reported where it
 //! is performed.
 
-use crate::ctx::{Ctx, Delta};
+use crate::ctx::{COMPARED, Ctx, Delta, is_reserved};
 use crate::env::{Env, Scheme};
 use crate::rows;
 use crate::usage::{Usage, Use, Why};
@@ -17,7 +17,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use verai_core::{
     Arm, Atom, CorePat, Id, Kappa, Lit, Mult, OpClause, PTerm, Param, PrimOp, Row, RowKind, Subst,
-    Term, TermKind, Type, print,
+    Term, TermKind, Type, UNNAMED, print,
 };
 use verai_syntax::ast::{BaseTy, BinOp, UnOp};
 use verai_syntax::{Code, Diag, Note, Span};
@@ -110,7 +110,7 @@ fn is_subtype(t1: &Type, t2: &Type, fresh: &mut usize) -> bool {
                     return false;
                 }
                 *fresh += 1;
-                let z = Atom::Var(Id::new(&format!("parameter {fresh}")));
+                let z = Atom::Var(Id::new(&format!("{COMPARED}{fresh}")));
                 for (s, p) in [(&mut s1, p), (&mut s2, q)] {
                     if let Some(x) = &p.name {
                         s.atom(x, &z);
@@ -153,6 +153,8 @@ pub(crate) struct Checker<'a> {
     /// The variables that stand for an instantiation of a total definition: applying one is a call of
     /// that definition (E-309).
     total: HashSet<Id>,
+    /// How many parameters without a name were given one.
+    unnamed: usize,
     /// The errors in the use of variables, which do not stop the check.
     pub(crate) errors: Vec<Diag>,
     /// The resources that are never used (W-310).
@@ -178,9 +180,17 @@ impl<'a> Checker<'a> {
             ctx,
             delta,
             total: HashSet::new(),
+            unnamed: 0,
             errors: Vec::new(),
             warnings: Vec::new(),
         }
+    }
+
+    /// A name for a parameter that has none, or `_` (C.1): different from every name of a program, from the
+    /// others given here, and from those of [`is_subtype`]. A message shows it as `_`.
+    fn unnamed(&mut self) -> Id {
+        self.unnamed += 1;
+        Id::new(&format!("{UNNAMED}{}", self.unnamed))
     }
 
     fn first_error(&mut self) -> Option<Diag> {
@@ -192,6 +202,8 @@ impl<'a> Checker<'a> {
     /// variables outside.
     pub(crate) fn pop(&mut self, depth: usize, mut used: Usage, at: Span) -> Usage {
         for (x, m, t) in self.ctx.pop(depth) {
+            // The next binder of this name may stand for something else.
+            self.total.remove(&x);
             let u = used.remove(&x);
             let times = u.as_ref().map_or(Mult::Zero, |u| u.m);
             if let Some(u) = u
@@ -220,7 +232,7 @@ impl<'a> Checker<'a> {
             env: self.env,
             tys: &self.ctx.ty_vars,
             rows: &self.ctx.row_vars,
-            vars: &|x| self.ctx.get(x).is_some(),
+            vars: &|x| self.ctx.get(x).map(|(_, t)| t),
             at,
         })
     }
@@ -232,6 +244,9 @@ impl<'a> Checker<'a> {
     fn push(&mut self, x: &Id, m: Mult, t: Type, at: Span) -> Result<(), Diag> {
         if self.ctx.push(x, m, t) {
             Ok(())
+        } else if is_reserved(x) {
+            let msg = format!("`{x}` is a name that the checker keeps for itself");
+            error(Code::E203, at, msg)
         } else {
             error(Code::E203, at, format!("`{x}` is bound twice"))
         }
@@ -478,8 +493,8 @@ impl<'a> Checker<'a> {
         for p in params {
             self.well_formed(&p.ty, at)?;
             let x = p.name.clone().unwrap_or_else(Id::wildcard);
-            if !p.m.leq(self.env.datas.ceil(&p.ty)) {
-                self.errors.push(above_ceiling(&x, p.m, &p.ty, at));
+            if !self.env.datas.fits(p.m, &p.ty) {
+                self.errors.push(unfit(&x, p.m, &p.ty, at));
             }
             self.push(&x, p.m, p.ty.clone(), at)?;
         }
@@ -562,7 +577,9 @@ impl<'a> Checker<'a> {
             }
             s.row_var(r, eps.clone());
         }
-        Ok(s.ty(&scheme.ty))
+        let t = s.ty(&scheme.ty);
+        self.well_formed(&t, at)?;
+        Ok(t)
     }
 
     /// `ms(eps)` (B.5)
@@ -680,8 +697,8 @@ impl<'a> Checker<'a> {
                 }
                 None => self.infer(rhs, eps)?,
             };
-            if !m.leq(self.env.datas.ceil(&t)) {
-                self.errors.push(above_ceiling(x, *m, &t, e.span));
+            if !self.env.datas.fits(*m, &t) {
+                self.errors.push(unfit(x, *m, &t, e.span));
             }
             if *m == Mult::Zero {
                 self.erased(rhs, &r, &used);
@@ -712,24 +729,9 @@ impl<'a> Checker<'a> {
 
     /// The condition of (Let) on what is bound at multiplicity 0, a term with this row and usage.
     fn erased(&mut self, rhs: &Term, row: &Row, used: &Usage) {
-        let call = |f: &Atom| match f {
-            Atom::Global(g) => self.env.is_total(g),
-            Atom::Var(x) => self.total.contains(x),
-            Atom::Lit(_) => false,
-        };
-        let ok = match &rhs.kind {
-            TermKind::Atom(_)
-            | TermKind::Fn { .. }
-            | TermKind::Con { .. }
-            | TermKind::Pair(..)
-            | TermKind::Handler { .. }
-            | TermKind::Inst { .. } => true,
-            TermKind::App { f, .. } => call(f) && *row == Row::default(),
-            _ => false,
-        };
-        if !ok {
-            let msg = "what is bound at multiplicity 0 is a value, or a call of a total definition that \
-                       performs nothing";
+        if *row != Row::default() || !self.erasable(rhs, &mut Vec::new()) {
+            let msg = "what is bound at multiplicity 0 must end and perform nothing: it is made of \
+                       values, pure primitives and calls of total definitions";
             self.errors.push(Diag::new(Code::E309, rhs.span, msg));
             return;
         }
@@ -744,6 +746,54 @@ impl<'a> Checker<'a> {
             );
             self.errors.push(Diag::new(Code::E309, u.at, msg));
         }
+    }
+
+    /// Whether `e`, whose row is `<>`, is erasable (C.3). `bound` has the names bound around it inside
+    /// the computation, and whether each one stands for an instantiation of a total definition.
+    fn erasable<'t>(&self, e: &'t Term, bound: &mut Vec<(&'t Id, bool)>) -> bool {
+        let depth = bound.len();
+        let mut e = e;
+        while let TermKind::Let { x, rhs, body, .. } = &e.kind {
+            if !self.erasable(rhs, bound) {
+                return false;
+            }
+            let total = matches!(&rhs.kind, TermKind::Inst { def, .. } if self.env.is_total(def));
+            bound.push((x, total));
+            e = body;
+        }
+        let ok = match &e.kind {
+            TermKind::Atom(_)
+            | TermKind::Fn { .. }
+            | TermKind::Con { .. }
+            | TermKind::Pair(..)
+            | TermKind::Handler { .. }
+            | TermKind::Inst { .. }
+            | TermKind::Prim { .. }
+            | TermKind::Unfold { .. } => true,
+            TermKind::App { f, .. } => match f {
+                Atom::Global(g) => self.env.is_total(g),
+                Atom::Var(x) => {
+                    let inner = bound.iter().rev().find(|(y, _)| *y == x);
+                    inner.map_or_else(|| self.total.contains(x), |(_, total)| *total)
+                }
+                Atom::Lit(_) => false,
+            },
+            TermKind::If { t, e, .. } => self.erasable(t, bound) && self.erasable(e, bound),
+            TermKind::Match { arms, .. } => arms.iter().all(|arm| {
+                let depth = bound.len();
+                match &arm.pat {
+                    CorePat::Con(_, xs) => bound.extend(xs.iter().map(|x| (x, false))),
+                    CorePat::Pair(x, y) => bound.extend([(x, false), (y, false)]),
+                    CorePat::Lit(_) | CorePat::Wild => {}
+                }
+                let ok = self.erasable(&arm.body, bound);
+                bound.truncate(depth);
+                ok
+            }),
+            _ => false,
+        };
+        bound.truncate(depth);
+        ok
     }
 
     /// What `rhs`, whose row `r` is multishot, is called in E-305.
@@ -813,8 +863,10 @@ impl<'a> Checker<'a> {
                         return error(Code::E401, at, msg);
                     }
                     self.params(std::slice::from_ref(p), at)?;
-                    if let (Some(x), Some(y)) = (&p.name, &q.name) {
-                        names.atom(y, &Atom::Var(x.clone()));
+                    if let Some(y) = &q.name {
+                        let x = p.name.clone().filter(|x| !x.is_wildcard());
+                        let x = x.unwrap_or_else(|| self.unnamed());
+                        names.atom(y, &Atom::Var(x));
                     }
                 }
                 let ret = names.ty(ret);
@@ -1039,10 +1091,10 @@ fn overuse(x: &Id, m: Mult, u: &Use) -> Diag {
     }
 }
 
-/// E-306, for the binder `x:m t`.
-pub(crate) fn above_ceiling(x: &Id, m: Mult, t: &Type, at: Span) -> Diag {
+/// E-306, for the binder `x:m t`, whose multiplicity does not fit its type.
+pub(crate) fn unfit(x: &Id, m: Mult, t: &Type, at: Span) -> Diag {
     let msg = format!(
-        "{} is bound at multiplicity {m}, and a value of the type `{}` can be used once",
+        "{} is bound at multiplicity {m}, and a value of the type `{}` can be used once: only 1 fits it",
         named(x),
         print::ty(t)
     );
