@@ -315,3 +315,13 @@ regressions, F-01 to F-10 of H.8.
   is `$`. Found by the audit AT-1, round 5.
 - State: fixed in the code by D-025, point 47: such a parameter has no name there either
 - Regression: crates/verai-types/tests/checker.rs::s33_a_parameter_without_a_name_is_no_name_at_all, crates/verai-core/src/subst.rs::types_are_the_same_when_their_names_mean_the_same
+
+## S-34 (2026-12-23) — A long tuple from a host could make the interpreter crash
+- Claim: V1
+- Defect: the check of a value that a host gives called itself once for each part of a tuple, on the stack of the
+  thread of the host. With a type of 14,000 parts, which the checker accepts, a correct answer overflowed it. S-31 was
+  repaired for what a host writes in the store, and not for what it gives. `veraic`, whose host is empty, was not
+  concerned. Found by the audit AT-1, round 6.
+  The repair of S-31 also left a way to put a once-only value in the store: a host could change a component of a pair after it was made.
+- State: fixed in the code by D-025, point 49
+- Regression: crates/verai-eval/tests/host.rs::s34_a_host_gives_a_tuple_of_any_length

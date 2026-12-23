@@ -985,3 +985,15 @@ incomplete: that of S-22 (S-32) and that of S-26 (S-33).
 
 Repaired in the code after round 5, without a change of the rules: a `match` on the field of a one-field record, when the
 field is itself a record. The minor findings are in issues #64 and #65.
+
+The audit AT-1, round 6 (five other new subagents, on 2026-12-23): **clean**. The areas were the machine and hosts; the code changed since
+round 5; the rules by their letter; the core checker; the elaborator and the surface language. Nobody found a program that
+`veraic` accepts and that does what AT-1 names. Among other things they ran 105,000 core programs of a new generator, which finds
+the faults when a rule is off, and compared 20,792 definitions with aliases with their expansions. The auditors of hosts and of the changed
+code each found a defect that needs a host (S-34), which by point 34 is repaired and does not keep the stage open.
+49. **What a host gives is checked by a loop** (S-34), and the components of a pair are private, so nothing changes one after
+    it is made. The table of tags is tied to its machine, as the store is, and a pair with a once-only value inside is refused where the type is a
+    variable. *Rejected:* to run the check on a larger stack, which starts a thread for each value.
+
+What the round noted beside that, a caller of the library that changes the prelude's declarations inside a core program, is point 7 of
+issue #65. The other minor findings are in issues #64 and #65.

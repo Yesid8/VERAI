@@ -1,6 +1,9 @@
--- S-30 (SOUNDNESS.md): a division is not accepted under a hypothesis that the context does not have.
+-- S-30 (SOUNDNESS.md): the second division is not in the branch where `d != 0` is known.
 -- STAGE: 3
 -- EXPECTED: E-505
 -- UNCHECKED: E-904
 
-def run() : Int = 1 / 0
+def run() : Int =
+  let d = 5 - 5 in
+  let n = if d != 0 then 1 / d else 0 in
+  n + 1 / d

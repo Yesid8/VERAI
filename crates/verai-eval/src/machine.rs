@@ -238,8 +238,8 @@ impl<'a> Machine<'a> {
             host_effects,
             declared: Declared::new(program),
             store: Store::new(id.clone()),
+            tags: Tags::new(id.clone()),
             id,
-            tags: Tags::new(),
             host,
             world,
             limit: DEFAULT_LIMIT,
@@ -290,7 +290,7 @@ impl<'a> Machine<'a> {
     }
 
     fn can_start(&self, def: &str, args: &[Value]) -> Result<(), Halt> {
-        self.own_store()?;
+        self.own_tables()?;
         let Some(d) = self.defs.get(&Id::new(def)) else {
             return broken(format!(
                 "started a run of `{def}`, which is not a definition"
@@ -327,12 +327,15 @@ impl<'a> Machine<'a> {
         })
     }
 
-    /// The store is still the one of this machine (H.5).
-    fn own_store(&self) -> Result<(), Halt> {
-        if Rc::ptr_eq(&self.store.machine, &self.id) {
-            return Ok(());
+    /// The store and the table of tags are still those of this machine (H.5).
+    fn own_tables(&self) -> Result<(), Halt> {
+        if !Rc::ptr_eq(&self.store.machine, &self.id) {
+            return broken("put the store of another machine in the place of this one");
         }
-        broken("put the store of another machine in the place of this one")
+        if !self.tags.are_of(&self.id) {
+            return broken("put the tags of another machine in the place of these");
+        }
+        Ok(())
     }
 
     /// Checks the values that the host gives at once, each with its type (H.5).
@@ -356,7 +359,7 @@ impl<'a> Machine<'a> {
         let (effect, op) = &s.op;
         let ready = if Rc::ptr_eq(&s.machine, &self.id) {
             let t = self.declared.op(effect, op);
-            self.own_store()
+            self.own_tables()
                 .and_then(|()| self.given(one(&v, t), || format!("answered `{effect}.{op}` with")))
         } else {
             broken("resumed a run in another machine")
@@ -576,10 +579,10 @@ impl<'a> Machine<'a> {
         let result = self.host.prim(id, args, &mut self.store, &mut self.tags);
         let failed = || format!("the primitive `{id}` of the host failed");
         let refused = std::mem::take(&mut self.store.refused);
+        self.own_tables()?;
         if self.tags.take_twice() {
             return Err(Halt::Trap(Code::E902, failed()));
         }
-        self.own_store()?;
         if refused {
             return broken(format!(
                 "wrote, for the primitive `{id}`, a once-only value in the store, or where there is no \
@@ -681,7 +684,9 @@ impl<'a> Machine<'a> {
         let parked = matches!(&action, HostAction::Park(s) if s.tag.same(&tag));
         // Unless it is parked, the run goes on here or is over, and what the host may have kept of it
         // is of no use.
-        let mine = (parked && !twice) || self.tags.consume(&tag);
+        let own = self.own_tables();
+        let mine = (parked && !twice && own.is_ok()) || self.tags.consume(&tag);
+        own?;
         if twice {
             return Err(Halt::Trap(Code::E902, failed()));
         }

@@ -30,13 +30,21 @@ impl Tag {
 /// Creates and consumes tags. Only a machine makes one, so a host cannot put another in its place.
 #[derive(Debug)]
 pub struct Tags {
+    /// The machine that they are of.
+    machine: Rc<()>,
     /// Some tag was consumed a second time.
     twice: bool,
 }
 
 impl Tags {
-    pub(crate) fn new() -> Tags {
-        Tags { twice: false }
+    pub(crate) fn new(machine: Rc<()>) -> Tags {
+        let twice = false;
+        Tags { machine, twice }
+    }
+
+    /// True if they are those of `machine`: a host can exchange them with those of another one.
+    pub(crate) fn are_of(&self, machine: &Rc<()>) -> bool {
+        Rc::ptr_eq(&self.machine, machine)
     }
 
     /// A new tag, live.
@@ -135,17 +143,26 @@ impl DataValue {
     }
 }
 
-/// A pair of values. [`Value::pair`] makes one.
+/// A pair of values. [`Value::pair`] makes one, and nothing changes it.
 #[derive(Debug)]
-#[non_exhaustive]
 pub struct PairValue {
-    /// The first component.
-    pub fst: Value,
-    /// The second component.
-    pub snd: Value,
+    pub(crate) fst: Value,
+    pub(crate) snd: Value,
     /// A component, or a component of one that is a pair, has a tag. It is known when the pair is made,
     /// so that nothing has to walk through it later.
     pub(crate) once_only: bool,
+}
+
+impl PairValue {
+    /// The first component.
+    pub fn fst(&self) -> &Value {
+        &self.fst
+    }
+
+    /// The second component.
+    pub fn snd(&self) -> &Value {
+        &self.snd
+    }
 }
 
 /// The value of an abstract affine type: a resource outside the program.

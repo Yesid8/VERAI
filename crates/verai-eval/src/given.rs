@@ -1,7 +1,7 @@
 //! What the machine checks of a value that a host gives (H.5): the part of the general rule whose cost
 //! does not grow with the value. The rest is trusted.
 
-use crate::value::{Tag, Value};
+use crate::value::Value;
 use std::collections::HashMap;
 use verai_core::{Id, Kappa, Program, TermKind, Type, print};
 use verai_syntax::ast::BaseTy;
@@ -79,7 +79,19 @@ impl Declared {
     ) -> Result<(), String> {
         let mut tags = Vec::new();
         for (v, t) in vs {
-            self.form(v, t, locations, &mut tags)?;
+            // A loop, because a tuple can have thousands of parts, and this runs on the stack of the host.
+            let mut todo = vec![(v, t)];
+            while let Some((v, t)) = todo.pop() {
+                match (t.unrefined(), v) {
+                    (Type::Pair(a, b), Value::Pair(p)) => {
+                        todo.extend([(&p.snd, &**b), (&p.fst, &**a)])
+                    }
+                    _ => {
+                        self.form(v, t, locations)?;
+                        tags.extend(v.outer_tag());
+                    }
+                }
+            }
         }
         for (i, a) in tags.iter().enumerate() {
             if !a.is_live() {
@@ -92,13 +104,8 @@ impl Declared {
         Ok(())
     }
 
-    fn form<'v>(
-        &self,
-        v: &'v Value,
-        t: &Type,
-        locations: usize,
-        tags: &mut Vec<&'v Tag>,
-    ) -> Result<(), String> {
+    /// The outermost form of a value that is not a pair.
+    fn form(&self, v: &Value, t: &Type, locations: usize) -> Result<(), String> {
         let t = t.unrefined();
         let ok = match (t, v) {
             (Type::Base(b), v) => matches!(
@@ -109,7 +116,7 @@ impl Declared {
                     | (BaseTy::Unit, Value::Unit)
             ),
             // The type is that of the call, which the machine does not know. It has the ceiling w.
-            (Type::Var(_), v) => v.outer_tag().is_none(),
+            (Type::Var(_), v) => !v.is_once_only(),
             (Type::Fun { params, .. }, v) => {
                 let takes = match v {
                     Value::Fn(c) => match &c.term.kind {
@@ -120,11 +127,6 @@ impl Declared {
                     _ => None,
                 };
                 takes == Some(params.len())
-            }
-            (Type::Pair(a, b), Value::Pair(p)) => {
-                self.form(&p.fst, a, locations, tags)?;
-                self.form(&p.snd, b, locations, tags)?;
-                true
             }
             (Type::Pair(..), _) => false,
             (Type::Data(d, _), v) => match self.datas.get(d) {
@@ -141,7 +143,7 @@ impl Declared {
                     matches!(v, Value::Token(k) if k.kind == *d)
                 }
                 // A host represents a value of an abstract type that is not affine as it likes.
-                Some(Data { affine: false, .. }) | None => v.outer_tag().is_none(),
+                Some(Data { affine: false, .. }) | None => !v.is_once_only(),
             },
             (Type::RefCell(_), v) => matches!(v, Value::Loc(n) if *n < locations),
             (Type::Cap(p), v) => matches!(v, Value::Cap(q) if p == q),
@@ -153,13 +155,10 @@ impl Declared {
             }
             (Type::Refined { .. }, _) => true,
         };
-        if !ok {
-            return Err(wrong(v, t));
+        match ok {
+            true => Ok(()),
+            false => Err(wrong(v, t)),
         }
-        if !matches!(v, Value::Pair(_)) {
-            tags.extend(v.outer_tag());
-        }
-        Ok(())
     }
 }
 

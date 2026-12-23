@@ -738,3 +738,106 @@ fn a_machine_knows_its_host_and_when_a_run_is_over() {
         assert!(end.starts_with("E-902"), "{end}");
     });
 }
+
+/// S-34: a tuple that a host gives, as the answer of an operation and as an argument, can be as long as its
+/// type may be. The thread is a small one, as that of an embedding can be.
+#[test]
+fn s34_a_host_gives_a_tuple_of_any_length() {
+    let run = || {
+        const N: usize = 5000;
+        let tuple = |n: usize| {
+            let first = Value::Int(1.into());
+            (1..n).fold(first, |t, _| Value::pair(Value::Int(1.into()), t))
+        };
+        let ty = format!("({})", vec!["Int"; N].join(", "));
+        let ext: &'static str = format!("effect Ask {{ ask : Unit -> {ty} }}").leak();
+        let src = format!(
+            "def f(p: {ty}) : Int = let (a, b) = p in a
+             def main() : Unit ! <Ask> = let (a, b) = do Ask.ask () in ()"
+        );
+        for (n, good) in [(N, true), (N - 1, false)] {
+            let mut host = Made {
+                ext,
+                prim: no_prim,
+                handle: |_: &str, _: Value, _: Suspended, _: &mut Tags| {
+                    HostAction::Resume(tuple(n))
+                },
+            };
+            accepted(&mut host, &src, |m| {
+                let ends = [
+                    show(m.main().expect("main")),
+                    show(m.call("f", vec![tuple(n)])),
+                ];
+                match good {
+                    true => assert_eq!(ends, ["()", "1"]),
+                    false => ends
+                        .iter()
+                        .for_each(|e| assert!(e.starts_with("E-903"), "{e}")),
+                }
+            });
+        }
+    };
+    let small = std::thread::Builder::new().stack_size(1 << 20);
+    small
+        .spawn(run)
+        .expect("a thread")
+        .join()
+        .expect("no panic");
+}
+
+/// A host that puts the table of tags of another machine in the place of the one that it is given.
+struct TagsOf<'a>(&'a mut Tags);
+struct Swaps;
+
+impl Host for TagsOf<'_> {
+    fn prelude_extension(&self) -> &str {
+        "primitive swap() : Unit ! <IO>"
+    }
+
+    fn prim(&mut self, _: &Id, _: &[Value], _: &mut Store, tags: &mut Tags) -> PrimResult {
+        std::mem::swap(self.0, tags);
+        PrimResult::Value(Value::Unit)
+    }
+
+    fn handle(&mut self, _: &Id, _: &Id, _: Value, _: Suspended, _: &mut Tags) -> HostAction {
+        HostAction::Trap(Code::E903)
+    }
+}
+
+impl Host for Swaps {
+    fn prelude_extension(&self) -> &str {
+        "primitive swap() : Unit ! <IO>"
+    }
+
+    fn prim(&mut self, _: &Id, _: &[Value], _: &mut Store, tags: &mut Tags) -> PrimResult {
+        // Consumes one twice, which the other table does not know.
+        let t = tags.fresh();
+        let _ = (tags.consume(&t), tags.consume(&t));
+        main_of(&mut TagsOf(tags), "def main() : Unit ! <IO> = swap()");
+        PrimResult::Value(Value::Unit)
+    }
+
+    fn handle(&mut self, _: &Id, _: &Id, _: Value, _: Suspended, _: &mut Tags) -> HostAction {
+        HostAction::Trap(Code::E903)
+    }
+}
+
+/// What a machine checks since round 6 of the audit: its table of tags, and a pair with a ticket where a value
+/// can be used many times.
+#[test]
+fn a_machine_keeps_its_tags_and_looks_inside_pairs() {
+    let end = main_of(&mut Swaps, "def main() : Unit ! <IO> = swap()");
+    broke(&end, "the tags of another machine");
+    for deep in [false, true] {
+        let mut host = Made {
+            ext: "affine type Ticket primitive any[a](x: a) : a",
+            prim: |_: &str, _: &[Value], _: &mut Store, tags: &mut Tags| {
+                let t = ticket(tags);
+                PrimResult::Value(if deep { Value::pair(t, Value::Unit) } else { t })
+            },
+            handle: no_handle,
+        };
+        let end = main_of(&mut host, "def main() : Unit = let x = any(1) in ()");
+        broke(&end, "gave, for the primitive `any`,");
+    }
+}
