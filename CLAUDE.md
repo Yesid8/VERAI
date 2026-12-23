@@ -63,7 +63,7 @@ verai-smt and verai-tclp are stubs until their stage.
 - A-normal form: every operand, scrutinee and condition is an atom after elaboration.
 
 ## AURA 3.3 (docs/spec/aura-3.3/, start with README.md)
-Stage P (the syntax pilot) is done. Stage S may start: VERAI stage 0 is closed. Stage E may start when
+Stage P (the syntax pilot) is done. Stage S is in progress (STATUS.md). Stage E may start when
 VERAI stage 3 and the S-gate are green. Stage S depends on verai-syntax and on no other VERAI crate.
 Normativity: Appendix A/B > reference runtime 2.7 > Appendix C > Appendix D > Parts II-VIII > Appendix E.
 
@@ -76,8 +76,10 @@ Hard rules (in addition to the VERAI rules):
 - A program that is accepted and fails somebody goes to the register E.12 first. An entry is never removed.
 - Tokens are VERAI affine types. Do not add an AURA-side multiplicity rule.
 
-AURA commands (from Stage S):
-  cargo run -p aurac -- check FILE [--profile s|e] | build FILE | report FILE | mutate DIR | doc-check
+Crate map (AURA): aura-syntax (A, D)  aura-theme (5.1)  aura-precheck (H.1.1)  aurac (CLI, doc-check)
+
+AURA commands:
+  cargo run -p aurac -- check FILE... [--profile s] | fmt FILE | doc-check
   python3 docs/spec/aura-3.3/tools/grammar_check.py docs/spec/aura-3.3
   docs/spec/aura-3.3/tools/elaboration/check.sh   # Appendix B against `veraic check`; needs cargo build --release
-  npm test --workspace runtime/aura-runtime
+  Still to come: npm test --workspace runtime/aura-runtime (S-M1); report FILE and mutate DIR (S-M2); build FILE (S-M3)

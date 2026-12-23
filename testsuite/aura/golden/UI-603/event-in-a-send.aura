@@ -1,0 +1,18 @@
+-- Golden test of UI-603: an event that the machine does not have.
+-- EXPECTED: UI-603
+
+fsm F {
+  states { A, B }
+  events { Go, Name(Str) }
+  context { n : Int = 0 }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+    B -Go-> A
+  }
+}
+component C {
+  props { }
+  machine m : F
+  render => <button onClick={send m.Gone}>"x"</button>   -- HERE
+}

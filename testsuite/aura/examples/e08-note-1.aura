@@ -1,0 +1,39 @@
+-- A NOTE variant of E.8 (Appendix E), a separate test (H.3). The line it implements:
+-- NOTE:     the single clause `render => <p @msg>{res.ctx.body}</p>` in place of the four, without the reactions that move the
+--   focus -> UI-615, for all four states
+-- EXPECTED: UI-615
+-- WITH: e00.aura
+
+alias Article = { id : Int, title : Str }
+
+def listRequest(source: Url) : Request =
+  { method = "GET", url = source, headers = Nil, body = "" }
+
+component ArticleRow {
+  props { title : Str }
+  style { @item { ink: fg  text: body  pad: s2 } }
+  render => <span @item>{title}</span>
+}
+
+component ArticleList {
+  props { source : Url }
+  signal items : List Article = Nil
+  machine res : Resource
+  on res enter Loading =>
+    let r = do Fetch.request (listRequest(source)) in
+    if r.status != 200 then send res.Reject("the server answered with an error")
+    else match decode[List Article](r.body) with
+         | Some(xs) => items := xs; send res.Resolve(r.body)
+         | None => send res.Reject("the answer could not be read")
+         end
+  mount => send res.Load
+  unmount (u) => ()
+  style {
+    @panel { surface: panel  pad: s3  layout: column  gap: s2 }
+    @msg   { ink: fg  text: body }
+    @wait  { ink: fg  text: body  focus: accent }
+    @retry { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2 }
+    @list  { layout: column  gap: s1  focus: accent }
+  }
+  render => <p @msg>{res.ctx.body}</p>
+}

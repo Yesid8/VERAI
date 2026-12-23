@@ -1,0 +1,7 @@
+{
+  "allow": {
+    "fail_open": [
+      "Booking.seats"
+    ]
+  }
+}

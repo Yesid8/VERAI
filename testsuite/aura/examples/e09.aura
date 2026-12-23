@@ -1,0 +1,54 @@
+extern component DatePicker from "@acme/datepicker" {
+  props {
+    value    : Str,
+    label    : NonEmptyStr,
+    onChange : (Str -w-> Unit ! <sig.write>)
+  }
+  a11y {
+    requires surface in { bg, panel }
+    provides roots { group }
+    provides interactive
+  }
+}
+
+export component Booking {
+  props {
+    seats : {x: Int | 1 <= x && x <= 8},
+    title : NonEmptyStr
+  }
+  signal date : Str = ""
+  style {
+    @card  { surface: panel  pad: s3  layout: column  gap: s2 }
+    @title { ink: fg  text: head }
+    @info  { ink: fg  text: body }
+    @err   { ink: danger  text: body }
+  }
+  degradation {
+    on refinement_failure(seats) => fallback value (if it < 1 then 1 else 8) fail_open
+    on refinement_failure(title) => fallback render
+        <p @err role="alert">"Booking is unavailable."</p> fail_closed
+  }
+  render =>
+    <section @card aria-label={title}>
+      <h2 @title>{title}</h2>
+      <p @info>"Seats: " {seats}</p>
+      <DatePicker value={read date} label="Travel date"
+                  onChange={fn(d: Str) => date := d}/>
+    </section>
+}
+-- ACCEPTED, when aura.json allows the extern component "@acme/datepicker" and fail_open for Booking.seats (2.5).
+-- Host boundary: the generated wrapper guards seats (integer in 1..8) and title (non-empty);
+--   a host passing seats = 150 gets 8 and an aura.degradation event, never an exception (Theorem 6.1).
+-- WARNING UI-906: the person who asked for 150 seats sees 8 and is not told. It is here to show `fallback value`; a real
+--   page would use the render form, as `title` does.
+-- Inferred signature of Booking: requires surface in { bg, panel, panelHover, onAccent }
+--   (the fallback text is danger on the host's surface); requires heading >= 1 (it starts at h2).
+--   Both are printed in the compliance report as obligations of the host page (A-6).
+-- Compliance report lists DatePicker from "@acme/datepicker" under "trusted, not checked" (A-7).
+-- REJECTED: either of the two missing from aura.json                      -> UI-191
+-- REJECTED: extern component without the a11y block                      -> UI-106
+-- REJECTED: adding the prop `parts : List {d: Int | d != 0}` without a clause -> UI-901 (a refinement inside a list is guarded too)
+-- REJECTED: a prop `range : (Int, Int)` in DatePicker                    -> UI-905 (B.3)
+-- REJECTED: @card { surface: accent ... }                                -> UI-711 (DatePicker admits bg, panel)
+-- REJECTED: removing the seats clause                                    -> UI-901 (exported, refined prop)
+-- REJECTED: adding the prop `signal chosen : write Str` to Booking       -> UI-905

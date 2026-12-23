@@ -1,0 +1,7 @@
+-- Golden test of E-102: a string that does not end.
+-- EXPECTED: E-102
+
+component C {
+  props {  }
+  render => <p>"x</p>   -- HERE
+}

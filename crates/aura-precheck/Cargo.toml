@@ -1,0 +1,12 @@
+[package]
+name = "aura-precheck"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aura-syntax = { path = "../aura-syntax" }
+verai-syntax = { path = "../verai-syntax" }

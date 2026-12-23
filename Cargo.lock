@@ -3,6 +3,39 @@
 version = 4
 
 [[package]]
+name = "aura-precheck"
+version = "0.0.0"
+dependencies = [
+ "aura-syntax",
+ "verai-syntax",
+]
+
+[[package]]
+name = "aura-syntax"
+version = "0.0.0"
+dependencies = [
+ "verai-syntax",
+]
+
+[[package]]
+name = "aura-theme"
+version = "0.0.0"
+dependencies = [
+ "aura-syntax",
+ "verai-syntax",
+]
+
+[[package]]
+name = "aurac"
+version = "0.0.0"
+dependencies = [
+ "aura-precheck",
+ "aura-syntax",
+ "aura-theme",
+ "verai-syntax",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

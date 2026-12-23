@@ -1,0 +1,90 @@
+-- A REJECTED variant of E.3 (Appendix E), a separate test (H.3). The line it implements:
+-- REJECTED: guard `when do Clock.now () > 0`                     -> UI-604 (guard not pure)
+-- EXPECTED: UI-604
+-- WITH: e00.aura
+
+alias Order = { email : Str, gift : Bool, amount : Money }
+
+telemetry CheckoutFlow {
+  event "checkout_submitted" { cartSize : Int, amount : Money }
+  event "checkout_contact"   { email : pii Str }
+}
+
+total def validEmail(s: Str) : Bool = strContains(s, "@")
+
+def orderRequest(email: Str, gift: Bool, amount: Money) : Request =
+  { method = "POST", url = "https://shop.example/api/orders", headers = Nil,
+    body = encode[Order]({ email = email, gift = gift, amount = amount }) }
+
+fsm CheckoutForm {
+  states { Editing, Submitting, Done, Failed, Blocked }
+  events { EditEmail(Str), SetGift(Bool), Submit, Resolve, Reject }
+  context { email : Str = "", gift : Bool = false, attempts : Int = 0, tried : Bool = false }
+  transitions {
+    Editing    -EditEmail(v)-> Editing    { set email = v }
+    Editing    -SetGift(v)->   Editing    { set gift = v }
+    Editing    -Submit->       Submitting when validEmail(email) { set attempts = attempts + 1; set tried = false }
+    Editing    -Submit->       Editing    { set tried = true }             -- otherwise: say what is wrong
+    Submitting -Resolve->      Done
+    Submitting -Reject->       Failed
+    Failed     -EditEmail(v)-> Editing    { set email = v }
+    Failed     -SetGift(v)->   Editing    { set gift = v }
+    Failed     -Submit->       Submitting when do Clock.now () > 0 { set attempts = attempts + 1 }
+    Failed     -Submit->       Blocked                                      -- otherwise: stop, and say so
+  }
+}
+
+component Checkout {
+  props {
+    amount   : Money,
+    cartSize : Int,
+    consent  : Cap[Consent]
+  }
+  machine form : CheckoutForm
+  on form enter Submitting =>
+    emit CheckoutFlow."checkout_submitted" { cartSize = cartSize, amount = amount };
+    emit CheckoutFlow."checkout_contact" { email = form.ctx.email };
+    let r = do Fetch.request (orderRequest(form.ctx.email, form.ctx.gift, amount)) in
+    if r.status = 200 then send form.Resolve else send form.Reject
+  on form enter Done => do Dom.restoreFocus (@done)
+  on form enter Blocked => do Dom.restoreFocus (@stop)
+  style {
+    @form  { surface: panel  pad: s3  layout: column  gap: s2 }
+    @lbl   { ink: fg  text: body }
+    @email { surface: bg  ink: fg  text: body  border: edge  focus: accent  size: barw hit  pad: s2 }
+    @gift  { surface: bg  ink: fg  border: edge  focus: accent  size: hit hit }
+    @err   { ink: danger  text: body }
+    @wrong { ink: danger  text: body }
+    @stop  { ink: danger  text: body  focus: accent }
+    @pay   { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2
+             on disabled { surface: track  ink: fg } }
+    @done  { ink: fg  text: body  focus: accent }
+  }
+  degradation {
+    on refinement_failure(amount) => fallback render
+        <p @err role="alert">"The order total is unavailable."</p> fail_closed
+  }
+  render when form in Done =>
+    <p @done role="status" tabindex="-1">"Order placed. Thank you."</p>
+  render when form in Blocked =>
+    <p @stop role="alert" tabindex="-1">"Payment failed three times. Nothing was charged. Please call us."</p>
+  render when form in _ =>
+    <form @form aria-label="Checkout" onSubmit={send form.Submit}>
+      <label @lbl for={@email}>"Email address"</label>
+      <input @email type="email" value={form.ctx.email}
+             aria-invalid={form.ctx.tried && !validEmail(form.ctx.email)} aria-describedby={@wrong}
+             onInput={fn(v: Str) => send form.EditEmail(v)}/>
+      if form.ctx.tried && !validEmail(form.ctx.email) {
+        <p @wrong role="alert">"Write an address with an @."</p>
+      }
+      <label @lbl for={@gift}>"This is a gift"</label>
+      <input @gift type="checkbox" checked={form.ctx.gift}
+             onToggle={fn(v: Bool) => send form.SetGift(v)}/>
+      if form is Failed {
+        <p @err role="alert">"Payment failed. Check your details and try again."</p>
+      }
+      <button @pay type="submit" aria-disabled={form is Submitting}>
+        "Pay " {showMoney(amount)}
+      </button>
+    </form>
+}

@@ -1,0 +1,7 @@
+-- R-24: a keyword is not a label.
+-- EXPECTED: E-105
+
+component C {
+  props { }
+  render => <p @row>"x"</p>   -- HERE
+}

@@ -3,8 +3,25 @@
 ## Current stage
 - VERAI: **stage 3 (Prove)** -- not started. Stages 0, 1 and 2 are closed. The specification is repaired first:
   #61. What the external review found about total functions is done (D-026).
-- AURA: **Stage S (standalone)** -- not started; it may start, because VERAI stage 0 is closed. Stage P is
-  done. The specification is AURA 3.3 since D-027.
+- AURA: **Stage S (standalone)** -- in progress: S-M0 is closed, S-M1 is next. The specification is AURA 3.3 since D-027.
+
+## AURA Stage S, milestone S-M0 (surface): closed on 2026-12-23
+Task: #69; decision D-028.
+- [x] Parse, print, parse is a fixpoint on more than 60 programs that include E.0 to E.11:
+  [fixpoint.rs](crates/aura-syntax/tests/fixpoint.rs), on 169 programs of `testsuite/aura`, on Appendix E and on `pilot/`
+- [x] aura-syntax and `tools/grammar_check.py` agree on that corpus:
+  [oracle_agreement.rs](crates/aura-syntax/tests/oracle_agreement.rs), and on every text got from an example by deleting one token: 11,154 texts
+- [x] `aurac doc-check` green for Appendices A and D (and B): a step of CI, and [doc_check.rs](crates/aurac/tests/doc_check.rs)
+- [x] Regressions A-01, A-02, A-08, A-10, R-17, R-19, R-23, R-24, R-34, and the parts of R-05 and R-12 about the grammar:
+  [audit/](testsuite/aura/audit/README.md), [review/](testsuite/aura/review/README.md)
+- [x] [SKILL.md](skills/aura/SKILL.md) is written; [skill.rs](crates/aurac/tests/skill.rs) checks its programs and its codes
+
+The examples E.2, E.4, E.5, E.8, E.10 and E.11 have no error in what is checked so far, and E.1, E.3, E.6 and E.9 are
+UI-190, as H.1.1 says. E.7 waits for UI-402 (S-M1). The variants whose rule belongs to a later milestone are in the list `LATER` of
+[examples.rs](crates/aurac/tests/examples.rs).
+
+## AURA Stage S, milestone S-M1 (reactivity, machines, runtime): not started
+Task: #70.
 
 ## VERAI stage 2 (Check): closed on 2026-12-23
 Tasks: #53 (types and effects; D-022), #54 (use of resources and `veraic check`; D-024) and #55 (evidence and
@@ -64,7 +81,8 @@ R-19). What it changed: D-015 and D-016. Components: [pilot/](pilot/README.md).
 - Tests: 139 golden by code (E-101..E-107, E-201..E-207, W-208, E-209, E-210, E-301..E-309, W-310, E-401..E-409), 11 printed
   cores and 10 programs with their output / 4 properties (PT-1 to PT-4) / 1 differential (DT-2) / 7 audit regressions
   (F-01 to F-04, F-06, F-08, F-09) / 12 review regressions (RV-01 to RV-07, RV-10, RV-12, RV-16 to RV-18)
-- DECISIONS delta since last update: D-026, D-027
+- AURA tests: 87 golden by code, 96 examples and variants of Appendix E / 4 audit regressions / 5 review regressions, and parts of 2
+- DECISIONS delta since last update: D-028
 - Soundness defects ([SOUNDNESS.md](SOUNDNESS.md)): 34, none open.
   The regressions of S-05 and S-07 are not written yet: they wait for TCLP and for the totality check. Those of S-17, S-18 and S-28 to S-30
   are programs whose verdict needs stage 3; until then a test only runs them. The others are green

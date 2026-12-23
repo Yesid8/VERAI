@@ -1,0 +1,8 @@
+-- Golden test of UI-718: a URL with the scheme javascript.
+-- EXPECTED: UI-718
+
+component C {
+  props {  }
+  render => <a
+    href="javascript:alert(1)">"x"</a>   -- HERE
+}

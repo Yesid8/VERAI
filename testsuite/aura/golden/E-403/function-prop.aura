@@ -1,0 +1,10 @@
+-- Golden test of E-403: a function that does more than its prop says.
+-- EXPECTED: E-403
+
+component D { props { go : (Unit -w-> Unit ! <sig.write>) } render => <button onClick={go}>"x"</button> }
+component C {
+  props {  }
+  signal n : Int = 0
+  render => <D
+    go={fn(u: Unit) => n := read n + 1}/>   -- HERE
+}

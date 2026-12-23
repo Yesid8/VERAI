@@ -1,0 +1,4 @@
+-- Golden test of UI-726: a breakpoint with the name of a state.
+-- EXPECTED: UI-726
+
+breakpoints { hover: 600px }   -- HERE

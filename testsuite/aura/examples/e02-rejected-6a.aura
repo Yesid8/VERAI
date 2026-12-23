@@ -1,0 +1,43 @@
+-- A REJECTED variant of E.2 (Appendix E), a separate test (H.3). The line it implements:
+-- REJECTED: `role="none"`, or `tabindex="-1"`, on @close                  -> UI-718; UI-716
+-- EXPECTED: UI-718
+-- WITH: e00.aura
+
+fsm ToastLifecycle {
+  states { Hidden, Entering, Visible, Leaving }
+  events { Show, Dismiss }
+  clock c
+  transitions {
+    Hidden   -Show->          Entering { reset c }
+    Entering -after(180ms)->  Visible  { reset c }
+    Visible  -after(4000ms)-> Leaving  { reset c }
+    Visible  -Dismiss->       Leaving  { reset c }
+    Leaving  -after(220ms)->  Hidden
+  }
+  invariants { Entering: c <= 180ms; Visible: c <= 4000ms; Leaving: c <= 220ms }
+}
+
+component Toast {
+  props { message : NonEmptyStr }
+  machine life : ToastLifecycle
+  on life enter Hidden => do Dom.restoreFocus (@open)
+  style {
+    @open  { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2 }
+    @box   { surface: panel  ink: fg  text: body  border: edge  pad: s3
+             layout: row  gap: s2  layer: overlay }
+    @close { surface: panel  ink: fg  text: body  border: edge  focus: accent  size: hit hit
+             on hover { surface: panelHover } }
+  }
+  render when life in Hidden =>
+    <div>
+      <button @open onClick={send life.Show}>"Show notice"</button>
+    </div>
+  render when life in _ =>
+    <div>
+      <button @open onClick={send life.Show}>"Show notice"</button>
+      <div @box role="status">
+        {message}
+        <button @close role="none" aria-label="Dismiss" onClick={send life.Dismiss}><span aria-hidden={true}>"x"</span></button>
+      </div>
+    </div>
+}

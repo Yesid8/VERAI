@@ -1,0 +1,9 @@
+-- Golden test of E-403: a signal whose first value reads another.
+-- EXPECTED: E-403
+
+component C {
+  props { }
+  signal a : Int = 1
+  signal b : Int = read a   -- HERE
+  render => <p>"x"</p>
+}

@@ -1,0 +1,13 @@
+-- Golden test of UI-604: a guard that is a text.
+-- EXPECTED: UI-604
+
+fsm F {
+  states { A, B }
+  events { Go, Name(Str) }
+  context { n : Int = 0 }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+    B -Go-> A when "yes"   -- HERE
+  }
+}

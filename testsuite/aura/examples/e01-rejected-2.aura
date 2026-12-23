@@ -1,0 +1,24 @@
+-- A REJECTED variant of E.1 (Appendix E), a separate test (H.3). The line it implements:
+-- REJECTED: `fallback value (if it < 0 then 0 else 100) fail_open` on progress -> UI-902 (progress is used in aria-valuenow:
+--   150 would be announced as 100, complete)
+-- EXPECTED: UI-902
+-- WITH: e00.aura
+
+component Progress {
+  props {
+    progress  : Percentage,
+    ariaLabel : NonEmptyStr
+  }
+  style {
+    @track   { surface: track  border: edge  fill: accent  size: barw barh }
+    @unknown { ink: fg  text: body }
+  }
+  degradation {
+    on refinement_failure(progress)  => fallback value (if it < 0 then 0 else 100) fail_open
+    on refinement_failure(ariaLabel) => fallback render
+        <p @unknown role="status">"Progress unavailable"</p> fail_closed
+  }
+  render =>
+    <div @track role="progressbar" aria-label={ariaLabel}
+         aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}/>
+}

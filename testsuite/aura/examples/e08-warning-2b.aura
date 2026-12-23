@@ -1,0 +1,56 @@
+-- A WARNING variant of E.8 (Appendix E), a separate test (H.3). The line it implements:
+-- WARNING:  removing the reaction on Failed or on Ready   -> UI-617
+-- EXPECTED: UI-617
+-- WITH: e00.aura
+
+alias Article = { id : Int, title : Str }
+
+def listRequest(source: Url) : Request =
+  { method = "GET", url = source, headers = Nil, body = "" }
+
+component ArticleRow {
+  props { title : Str }
+  style { @item { ink: fg  text: body  pad: s2 } }
+  render => <span @item>{title}</span>
+}
+
+component ArticleList {
+  props { source : Url }
+  signal items : List Article = Nil
+  machine res : Resource
+  on res enter Loading =>
+    do Dom.restoreFocus (@wait);
+    let r = do Fetch.request (listRequest(source)) in
+    if r.status != 200 then send res.Reject("the server answered with an error")
+    else match decode[List Article](r.body) with
+         | Some(xs) => items := xs; send res.Resolve(r.body)
+         | None => send res.Reject("the answer could not be read")
+         end
+  on res enter Failed => do Dom.restoreFocus (@retry)
+  mount => send res.Load
+  unmount (u) => ()
+  style {
+    @panel { surface: panel  pad: s3  layout: column  gap: s2 }
+    @msg   { ink: fg  text: body }
+    @wait  { ink: fg  text: body  focus: accent }
+    @retry { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2 }
+    @list  { layout: column  gap: s1  focus: accent }
+  }
+  render when res in Idle =>
+    <div @panel><p @msg>"Nothing loaded yet."</p></div>
+  render when res in Loading =>
+    <div @panel><p @wait role="status" tabindex="-1">"Loading articles."</p></div>
+  render when res in Failed =>
+    <div @panel role="alert">
+      <p @msg>"Could not load the articles: " {res.ctx.error} "."</p>
+      <button @retry onClick={send res.Load}>"Retry"</button>
+    </div>
+  render when res in Ready =>
+    <div @panel>
+      <ul @list tabindex="-1">
+        for a in read items key a.id {
+          <li><ArticleRow title={a.title}/></li>
+        }
+      </ul>
+    </div>
+}

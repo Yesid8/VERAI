@@ -801,8 +801,10 @@ fn s16_with_the_prelude_of_aura() {
         .expect("docs/spec")
         .map(|e| e.expect("an entry").path())
         .find(|p| {
+            // A version that was archived may leave a directory with what Python cached there.
             p.file_name()
                 .is_some_and(|n| n.to_string_lossy().starts_with("aura-"))
+                && p.join("05-grammar-and-elaboration.md").is_file()
         })
         .expect("the specification of AURA");
     let text = std::fs::read_to_string(aura.join("05-grammar-and-elaboration.md"));

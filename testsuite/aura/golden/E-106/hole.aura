@@ -1,0 +1,7 @@
+-- Golden test of E-106: a hole.
+-- EXPECTED: E-106
+
+component C {
+  props {  }
+  render => <p>{?h}</p>   -- HERE
+}

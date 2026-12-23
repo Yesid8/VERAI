@@ -1,0 +1,9 @@
+-- Golden test of E-401: a signal prop of another type.
+-- EXPECTED: E-401
+
+component D { props { signal v : write Int } render => <p>{read v}</p> }
+component C {
+  props {  }
+  signal s : Str = ""
+  render => <D signal v = s/>   -- HERE
+}

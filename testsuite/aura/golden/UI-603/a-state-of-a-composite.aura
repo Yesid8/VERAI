@@ -1,0 +1,12 @@
+-- Golden test of UI-603: a composite whose state is written as one name.
+-- EXPECTED: UI-603
+
+fsm A { states { On, Off } events { Flip } transitions { On -Flip-> Off  Off -Flip-> On } }
+fsm B { states { X, Y } events { Turn } transitions { X -Turn-> Y  Y -Turn-> X } }
+fsm P = A || B sync { }
+component C {
+  props { }
+  machine m : P
+  render when m in On => <p>"x"</p>   -- HERE
+  render => <p>"y"</p>
+}

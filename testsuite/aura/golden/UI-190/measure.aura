@@ -1,0 +1,4 @@
+-- Golden test of UI-190: a termination measure.
+-- EXPECTED: UI-190
+
+total def down(n: Int) : Int decreases n = if n <= 0 then 0 else down(n - 1)   -- HERE

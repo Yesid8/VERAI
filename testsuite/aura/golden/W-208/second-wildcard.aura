@@ -1,0 +1,10 @@
+-- Golden test of W-208: an arm that nothing reaches.
+-- EXPECTED: W-208
+
+component C {
+  props { o : Option Int }
+  render => <div> match o {
+    | _ => { "a" }
+    | Some(n) => { "b" } }   -- HERE
+  </div>
+}

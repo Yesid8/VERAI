@@ -1,0 +1,6 @@
+-- Golden test of UI-701: an alpha channel of ff, which is opaque and is not allowed either.
+-- EXPECTED: UI-701
+
+theme T {
+  ink: #1a1a1aff   -- HERE
+}

@@ -88,11 +88,14 @@ The **S-profile** is the subset a Stage S build accepts. It is all of Appendix A
 | `Fetch.request`, Storage, Navigate.current, Dom.focus/restoreFocus/focusItem/blur/announce, Clock, `decode`, `encode` | yes | No affine values, no solver. |
 | NonEmptyStr and Url props whose argument is a literal or already has the guarded type | yes | Decided by evaluation or by type equality; no guard is inserted. |
 | NonEmptyStr or Url prop given a base-typed expression | no (UI-190) | Needs guard insertion and a degradation clause. |
-| Percentage and user-written refinements | no (UI-190) | phi-0. |
-| SubToken, TrapToken, NavToken and the operations that return them | no (UI-190) | The affine discipline is the core checker's. |
+| Percentage, `Nat` and user-written refinements; a `tagged` prop; a divisor other than a literal that is not 0; `decreases` and `unfold` | no (UI-190) | phi-0. |
+| SubToken, TrapToken, NavToken, `FileH` and the operations that take or return one; `affine type`; a written multiplicity 0 or 1 | no (UI-190) | The affine discipline is the core checker's. |
+| declarations with `effect`, `multishot effect`, `primitive` or `permission`; `handle`, `handler`, `resume`; the types `Hnd` and `Cont` | no (UI-190) | Handlers and the resources of a host are the core checker's. |
 | telemetry declarations, `emit`, Cap[Consent] | no (UI-190) | Capability model. |
 | degradation blocks, `export`, `extern component` | no (UI-190) | Guard insertion and host wrappers. |
 | TCLP-UI | no | Needs verai-tclp. |
+
+A `total def` may call itself in the S-profile only on a part of a parameter, which a pattern match gives; the other ways to prove termination (VERAI 5.1 section 4.4) need the solver.
 
 What a Stage S build may claim: U2, U4 and U6 as stated; U3 with Lemma 3.2 in status [TESTED] only, because its argument uses the effect soundness of the core for function values of empty row and Stage S has only the pre-checker's rows (PT-A3 is the evidence). U1, U5 and U7 are not claimed for Stage S builds, and the compliance report of a Stage S build says so.
 

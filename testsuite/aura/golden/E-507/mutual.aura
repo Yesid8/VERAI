@@ -1,0 +1,5 @@
+-- Golden test of E-507: two total functions that call each other.
+-- EXPECTED: E-507
+
+total def f(xs: List Int) : Int = match xs with | Nil => 0 | Cons(x, r) => g(r) end   -- HERE
+total def g(xs: List Int) : Int = match xs with | Nil => 0 | Cons(x, r) => f(r) end   -- HERE

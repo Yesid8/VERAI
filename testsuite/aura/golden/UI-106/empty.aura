@@ -1,0 +1,4 @@
+-- Golden test of UI-106: an extern component with an empty body.
+-- EXPECTED: UI-106
+
+extern component D from "m" { }   -- HERE

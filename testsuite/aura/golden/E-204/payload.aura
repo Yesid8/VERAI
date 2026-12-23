@@ -1,0 +1,18 @@
+-- Golden test of E-204: an event sent without its value.
+-- EXPECTED: E-204
+
+fsm F {
+  states { A, B }
+  events { Go, Name(Str) }
+  context { n : Int = 0 }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+    B -Go-> A
+  }
+}
+component C {
+  props { }
+  machine m : F
+  render => <button onClick={send m.Name}>"x"</button>   -- HERE
+}

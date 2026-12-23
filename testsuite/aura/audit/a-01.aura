@@ -1,0 +1,4 @@
+-- A-01: AURA has no declaration of a handler, so a multishot one is a syntax error.
+-- EXPECTED: E-103
+
+multishot handler Choice { | return(x) => x | pick(u, k) => resume k(true) }   -- HERE

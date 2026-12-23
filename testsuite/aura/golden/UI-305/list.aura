@@ -1,0 +1,9 @@
+-- Golden test of UI-305: a mount expression that is a list.
+-- EXPECTED: UI-305
+
+component C {
+  props { }
+  mount => (let xs : List Int = Nil in xs)   -- HERE
+  unmount (u) => ()
+  render => <p>"x"</p>
+}

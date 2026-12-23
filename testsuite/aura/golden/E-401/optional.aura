@@ -1,0 +1,8 @@
+-- Golden test of E-401: an optional prop given its bare value.
+-- EXPECTED: E-401
+
+component D { props { hint? : Str } render => <p>"x"</p> }
+component C {
+  props {  }
+  render => <D hint="x"/>   -- HERE
+}

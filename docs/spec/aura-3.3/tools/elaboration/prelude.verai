@@ -55,6 +55,8 @@ type VNode   = Element(Str, List (Str, AttrVal), List Handler, Str, List VNode)
 
 def sigNew[a](init: a) : Signal a ! <SigRead> = let _ = do SigRead.alloc () in MkSignal(init)
 def sigDerive[a](f: Unit -w-> a ! <SigRead>) : Signal a ! <SigRead> = MkSignal(f(()))
+def sigGlobal[a](name: Str, init: a) : Signal a ! <SigRead> = MkSignal(init)
+def sigGlobalDerive[a](name: Str, f: Unit -w-> a ! <SigRead>) : Signal a ! <SigRead> = MkSignal(f(()))
 def sigRead[a](s: Signal a) : a ! <SigRead> = match s with | MkSignal(x) => x end
 def sigWrite[a](s: Signal a, v: a) : Unit ! <SigWrite> = do SigWrite.mark 0
 def fsmNew[s, e, c](d: FsmDef s e c) : Machine s e c ! <FsmRead> = MkMachine(d)

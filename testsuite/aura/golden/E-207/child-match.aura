@@ -1,0 +1,9 @@
+-- Golden test of E-207: a match among children without one case.
+-- EXPECTED: E-207
+
+component C {
+  props { o : Option Int }
+  render => <div> match o {   -- HERE
+    | Some(n) => { <p>{n}</p> } }
+  </div>
+}

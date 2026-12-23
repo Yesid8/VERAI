@@ -1,0 +1,5 @@
+-- Golden test of UI-720: a token that the first theme does not have.
+-- EXPECTED: UI-720
+
+theme A { ink: #1a1a1a }
+theme B { ink: #f2f4f7  gap: 4px }   -- HERE

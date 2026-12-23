@@ -1,0 +1,9 @@
+-- R-24: a keyword is not the name of a field.
+-- EXPECTED: E-105
+
+fsm F {
+  states { A }
+  events { Go }
+  context { event : Int = 0 }   -- HERE
+  transitions { A -Go-> A }
+}

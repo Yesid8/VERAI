@@ -1,0 +1,18 @@
+-- Golden test of UI-603: a field that the context does not have.
+-- EXPECTED: UI-603
+
+fsm F {
+  states { A, B }
+  events { Go, Name(Str) }
+  context { n : Int = 0 }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+    B -Go-> A
+  }
+}
+component C {
+  props { }
+  machine m : F
+  render => <p>{m.ctx.size}</p>   -- HERE
+}

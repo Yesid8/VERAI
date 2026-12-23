@@ -1,0 +1,8 @@
+-- Golden test of UI-718: a relative URL.
+-- EXPECTED: UI-718
+
+component C {
+  props {  }
+  render => <a
+    href="/home">"x"</a>   -- HERE
+}

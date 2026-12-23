@@ -1,0 +1,10 @@
+-- R-24: context fields are separated by commas.
+-- EXPECTED: E-103
+
+fsm F {
+  states { A }
+  events { Go }
+  context { a : Int = 0
+    b : Int = 0 }   -- HERE
+  transitions { A -Go-> A }
+}

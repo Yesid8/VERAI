@@ -1,0 +1,5 @@
+-- Golden test of UI-720: a token of two kinds.
+-- EXPECTED: UI-720
+
+theme A { body: text(16px, regular) }
+theme B { body: 16px }   -- HERE

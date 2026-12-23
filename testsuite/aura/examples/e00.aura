@@ -1,0 +1,27 @@
+theme Light {
+  bg: #ffffff        fg: #1a1a1a        panel: #f2f4f7     panelHover: #e4e7ec
+  accent: #0b5fff    onAccent: #ffffff  edge: #667085      track: #d0d5dd
+  danger: #b42318    hint: #667085
+  body: text(16px, regular)   small: text(14px, regular)   head: text(24px, bold)
+  hit: 44px   s1: 4px   s2: 8px   s3: 16px   barw: 240px   barh: 24px
+}
+theme Dark {
+  bg: #101418        fg: #f2f4f7        panel: #1d2939     panelHover: #344054
+  accent: #84adff    onAccent: #101418  edge: #98a2b3      track: #344054
+  danger: #fda29b    hint: #475467
+  body: text(16px, regular)   small: text(14px, regular)   head: text(24px, bold)
+  hit: 44px   s1: 4px   s2: 8px   s3: 16px   barw: 240px   barh: 24px
+}
+-- pair                Light   Dark     needed
+-- fg / bg             17.40   16.78    4.5
+-- fg / panel          15.79   13.34    4.5
+-- fg / panelHover     14.03    9.49    4.5
+-- onAccent / accent    5.12    8.28    4.5
+-- danger / bg          6.57    9.52    4.5
+-- danger / panel       5.96    7.57    4.5
+-- accent / bg          5.12    8.28    3.0
+-- accent / panel       4.65    6.58    3.0
+-- accent / track       3.47    4.68    3.0
+-- edge / bg            4.97    7.18    3.0
+-- edge / panel         4.51    5.70    3.0
+-- hint / panel         4.51    1.91    4.5   <- fails in Dark (used by E.5)

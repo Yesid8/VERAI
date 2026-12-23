@@ -1,0 +1,51 @@
+-- The names of Appendix B that a source program of AURA may use (B.2, "What source may name"), and the
+-- machine Resource of 4.5. `aurac doc-check` compares each declaration with the specification. The names
+-- that only the elaborator uses are not here.
+
+effect Dom       { focus : NodeRef -> Unit ; blur : NodeRef -> Unit ;
+                   trapFocus : NodeRef -> TrapToken ; releaseFocus : TrapToken -> Unit ;
+                   announce : (Politeness, NonEmptyStr) -> Unit ;
+                   focusItem : (NodeRef, Step) -> Unit ; restoreFocus : NodeRef -> Unit }
+effect Clock     { now : Unit -> Int }
+effect Fetch     { request : Request -> Response ;
+                   subscribe : (Url, (Str -w-> Unit ! <SigRead, SigWrite, FsmRead, FsmSend, Dom, Clock, Fetch, Storage, Navigate, Telemetry>)) -> SubToken ;
+                   unsubscribe : SubToken -> Unit }
+effect Storage   { getItem : Str -> Option Str ; setItem : (Str, Str) -> Unit ; removeItem : Str -> Unit }
+effect Navigate  { current : Unit -> Url ; begin : Url -> NavToken ;
+                   commit : NavToken -> Unit ; cancel : NavToken -> Unit }
+
+permission Consent
+
+type Politeness = Polite | Assertive
+type Step       = First | Last | Next | Previous
+alias Request   = { method : Str, url : Url, headers : List (Str, Str), body : Str }
+alias Response  = { status : Int, body : Str }
+type NodeRef                           -- abstract
+type NonEmptyStr                       -- abstract guarded types (B.4)
+type Url
+type Money
+
+affine type SubToken                   -- abstract, once-only (2.3)
+affine type TrapToken
+affine type NavToken
+
+alias Percentage = {x: Int | 0 <= x && x <= 100}
+
+primitive showBool(b: Bool) : Str
+primitive showMoney(m: Money) : Str
+primitive strContains(s: Str, t: Str) : Bool
+primitive nesToStr(s: NonEmptyStr) : Str
+primitive urlToStr(u: Url) : Str
+
+fsm Resource {
+  states { Idle, Loading, Ready, Failed }
+  events { Load, Resolve(Str), Reject(Str) }
+  context { body : Str = "", error : Str = "" }
+  transitions {
+    Idle    -Load->       Loading
+    Loading -Resolve(b)-> Ready   { set body = b }
+    Loading -Reject(e)->  Failed  { set error = e }
+    Ready   -Load->       Loading
+    Failed  -Load->       Loading
+  }
+}

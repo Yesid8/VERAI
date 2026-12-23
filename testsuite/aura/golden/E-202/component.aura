@@ -1,0 +1,7 @@
+-- Golden test of E-202: a component that is not declared.
+-- EXPECTED: E-202
+
+component C {
+  props {  }
+  render => <Buton/>   -- HERE
+}

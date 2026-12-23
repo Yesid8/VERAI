@@ -1,0 +1,8 @@
+-- Golden test of UI-104: `onToggle` gives a Bool, and the prop takes a Unit.
+-- EXPECTED: UI-104
+
+component C {
+  props { go : (Unit -w-> Unit ! <dom>) }
+  render => <input type="checkbox" checked={true}
+    onToggle={go}/>   -- HERE
+}

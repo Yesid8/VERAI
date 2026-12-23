@@ -1,0 +1,18 @@
+-- A WARNING variant of E.6 (Appendix E), a separate test (H.3). The line it implements:
+-- WARNING:  unmount (tok) => ()                                                  -> UI-302 (token dropped)
+-- EXPECTED: UI-302
+-- WITH: e00.aura
+
+component PriceTicker {
+  props { symbol : NonEmptyStr, feed : Url }
+  signal price : Option Int = None
+  mount =>
+    do Fetch.subscribe (feed, fn(msg: Str) => price := decode[Int](msg))
+  unmount (tok) => ()
+  style { @line { ink: fg  text: body } }
+  render =>
+    <p @line>
+      {symbol} ": "
+      match read price { | Some(p) => { {p} } | None => { "no price now" } }
+    </p>
+}

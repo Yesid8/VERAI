@@ -1,0 +1,7 @@
+{
+  "allow": {
+    "extern_component": [
+      "@acme/datepicker"
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+-- Golden test of E-205: a list of which nothing says the type.
+-- EXPECTED: E-205
+
+component C {
+  props {  }
+  render => <button onClick={let x = Nil in ()}>"x"</button>   -- HERE
+}

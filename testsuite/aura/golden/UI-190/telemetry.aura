@@ -1,0 +1,5 @@
+-- Golden test of UI-190: a telemetry schema.
+-- EXPECTED: UI-190
+
+telemetry T { event "e" { n : Int } }   -- HERE
+component C { props { } mount => emit T."e" { n = 1 } unmount (u) => () render => <p>"x"</p> }   -- HERE

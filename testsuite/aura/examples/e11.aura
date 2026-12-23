@@ -1,0 +1,27 @@
+breakpoints { compact: 600px }
+
+component Toolbar {
+  props {
+    title      : NonEmptyStr,
+    onContinue : (Unit -w-> Unit ! <fsm.send>)
+  }
+  style {
+    @bar   { surface: panel  pad: s3  layout: row  gap: s3
+             on compact { layout: column  gap: s1  pad: s2 } }
+    @title { ink: fg  text: head }
+    @go    { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2 }
+  }
+  render =>
+    <div @bar>
+      <h2 @title>{title}</h2>
+      <button @go onClick={onContinue}>"Continue"</button>
+    </div>
+}
+-- ACCEPTED. Below 600px the bar stacks its children. No rule of AURA-A11Y reads layout, pad or gap,
+--   so every verdict is the same in both regimes (5.2). The emitted CSS has one media query, for @bar.
+--   The stories carry two viewports, and the axe scan runs at both.
+-- REJECTED: on compact { text: small }                      -> UI-725 (a breakpoint variant sets only layout, pad, gap)
+-- REJECTED: on compact { size: s1 s1 }                      -> UI-725
+-- REJECTED: on tablet { layout: column }                    -> UI-725 (undeclared breakpoint)
+-- REJECTED: breakpoints { compact: 600px  wide: 400px }     -> UI-726 (bounds must increase)
+-- WARNING:  onClick={()}, as in 3.2                         -> UI-727 (the button does nothing)

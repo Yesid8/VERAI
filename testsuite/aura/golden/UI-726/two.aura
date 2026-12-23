@@ -1,0 +1,5 @@
+-- Golden test of UI-726: two declarations of breakpoints.
+-- EXPECTED: UI-726
+
+breakpoints { compact: 600px }
+breakpoints { wide: 900px }   -- HERE

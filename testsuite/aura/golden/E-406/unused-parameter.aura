@@ -1,0 +1,5 @@
+-- Golden test of E-406: a call that does not say its type argument.
+-- EXPECTED: E-406
+
+def none[a]() : Option a = None
+def test() : Bool = match none() with | None => true | Some(x) => false end   -- HERE

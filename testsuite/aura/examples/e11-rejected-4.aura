@@ -1,0 +1,24 @@
+-- A REJECTED variant of E.11 (Appendix E), a separate test (H.3). The line it implements:
+-- REJECTED: breakpoints { compact: 600px  wide: 400px }     -> UI-726 (bounds must increase)
+-- EXPECTED: UI-726
+-- WITH: e00.aura
+
+breakpoints { compact: 600px  wide: 400px }
+
+component Toolbar {
+  props {
+    title      : NonEmptyStr,
+    onContinue : (Unit -w-> Unit ! <fsm.send>)
+  }
+  style {
+    @bar   { surface: panel  pad: s3  layout: row  gap: s3
+             on compact { layout: column  gap: s1  pad: s2 } }
+    @title { ink: fg  text: head }
+    @go    { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2 }
+  }
+  render =>
+    <div @bar>
+      <h2 @title>{title}</h2>
+      <button @go onClick={onContinue}>"Continue"</button>
+    </div>
+}

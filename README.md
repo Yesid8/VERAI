@@ -11,12 +11,13 @@ React components, CSS, stories and tests.
 
 **Status.** You can parse, format, check and run VERAI programs. The checker covers names, types, effects and
 resources that are used twice, and its verdict has been tested in the ways described below. That a contract holds
-is not checked at all yet. AURA has a specification and a tested grammar, and no compiler.
+is not checked at all yet. AURA has a front end: it reads a program and checks its names, simple types and themes. Its
+rules of accessibility are not built, and it generates nothing yet.
 
 | | Done | Next |
 |---|---|---|
 | VERAI | Stage 0, Read; stage 1, Run; stage 2, Check | Stage 3, Prove |
-| AURA | Stage P, the syntax pilot | Stage S, the standalone compiler |
+| AURA | Stage P, the syntax pilot; the first milestone of Stage S (S-M0) | The rest of Stage S, the standalone compiler |
 
 This is an open-source project built by volunteers. Stages have an order and no dates.
 
@@ -107,6 +108,53 @@ doc-check: the mirrors of Appendices A, B and P and of F.5 equal docs/spec/verai
 
 There are more programs to try in `testsuite/golden/run/`.
 
+### AURA
+
+**`aurac check`** reads an interface and reports what is wrong with its names, its simple types, the effects of its
+handlers and its themes. This is `save.aura`:
+
+```
+fsm Save {
+  states { Idle, Saving, Saved }
+  events { Submit, Done }
+  transitions {
+    Idle   -Submit-> Saving
+    Saving -Done->   Saved
+    Saved  -Submit-> Saving
+  }
+}
+
+component SaveButton {
+  props { label : NonEmptyStr }
+  machine save : Save
+  render => <button onClick={send save.Submit}>{label}</button>
+}
+```
+
+```
+$ cargo run -q -p aurac -- check save.aura
+aurac: no error in what is checked so far. Not checked yet: the dependency graph of the signals and the machines (S-M1), and the rules of accessibility and style (S-M2)
+```
+
+If the handler sent `save.Sumbit`:
+
+```
+$ cargo run -q -p aurac -- check typo.aura
+typo.aura:14:40: error UI-603: no event of `Save` is called `Sumbit`
+  note: is it `Submit`?
+aurac: rejected, with 1 error
+```
+
+What needs the rest of the toolchain, such as a refined prop or a subscription, is rejected with UI-190 and not let
+through. `aurac doc-check` does for AURA's specification what `veraic doc-check` does for VERAI's:
+
+```
+$ cargo run -q -p aurac -- doc-check
+doc-check: the mirrors of Appendices A, B and D equal the specification, every reference in it resolves, and the plan of Annex I is consistent
+```
+
+`skills/aura/SKILL.md` is what a model needs to read before it writes AURA. Every program in it is a test.
+
 ## What does not exist yet
 
 | What | Arrives in |
@@ -114,7 +162,8 @@ There are more programs to try in `testsuite/golden/run/`.
 | Verifying contracts with a solver (`veraic vc`), and running only what was verified (`veraic run`) | VERAI stage 3 |
 | The protocol with models (`veraic tclp-serve`) | VERAI stage 4 |
 | Measuring whether that protocol helps | VERAI stage 5 |
-| An AURA compiler, with accessibility rules and React output | AURA Stage S |
+| AURA's checks of reactivity and state machines, and its runtime | AURA Stage S, milestone S-M1 |
+| AURA's accessibility rules; React components, CSS, stories and tests | AURA Stage S, milestones S-M2 and S-M3 |
 | AURA on top of VERAI's checker | AURA Stage E, after VERAI stage 3 |
 
 ## Build and test
@@ -149,6 +198,8 @@ python3 docs/spec/aura-3.3/tools/grammar_check.py docs/spec/aura-3.3
 - The interpreter gives the values that the examples of the VERAI specification state. The checker gives
   the verdicts that they state about types, effects and resources, which were derived by hand, and a second
   checker written apart agrees with it. Nothing has checked those about contracts and accessibility.
+- AURA's front end agrees with a recogniser written apart on which texts are programs. Its type checker is a filter with
+  no authority: when AURA runs on VERAI's checker, that one decides.
 - Whether any of this helps a model write better code is not known. Both plans end in a measurement
   designed so that it can fail.
 
@@ -160,9 +211,10 @@ python3 docs/spec/aura-3.3/tools/grammar_check.py docs/spec/aura-3.3
 | `docs/spec/*/tools/` | The independent grammar checkers, in Python. |
 | `docs/spec/archive/` | Superseded versions, kept for history. |
 | `docs/reviews/` | Reviews, in Spanish: the ones that led to VERAI 5.1 and to AURA 3.3, and a comparison with Rattle. |
-| `crates/` | The Rust code. Two of the eight crates are stubs until their stage. |
-| `prelude/` | The declarations every VERAI program starts with. |
-| `testsuite/` | The programs the tests run on: examples, error codes, programs with their output and a corpus. |
+| `crates/` | The Rust code. Of VERAI's eight crates, two are stubs until their stage; AURA has four so far. |
+| `prelude/` | The declarations every VERAI program starts with, and those that AURA adds. |
+| `testsuite/` | The programs the tests run on: examples, error codes, programs with their output and a corpus. AURA's are in `testsuite/aura/`. |
+| `skills/aura/` | What a model must know to write AURA. |
 | `pilot/` | Ten AURA components written by a model to test the syntax, unedited. |
 | `experiments/` | Where the measurement of stage 5 will go. |
 | `STATUS.md` | The current stage and its exit criteria. |

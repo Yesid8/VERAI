@@ -1,0 +1,5 @@
+-- Golden test of UI-726: bounds that decrease.
+-- EXPECTED: UI-726
+
+breakpoints { compact: 600px
+  wide: 400px }   -- HERE

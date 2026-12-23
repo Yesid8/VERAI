@@ -1,0 +1,54 @@
+fsm ToastLifecycle {
+  states { Hidden, Entering, Visible, Leaving }
+  events { Show, Dismiss }
+  clock c
+  transitions {
+    Hidden   -Show->          Entering { reset c }
+    Entering -after(180ms)->  Visible  { reset c }
+    Visible  -after(4000ms)-> Leaving  { reset c }
+    Visible  -Dismiss->       Leaving  { reset c }
+    Leaving  -after(220ms)->  Hidden
+  }
+  invariants { Entering: c <= 180ms; Visible: c <= 4000ms; Leaving: c <= 220ms }
+}
+
+component Toast {
+  props { message : NonEmptyStr }
+  machine life : ToastLifecycle
+  on life enter Hidden => do Dom.restoreFocus (@open)
+  style {
+    @open  { surface: accent  ink: onAccent  text: body  focus: fg  size: hit hit  pad: s2 }
+    @box   { surface: panel  ink: fg  text: body  border: edge  pad: s3
+             layout: row  gap: s2  layer: overlay }
+    @close { surface: panel  ink: fg  text: body  border: edge  focus: accent  size: hit hit
+             on hover { surface: panelHover } }
+  }
+  render when life in Hidden =>
+    <div>
+      <button @open onClick={send life.Show}>"Show notice"</button>
+    </div>
+  render when life in _ =>
+    <div>
+      <button @open onClick={send life.Show}>"Show notice"</button>
+      <div @box role="status">
+        {message}
+        <button @close aria-label="Dismiss" onClick={send life.Dismiss}><span aria-hidden={true}>"x"</span></button>
+      </div>
+    </div>
+}
+-- ACCEPTED. Theorem 4.4: min after-literal <= bound in Entering (180), Visible (4000), Leaving (220).
+-- Stories: 4 (one per state). Playwright: 5 transitions, 3 of them timed.
+-- Focus: a notice does not take the focus when it appears. When it goes away with the focus on its button, the focus goes
+--   to the button that is still there; if the person is somewhere else, restoreFocus does nothing (2.7).
+-- NOTE UI-615: Entering, Visible and Leaving look the same. NOTE UI-616: Show is dropped in those three states, and
+--   Dismiss in Entering and Leaving. Report, part 1: Visible has a control and ends after 4000ms.
+-- REJECTED: `Visible -after(5000ms)-> Leaving` as the only exit of Visible -> UI-605
+-- REJECTED: dropping `{ reset c }` on `Hidden -Show-> Entering`            -> UI-612
+-- REJECTED: removing the second render clause                              -> UI-602 (Entering, Visible, Leaving)
+-- REJECTED: removing `surface` from @box (an overlay node)                -> UI-702
+-- REJECTED: removing `aria-label`                                         -> UI-706 (hidden text is not a name)
+-- REJECTED: `role="none"`, or `tabindex="-1"`, on @close                  -> UI-718; UI-716
+-- REJECTED: `on focus { ink: edge }` added to @close                      -> UI-703: with the focus and under the pointer,
+--   edge on panelHover is 4.01 in Light and 4.06 in Dark. Each state alone passes (4.51 and 14.03 in Light).
+-- WARNING:  `>"x"</button>`, the sign not hidden                          -> UI-729 (what is seen is not in the name)
+-- WARNING:  removing the entry reaction                                   -> UI-617 (@close goes with the focus on it)

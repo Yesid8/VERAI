@@ -1,0 +1,8 @@
+-- Golden test of UI-606: a bound that is a name.
+-- EXPECTED: UI-606
+
+fsm F { states { A, B } events { Go } clock c
+  transitions { A -Go-> B { reset c }
+    B -after(limit)-> A   -- HERE
+  }
+}

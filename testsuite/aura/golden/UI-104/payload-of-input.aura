@@ -1,0 +1,9 @@
+-- Golden test of UI-104: `onInput` gives a Str, and the function takes an Int.
+-- EXPECTED: UI-104
+
+component C {
+  props {  }
+  signal s : Str = ""
+  render => <input type="text" value={read s}
+    onInput={fn(n: Int) => s := "x"}/>   -- HERE
+}

@@ -1,0 +1,10 @@
+-- R-12: a degradation clause says what the policy is.
+-- EXPECTED: E-103
+
+component Progress {
+  props { progress : Percentage }
+  degradation {
+    on refinement_failure(progress) => fallback value 0
+  }   -- HERE
+  render => <p>{progress}</p>
+}
