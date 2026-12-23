@@ -1,0 +1,11 @@
+-- Golden test of UI-724: children for a component without a slot.
+-- EXPECTED: UI-724
+
+component Leaf { props { } render => <p>"leaf"</p> }
+component C {
+  props {  }
+  render =>
+    <Leaf>
+      <p>"lost"</p>   -- HERE
+    </Leaf>
+}

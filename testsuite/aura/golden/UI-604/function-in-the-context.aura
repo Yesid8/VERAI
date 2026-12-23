@@ -1,0 +1,9 @@
+-- Golden test of UI-604: a guard that calls a function of the context.
+-- EXPECTED: UI-604
+
+fsm F {
+  states { A }
+  events { Go }
+  context { f : (Unit -w-> Bool ! <>) = fn(u: Unit) => true }
+  transitions { A -Go-> A when f(()) }   -- HERE
+}

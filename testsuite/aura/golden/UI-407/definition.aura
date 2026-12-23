@@ -1,0 +1,10 @@
+-- Golden test of UI-407: a definition that reads the signal.
+-- EXPECTED: UI-407
+
+signal f : (Unit -w-> Int ! <sig.read>) = fn(u: Unit) => 0
+def call() : Int ! <sig.read> = (read f)(())   -- HERE
+component C {
+  props {  }
+  derive d : Int = call() + 1
+  render => <p>{read d}</p>
+}

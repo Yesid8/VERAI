@@ -1,0 +1,10 @@
+-- Golden test of UI-105: onInput on a checkbox.
+-- EXPECTED: UI-105
+
+component C {
+  props {  }
+  signal s : Bool = false
+  render =>
+    <input type="checkbox" checked={read s} onToggle={fn(v: Bool) => s := v}
+           onInput={fn(v: Str) => s := true}/>   -- HERE
+}

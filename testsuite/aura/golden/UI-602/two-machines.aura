@@ -1,0 +1,19 @@
+-- Golden test of UI-602: clauses that test two machines.
+-- EXPECTED: UI-602
+
+fsm F {
+  states { A, B }
+  events { Go, Back }
+  transitions {
+    A -Go-> B
+    B -Back-> A
+  }
+}
+component D {
+  props { }
+  machine m : F
+  machine k : F
+  render when m in A => <button @n onClick={send m.Go}>if k is A { "a" }</button>
+  render when k in A => <button @n onClick={send m.Back}>"b"</button>   -- HERE
+  render => <button @n onClick={send m.Back}>"c"</button>
+}

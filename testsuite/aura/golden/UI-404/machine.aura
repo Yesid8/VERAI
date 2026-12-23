@@ -1,0 +1,18 @@
+-- Golden test of UI-404: a machine in a record.
+-- EXPECTED: UI-404
+
+fsm F {
+  states { A, B }
+  events { Go, Back }
+  transitions {
+    A -Go-> B
+    B -Back-> A
+  }
+}
+component C {
+  props {  }
+  machine m : F
+  signal s : Int = 1
+  derive r : Int = (let x = { it1 = m, n = 2 } in x.n)   -- HERE
+  render => <p>if m is A { "a" } else { {read r} }</p>
+}

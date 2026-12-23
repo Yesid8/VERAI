@@ -1,0 +1,11 @@
+-- R-32: a definition that reads the signal, and that a derived signal reaches.
+-- EXPECTED: UI-407
+
+signal f : (Unit -w-> Int ! <sig.read>) = fn(u: Unit) => 0
+derive d : Int = through() + 1
+def through() : Int ! <sig.read> = call()
+def call() : Int ! <sig.read> = (read f)(())   -- HERE
+component C {
+  props { }
+  render => <button onClick={f := fn(u: Unit) => read d}>{read d}</button>
+}

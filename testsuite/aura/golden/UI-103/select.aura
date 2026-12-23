@@ -1,0 +1,11 @@
+-- Golden test of UI-103: a select without its value.
+-- EXPECTED: UI-103
+
+component C {
+  props {  }
+  signal s : Str = ""
+  render =>
+    <select onInput={fn(v: Str) => s := v}>   -- HERE
+      <option value="a">"A"</option>
+    </select>
+}

@@ -1,0 +1,19 @@
+-- Golden test of UI-617: a component with a button in it, and a reaction that does something else.
+-- EXPECTED: UI-617
+
+component Leaf { props { go : (Unit -w-> Unit ! <fsm.send>) } render => <button onClick={go}>"x"</button> }
+fsm F {
+  states { A, B }
+  events { Go, Back }
+  transitions {
+    A -Go-> B
+    B -Back-> A
+  }
+}
+component C {
+  props {  }
+  machine m : F
+  on m enter B => do Dom.announce (Polite, "done")
+  render when m in A => <Leaf go={fn(u: Unit) => send m.Go}/>   -- HERE
+  render when m in B => <p>"done"</p>
+}

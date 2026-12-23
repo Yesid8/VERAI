@@ -1,5 +1,6 @@
 -- Golden test of E-204: an event sent without its value.
 -- EXPECTED: E-204
+-- ALSO: UI-615, UI-616
 
 fsm F {
   states { A, B }

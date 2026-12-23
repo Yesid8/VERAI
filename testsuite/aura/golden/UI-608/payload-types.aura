@@ -1,0 +1,6 @@
+-- Golden test of UI-608: an event with two types of payload.
+-- EXPECTED: UI-608
+
+fsm P { states { A } events { Go(Int) } transitions { A -Go(n)-> A } }
+fsm Q { states { B } events { Go(Str) } transitions { B -Go(n)-> B } }
+fsm PQ = P || Q sync { Go }   -- HERE

@@ -1,0 +1,6 @@
+-- Golden test of UI-608: an event with a payload on one side only.
+-- EXPECTED: UI-608
+
+fsm P { states { A } events { Go(Int) } transitions { A -Go(n)-> A } }
+fsm Q { states { B } events { Go } transitions { B -Go-> B } }
+fsm PQ = P || Q sync { Go }   -- HERE

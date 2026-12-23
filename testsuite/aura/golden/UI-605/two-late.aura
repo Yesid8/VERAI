@@ -1,0 +1,18 @@
+-- Golden test of UI-605: two exits, both after the least of two bounds.
+-- EXPECTED: UI-605
+-- ALSO: UI-611
+
+fsm F {
+  states { A, B }
+  events { Go }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+    B -after(300ms)-> A
+    B -after(500ms)-> A
+  }
+  invariants {
+    B: c <= 400ms;
+    B: c <= 200ms   -- HERE
+  }
+}

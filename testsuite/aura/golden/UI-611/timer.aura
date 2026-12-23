@@ -1,0 +1,13 @@
+-- Golden test of UI-611: two timers with the same time.
+-- EXPECTED: UI-611
+
+fsm F {
+  states { A, B }
+  events { Go }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+    B -after(100ms)-> A
+    B -after(100ms)-> B { reset c }   -- HERE
+  }
+}

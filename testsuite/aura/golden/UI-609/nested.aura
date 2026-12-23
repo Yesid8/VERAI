@@ -1,0 +1,29 @@
+-- Golden test of UI-609: an event of a part of a part.
+-- EXPECTED: UI-609
+
+fsm P {
+  states { P0, P1 }
+  events { Go }
+  transitions {
+    P0 -Go-> P1
+    P1 -Go-> P0
+  }
+}
+fsm Q {
+  states { Q0, Q1 }
+  events { Turn }
+  transitions {
+    Q0 -Turn-> Q1
+    Q1 -Turn-> Q0
+  }
+}
+fsm R {
+  states { R0, R1 }
+  events { Turn }
+  transitions {
+    R0 -Turn-> R1
+    R1 -Turn-> R0
+  }
+}
+fsm PQ = P || Q sync { }
+fsm PQR = PQ || R sync { }   -- HERE

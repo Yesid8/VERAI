@@ -1,0 +1,8 @@
+-- Golden test of UI-405: an attribute whose definition moves the focus.
+-- EXPECTED: UI-405
+
+def label() : Str ! <dom> = (do Dom.announce (Polite, "hello"); "x")
+component C {
+  props {  }
+  render => <p title={label()}>"x"</p>   -- HERE
+}

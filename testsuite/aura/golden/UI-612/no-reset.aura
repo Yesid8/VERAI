@@ -1,0 +1,15 @@
+-- Golden test of UI-612: a transition into a timed state without a reset.
+-- EXPECTED: UI-612
+
+fsm F {
+  states { A, B }
+  events { Go }
+  clock c
+  transitions {
+    A -Go-> B   -- HERE
+    B -after(100ms)-> A
+  }
+  invariants {
+    B: c <= 200ms
+  }
+}

@@ -1,0 +1,10 @@
+-- Golden test of UI-604: an action that calls a definition that is not total.
+-- EXPECTED: UI-604
+
+def grow(n: Int) : Int = n + 1
+fsm F {
+  states { A }
+  events { Go }
+  context { n : Int = 0 }
+  transitions { A -Go-> A { set n = grow(n) } }   -- HERE
+}

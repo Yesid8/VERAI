@@ -1,0 +1,11 @@
+-- Golden test of UI-402: two cycles that have nothing to do with each other.
+-- EXPECTED: UI-402
+
+component C {
+  props { on : Bool }
+  derive a : Int = read b   -- HERE
+  derive b : Int = read a
+  derive c : Int = if on then read d else 0   -- HERE
+  derive d : Int = if on then 0 else read c
+  render => <p>{read a + read c}</p>
+}

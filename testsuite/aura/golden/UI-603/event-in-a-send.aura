@@ -1,5 +1,6 @@
 -- Golden test of UI-603: an event that the machine does not have.
 -- EXPECTED: UI-603
+-- ALSO: UI-615
 
 fsm F {
   states { A, B }

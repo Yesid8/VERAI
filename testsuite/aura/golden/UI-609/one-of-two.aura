@@ -1,0 +1,20 @@
+-- Golden test of UI-609: one of two is listed.
+-- EXPECTED: UI-609
+
+fsm P {
+  states { Off, On }
+  events { Go, Stop }
+  transitions {
+    Off -Go-> On
+    On -Stop-> Off
+  }
+}
+fsm Q {
+  states { Idle, Busy }
+  events { Go, Stop }
+  transitions {
+    Idle -Go-> Busy
+    Busy -Stop-> Idle
+  }
+}
+fsm PQ = P || Q sync { Go }   -- HERE

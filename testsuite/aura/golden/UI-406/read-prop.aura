@@ -1,0 +1,7 @@
+-- Golden test of UI-406: a write through a prop of mode read.
+-- EXPECTED: UI-406
+
+component C {
+  props { signal n : read Int }
+  render => <button onClick={n := 1}>"x"</button>   -- HERE
+}

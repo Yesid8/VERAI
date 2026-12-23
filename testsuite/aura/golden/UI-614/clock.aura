@@ -1,0 +1,6 @@
+-- Golden test of UI-614: a clock of both.
+-- EXPECTED: UI-614
+
+fsm P { states { A } events { Go } clock c transitions { A -Go-> A { reset c } } }
+fsm Q { states { B } events { Turn } clock c transitions { B -Turn-> B } }
+fsm PQ = P || Q sync { }   -- HERE

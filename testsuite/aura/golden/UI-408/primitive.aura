@@ -1,0 +1,7 @@
+-- Golden test of UI-408: a primitive of the elaborator.
+-- EXPECTED: UI-408
+
+component C {
+  props {  }
+  render => <button onClick={fsmSend(1, 2)}>"x"</button>   -- HERE
+}

@@ -1,0 +1,8 @@
+-- Golden test of UI-407: a prop that is a function.
+-- EXPECTED: UI-407
+
+component C {
+  props { f : (Unit -w-> Int ! <sig.read>) }
+  derive d : Int = f(()) + 1   -- HERE
+  render => <p>{read d}</p>
+}

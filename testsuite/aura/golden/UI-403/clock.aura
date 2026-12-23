@@ -1,0 +1,9 @@
+-- Golden test of UI-403: a derived signal that asks for the time, through a definition.
+-- EXPECTED: UI-403
+
+def soon() : Int ! <clock> = do Clock.now () + 1000
+component C {
+  props {  }
+  derive d : Int = soon()   -- HERE
+  render => <p>{read d}</p>
+}

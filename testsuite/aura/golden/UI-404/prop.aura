@@ -1,0 +1,9 @@
+-- Golden test of UI-404: a signal given to an ordinary prop.
+-- EXPECTED: UI-404
+
+component Leaf { props { n : Int } render => <p>{n}</p> }
+component C {
+  props {  }
+  signal s : Int = 1
+  render => <Leaf n={s}/>   -- HERE
+}

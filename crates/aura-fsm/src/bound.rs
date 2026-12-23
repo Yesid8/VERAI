@@ -394,7 +394,11 @@ impl<'a> Instance<'_, 'a> {
         };
         let mut told: BTreeSet<State> = BTreeSet::new();
         for s in &self.model.reached {
+            // A state without a clause is UI-602, and has no rendering to compare.
             for m in self.model.moves(s) {
+                if self.clauses(c, &m.to).is_empty() {
+                    continue;
+                }
                 let (Some(before), Some(after)) = (nodes.get(s), nodes.get(&m.to)) else {
                     continue;
                 };

@@ -1,0 +1,17 @@
+-- Golden test of UI-613: an event, and a timer beyond the bound.
+-- EXPECTED: UI-613
+-- ALSO: UI-611
+
+fsm F {
+  states { A, B }
+  events { Go }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+    B -Go-> A
+    B -after(300ms)-> A
+  }
+  invariants {
+    B: c <= 200ms   -- HERE
+  }
+}

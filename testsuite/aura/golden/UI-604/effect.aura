@@ -1,0 +1,8 @@
+-- Golden test of UI-604: a guard that asks for the time.
+-- EXPECTED: UI-604
+
+fsm F {
+  states { A }
+  events { Go }
+  transitions { A -Go-> A when do Clock.now () > 0 }   -- HERE
+}

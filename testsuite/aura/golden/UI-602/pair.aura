@@ -1,0 +1,27 @@
+-- Golden test of UI-602: a pair without a clause.
+-- EXPECTED: UI-602
+-- ALSO: UI-616
+
+fsm P {
+  states { Off, On }
+  events { Go, Stop }
+  transitions {
+    Off -Go-> On
+    On -Stop-> Off
+  }
+}
+fsm Q {
+  states { Idle, Busy }
+  events { Go, Halt }
+  transitions {
+    Idle -Go-> Busy
+    Busy -Halt-> Idle
+  }
+}
+fsm PQ = P || Q sync { Go }
+component D {   -- HERE
+  props { }
+  machine m : PQ
+  render when m in (Off, _) => <button @n onClick={send m.Go}>"go"</button>
+  render when m in (_, Busy) => <button @n onClick={send m.Stop}>"stop"</button>
+}

@@ -1,0 +1,9 @@
+-- Golden test of UI-407: a record that holds a function.
+-- EXPECTED: UI-407
+
+component C {
+  props {  }
+  signal r : { n : Int, f : (Unit -w-> Int ! <sig.read>) } = { n = 1, f = fn(u: Unit) => 0 }
+  derive d : Int = (read r).f(())   -- HERE
+  render => <p>{read d}</p>
+}

@@ -14,8 +14,8 @@ pub mod declared;
 pub mod model;
 
 use aura_precheck::Checked;
-use aura_syntax::Diag;
 use aura_syntax::ast::{AuraDecl, DeclKind, Program};
+use aura_syntax::{Diag, UiCode};
 use model::Model;
 use std::collections::BTreeMap;
 
@@ -48,11 +48,19 @@ pub fn analyse<'a>(program: &'a Program, checked: &Checked<'a>, budget: usize) -
                 DeclKind::Ext(AuraDecl::Compose(c)) => c.name.text == *name,
                 _ => false,
             });
+            // What a composite does is not known when its events do not agree.
+            let composed = |d: &Diag| {
+                [UiCode::Ui608, UiCode::Ui609]
+                    .map(Into::into)
+                    .contains(&d.code())
+            };
+            if !found.iter().any(composed)
+                && let Some((name, m)) = model::explore(name, checked, budget)
+            {
+                out.models.insert(name, m);
+            }
             if ours {
                 out.diags.extend(found);
-            }
-            if let Some((name, m)) = model::explore(name, checked, budget) {
-                out.models.insert(name, m);
             }
         }
         out.diags.extend(declared::pure(checked));

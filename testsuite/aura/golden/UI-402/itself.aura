@@ -1,0 +1,8 @@
+-- Golden test of UI-402: a derived signal that reads itself in a function that it writes.
+-- EXPECTED: UI-402
+
+component C {
+  props {  }
+  derive a : Int = let f = fn(u: Unit) => read a in f(())   -- HERE
+  render => <p>{read a}</p>
+}

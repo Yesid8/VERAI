@@ -1,0 +1,20 @@
+-- Golden test of UI-609: no event is listed.
+-- EXPECTED: UI-609
+
+fsm P {
+  states { P0, P1 }
+  events { Go }
+  transitions {
+    P0 -Go-> P1
+    P1 -Go-> P0
+  }
+}
+fsm Q {
+  states { Q0, Q1 }
+  events { Go }
+  transitions {
+    Q0 -Go-> Q1
+    Q1 -Go-> Q0
+  }
+}
+fsm PQ = P || Q sync { }   -- HERE

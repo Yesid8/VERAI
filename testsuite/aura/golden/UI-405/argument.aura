@@ -1,0 +1,8 @@
+-- Golden test of UI-405: an argument of a component that asks for the time.
+-- EXPECTED: UI-405
+
+component Leaf { props { n : Int } render => <p>{n}</p> }
+component C {
+  props {  }
+  render => <Leaf n={do Clock.now ()}/>   -- HERE
+}

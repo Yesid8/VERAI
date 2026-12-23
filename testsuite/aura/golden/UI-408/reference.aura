@@ -1,0 +1,7 @@
+-- Golden test of UI-408: a reference of the core.
+-- EXPECTED: UI-408
+
+component C {
+  props {  }
+  render => <button onClick={let r = new(0) in put(r, 1)}>"x"</button>   -- HERE
+}

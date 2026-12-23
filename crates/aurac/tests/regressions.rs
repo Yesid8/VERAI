@@ -1,7 +1,7 @@
-//! The regressions of H.3 that S-M0 closes: A-01, A-02, A-10, R-17, R-19, R-23, R-24, R-34 and the parts
-//! of R-05 and R-12 that concern the grammar. A-08 is here too, since the parser decides it. A-02, A-10,
-//! R-19 and R-23 are in `doc_check.rs`, and the agreement with the recogniser that R-24 asks for is in
-//! crates/aura-syntax/tests/oracle_agreement.rs.
+//! The regressions of H.3 that S-M0 and S-M1 close and that a compiler decides: A-01, A-04, A-05, A-08,
+//! R-03, R-06, R-16, R-17, R-24, R-32, R-33, R-34 and the parts of R-05 and R-12 that concern the grammar.
+//! A-02, A-10, R-19 and R-23 are in `doc_check.rs`, the agreement with the recogniser that R-24 asks for is
+//! in crates/aura-syntax/tests/oracle_agreement.rs, and R-11, R-37 and PT-A3 are in runtime/aura-runtime.
 //!
 //! A regression may only be strengthened. Its programs are in `testsuite/aura/audit/` and
 //! `testsuite/aura/review/`; each line where the code is expected ends with `-- HERE`.
@@ -125,6 +125,162 @@ fn r17_no_production_of_verai_is_copied() {
 #[test]
 fn r24_fields_are_separated_by_commas_and_no_name_is_a_keyword() {
     assert_eq!(regression("review", "r-24"), 6);
+}
+
+/// The diagnostics with a code that a program of the test suite has, as text.
+fn said(path: &str, code: &str) -> Vec<String> {
+    let program = common::with_its_files(path);
+    let diags = aurac::check(&program);
+    diags
+        .iter()
+        .filter(|d| d.code().as_str() == code)
+        .map(|d| aurac::render(&program, d))
+        .collect()
+}
+
+#[test]
+fn a04_the_cycle_of_e7_is_shown() {
+    let found = said("testsuite/aura/examples/e07.aura", "UI-402");
+    assert_eq!(found.len(), 1);
+    assert!(
+        found[0].contains("themselves: a -> b -> a\n"),
+        "{}",
+        found[0]
+    );
+    assert!(found[0].contains("split a conditional"), "{}", found[0]);
+}
+
+#[test]
+fn a05_the_reachable_pairs_of_e10_are_computed() {
+    let note = said("testsuite/aura/examples/e10.aura", "UI-610");
+    let dead = "`DetailsDialog` is never in 3 of its 6 pairs: (Closed, Busy), (Closed, Loaded) and (Opened, Idle)";
+    assert!(note.len() == 1 && note[0].ends_with(dead), "{note:?}");
+    let clause = said("testsuite/aura/examples/e10-rejected-1.aura", "UI-601");
+    let never = "this clause is never rendered: `d` is never in (Closed, Loaded)";
+    assert!(
+        clause.len() == 1 && clause[0].ends_with(never),
+        "{clause:?}"
+    );
+}
+
+/// The notes that the text of E.2 and E.3 gives, state by state.
+#[test]
+fn the_notes_of_e2_and_e3_name_their_states() {
+    let e2 = "testsuite/aura/examples/e02.aura";
+    let alike = said(e2, "UI-615");
+    assert!(
+        alike.len() == 1 && alike[0].ends_with(": Entering, Visible and Leaving"),
+        "{alike:?}"
+    );
+    let dropped = said(e2, "UI-616");
+    assert_eq!(dropped.len(), 2, "{dropped:?}");
+    assert!(
+        dropped[0].contains(
+            "`Show`, and `life` has no transition on it in Entering, Visible and Leaving:"
+        )
+    );
+    assert!(
+        dropped[1]
+            .contains("`Dismiss`, and `life` has no transition on it in Entering and Leaving:")
+    );
+    let e3 = said("testsuite/aura/examples/e03.aura", "UI-616");
+    assert_eq!(e3.len(), 3, "{e3:?}");
+    for (d, event) in e3.iter().zip(["Submit", "EditEmail", "SetGift"]) {
+        let text = format!("`{event}`, and `form` has no transition on it in Submitting: ");
+        assert!(d.contains(&text), "{d}");
+    }
+}
+
+#[test]
+fn r03_what_a_derived_signal_may_not_do() {
+    let e = "testsuite/aura/examples/e07-rejected";
+    assert_eq!(said(&format!("{e}-1.aura"), "UI-403").len(), 1);
+    assert_eq!(said(&format!("{e}-2.aura"), "UI-404").len(), 1);
+    assert_eq!(
+        said("testsuite/aura/golden/UI-407/prop.aura", "UI-407").len(),
+        1
+    );
+}
+
+#[test]
+fn r06_guards_and_products() {
+    let guarded = said("testsuite/aura/golden/UI-602/guarded.aura", "UI-602");
+    assert!(
+        guarded.len() == 1 && guarded[0].ends_with(": C"),
+        "{guarded:?}"
+    );
+    let e = "testsuite/aura/examples/e10-rejected";
+    assert_eq!(said(&format!("{e}-2.aura"), "UI-609").len(), 1);
+    assert_eq!(said(&format!("{e}-3.aura"), "UI-608").len(), 1);
+    assert_eq!(
+        said("testsuite/aura/golden/UI-607/two.aura", "UI-607").len(),
+        1
+    );
+}
+
+/// R-06, before exploration: a product that could never be explored is rejected at once.
+#[test]
+fn r06_the_budget_comes_before_the_exploration() {
+    let mut text = String::new();
+    let ring = |name: &str, n: usize| {
+        let states: Vec<String> = (0..n).map(|i| format!("{name}{i}")).collect();
+        let moves: String = (0..n)
+            .map(|i| format!("    {name}{i} -{name}go-> {name}{}\n", (i + 1) % n))
+            .collect();
+        format!(
+            "fsm {name} {{\n  states {{ {} }}\n  events {{ {name}go }}\n  transitions {{\n{moves}  }}\n}}\n",
+            states.join(", ")
+        )
+    };
+    for i in 0..12 {
+        text.push_str(&ring(&format!("M{i}"), 60));
+    }
+    text.push_str("fsm N1 = M0 || M1 sync { }\n");
+    for i in 2..12 {
+        text.push_str(&format!("fsm N{i} = N{} || M{i} sync {{ }}\n", i - 1));
+    }
+    let program = [aurac::Source {
+        path: "product".into(),
+        text,
+    }];
+    let diags = aurac::check(&program);
+    assert_eq!(
+        common::codes(&diags),
+        ["UI-607"],
+        "{}",
+        all(&program, &diags)
+    );
+    assert_eq!(diags.len(), 10);
+}
+
+#[test]
+fn r16_the_first_timer_decides() {
+    assert_eq!(regression("review", "r-16-late"), 1);
+    let program = common::with_its_files("testsuite/aura/review/r-16-first-in-time.aura");
+    let diags = aurac::check(&program);
+    // Accepted, with the warning that the second timer never fires.
+    assert_eq!(
+        common::codes(&diags),
+        ["UI-611"],
+        "{}",
+        all(&program, &diags)
+    );
+}
+
+/// The compiler's half of R-32. The other half forces the variant past the check, in
+/// runtime/aura-runtime.
+#[test]
+fn r32_no_function_reaches_a_derived_signal() {
+    assert_eq!(
+        said("testsuite/aura/examples/e07-rejected-3.aura", "UI-407").len(),
+        1
+    );
+    assert_eq!(regression("review", "r-32"), 2);
+}
+
+#[test]
+fn r33_the_names_of_the_elaborator_are_not_for_source() {
+    assert_eq!(regression("review", "r-33"), 5);
 }
 
 /// R-34: the hand-written elaborations are checked by a step of CI, and their prelude declares the names and

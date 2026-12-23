@@ -1,0 +1,7 @@
+-- R-33: a prop of type `Signal Int`.
+-- EXPECTED: UI-408
+
+component C {
+  props { s : Signal Int }   -- HERE
+  render => <p>"x"</p>
+}

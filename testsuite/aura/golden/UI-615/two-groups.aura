@@ -1,0 +1,13 @@
+-- Golden test of UI-615: two groups of states.
+-- EXPECTED: UI-615
+
+fsm F {
+  states { A, B, C, D }
+  events { Go }
+  transitions { A -Go-> B  B -Go-> C  C -Go-> D  D -Go-> A }
+}
+component C {
+  props {  }
+  machine m : F   -- HERE
+  render => <button onClick={send m.Go}>if m is A || m is B { "1" } else { "2" }</button>
+}

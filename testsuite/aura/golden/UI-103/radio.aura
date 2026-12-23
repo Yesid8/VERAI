@@ -1,0 +1,9 @@
+-- Golden test of UI-103: a radio with the value and the handler of a text field.
+-- EXPECTED: UI-103
+
+component C {
+  props {  }
+  signal s : Bool = false
+  render =>
+    <input type="radio" value="a" onToggle={fn(v: Bool) => s := v}/>   -- HERE
+}

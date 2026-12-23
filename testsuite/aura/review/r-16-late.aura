@@ -1,0 +1,13 @@
+-- R-16: with only the exit after 500ms, the state cannot be left in time.
+-- EXPECTED: UI-605
+
+fsm F {
+  states { A, B }
+  events { Go }
+  clock c
+  transitions {
+    A -Go-> B { reset c }
+    B -after(500ms)-> A
+  }
+  invariants { B: c <= 200ms }   -- HERE
+}

@@ -1,0 +1,10 @@
+-- Golden test of UI-407: a list of a datatype with a function in it.
+-- EXPECTED: UI-407
+
+type Box = Box((Unit -w-> Int ! <sig.read>))
+component C {
+  props {  }
+  signal all : List Box = Nil
+  derive d : Int = match read all with | Nil => 0 | _ => 1 end   -- HERE
+  render => <p>{read d}</p>
+}

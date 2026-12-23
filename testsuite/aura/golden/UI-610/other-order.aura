@@ -1,0 +1,8 @@
+-- Golden test of UI-610: two machines that stop together, beside a composite that reaches every pair.
+-- EXPECTED: UI-610
+
+fsm P { states { Off, On } events { Go, Stop } transitions { Off -Go-> On  On -Stop-> Off } }
+fsm Q { states { Full, Empty } events { Go, Fill } transitions { Full -Go-> Empty  Empty -Fill-> Full } }
+fsm PQ = P || Q sync { Go, }
+fsm PP = P || R sync { Go, Stop }   -- HERE
+fsm R { states { X, Y } events { Go, Stop } transitions { X -Go-> Y  Y -Stop-> X } }

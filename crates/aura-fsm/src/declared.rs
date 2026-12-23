@@ -312,7 +312,9 @@ fn composite(c: &ComposeDecl, checked: &Checked<'_>, budget: usize) -> Vec<Diag>
         out.push(Diag::new(UiCode::Ui607, c.name.span, msg));
         return out;
     }
-    if let Some((_, m)) = model::explore(&c.name.text, checked, budget) {
+    if out.is_empty()
+        && let Some((_, m)) = model::explore(&c.name.text, checked, budget)
+    {
         let dead: Vec<String> = m.dead().iter().map(|s| m.show(s)).collect();
         if !dead.is_empty() {
             let msg = format!(

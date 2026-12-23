@@ -49,8 +49,13 @@ const LATER: [(&str, &str); 28] = [
 const STAGE_E: [&str; 4] = ["e01", "e03", "e06", "e09"];
 
 /// Variants that have a second error, as they are written: a first value for a signal of type SubToken can
-/// only come from an operation, and the clause that is removed held a node that a reaction names.
-const ALSO: [(&str, &str); 2] = [("e06-rejected-2", "E-403"), ("e08-rejected-2", "E-201")];
+/// only come from an operation, the clause that is removed held a node that a reaction names, and what is given
+/// to `sigRead` is a signal used as a value.
+const ALSO: [(&str, &str); 3] = [
+    ("e06-rejected-2", "E-403"),
+    ("e06-rejected-5b", "UI-404"),
+    ("e08-rejected-2", "E-201"),
+];
 
 #[test]
 fn every_variant_of_appendix_e_has_its_code() {
@@ -91,8 +96,23 @@ fn every_variant_of_appendix_e_has_its_code() {
 
 #[test]
 fn every_example_of_appendix_e_has_its_verdict() {
+    // What the text of each example says of it, of what is checked today. E.1, E.3, E.6 and E.9 need Stage E.
+    let expected: [&[&str]; 12] = [
+        &[],
+        &["UI-190"],
+        &["UI-615", "UI-616"],
+        &["UI-190", "UI-616"],
+        &[],
+        &[],
+        &["UI-190"],
+        &["UI-402"],
+        &[],
+        &["UI-190"],
+        &["UI-610"],
+        &[],
+    ];
     let theme = common::source("testsuite/aura/examples/e00.aura");
-    for n in 0..=11 {
+    for (n, expected) in expected.iter().enumerate() {
         let name = format!("e{n:02}");
         let mut program = vec![common::source(&format!(
             "testsuite/aura/examples/{name}.aura"
@@ -101,16 +121,9 @@ fn every_example_of_appendix_e_has_its_verdict() {
             program.insert(0, theme.clone());
         }
         let diags = aurac::check(&program);
-        let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).cloned().collect();
-        let expected: &[&str] = if STAGE_E.contains(&name.as_str()) {
-            &["UI-190"]
-        } else {
-            // E.7 is rejected by the dependency graph of its signals (UI-402), which is S-M1.
-            &[]
-        };
         assert_eq!(
-            codes(&errors),
-            expected,
+            codes(&diags),
+            *expected,
             "{name}\n{}",
             all(&program, &diags)
         );
@@ -128,9 +141,8 @@ fn the_files_are_the_text_of_the_specification() {
     }
 }
 
-/// The first attempts of the syntax pilot (Stage P) are in no way changed. All ten parse. Six use only
-/// constructs of the S-profile and have no error of names, types or effects. What the others have was
-/// foreseen by D-014, or is the gate of the S-profile.
+/// The first attempts of the syntax pilot (Stage P) are in no way changed. All ten parse. What each
+/// error is was foreseen by D-014, or is the gate of the S-profile. The rest are warnings and notes.
 #[test]
 fn the_components_of_the_pilot_have_the_verdicts_on_record() {
     let theme = common::source("testsuite/aura/examples/e00.aura");
@@ -138,14 +150,15 @@ fn the_components_of_the_pilot_have_the_verdicts_on_record() {
         ("01", &[]),
         ("02", &["UI-190"]),
         ("03", &[]),
-        ("04", &[]),
-        ("05", &[]),
-        ("06", &["UI-190"]),
+        ("04", &["UI-616", "UI-617"]),
+        // `onChange` on a checkbox, in 05 and in 07 (D-014).
+        ("05", &["UI-103", "UI-105", "UI-616", "UI-617"]),
+        ("06", &["UI-190", "UI-617"]),
         // A Str where NonEmptyStr is asked, and handlers that read a signal under the row <sig.write>.
-        ("07", &["E-401", "E-403"]),
+        ("07", &["E-401", "E-403", "UI-103", "UI-105"]),
         ("08", &["UI-190"]),
-        ("09", &[]),
-        ("10", &["UI-190"]),
+        ("09", &["UI-616"]),
+        ("10", &["UI-190", "UI-617"]),
     ];
     for (n, expected) in record {
         let mut program = vec![common::source(&format!("pilot/{n}.aura"))];

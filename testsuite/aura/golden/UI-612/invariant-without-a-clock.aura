@@ -1,0 +1,10 @@
+-- Golden test of UI-612: an invariant without a clock.
+-- EXPECTED: UI-612
+-- ALSO: UI-613
+
+fsm F {
+  states { A }
+  events { Go }
+  transitions { A -Go-> A }
+  invariants { A: c <= 10ms }   -- HERE
+}

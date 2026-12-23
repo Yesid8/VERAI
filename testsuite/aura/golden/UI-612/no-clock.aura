@@ -1,0 +1,11 @@
+-- Golden test of UI-612: a timer without a clock.
+-- EXPECTED: UI-612
+
+fsm F {
+  states { A, B }
+  events { Go }
+  transitions {
+    A -Go-> B
+    B -after(100ms)-> A   -- HERE
+  }
+}
