@@ -897,7 +897,7 @@ fn s32_the_verdict_does_not_depend_on_the_names_inside_an_alias() {
     let bodies = [
         "(X: Int) -> A ! <ST>",
         "(k: Int, X: Int) -> A ! <ST>",
-        "(X: Int, f: A) -> Unit",
+        "(X: Int, e: A) -> Unit",
         "(X: Int) -> (Int) -> A",
         "(k: Int) -> (X: Int) -> A",
         "(X: {X: Int | X > 0}) -> A",

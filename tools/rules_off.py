@@ -120,7 +120,8 @@ RULES = {
         (SUBST, "} else if self.terms.contains_key(x) {", "} else if false && self.terms.contains_key(x) {"),
     ],
     "equality-up-to-names": [  # C.1: in the comparison of types, a name means its innermost binder
-        (SUBST, "names.iter().rev().find(|(a, b)| a == x || b == y)", "names.iter().find(|(a, b)| a == x || b == y)"),
+        (SUBST, "names.iter().rev().find(|(a, b)| is(a, x) || is(b, y))",
+         "names.iter().find(|(a, b)| is(a, x) || is(b, y))"),
     ],
     "compared-parameters-are-new": [  # C.6, (S-Fun): one new name for both parameters (S-23)
         (CHECK, "                *fresh += 1;\n", "                *fresh = 1;\n"),

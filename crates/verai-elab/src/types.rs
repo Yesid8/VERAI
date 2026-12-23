@@ -292,6 +292,11 @@ impl<'a> Elab<'a> {
                 let mut ps = Vec::new();
                 for p in params {
                     let ty = self.named_by(p.name.as_ref(), &p.ty);
+                    if let Some(x) = &p.name
+                        && self.scope.has_since(depth, &x.text)
+                    {
+                        self.duplicate("parameter", x);
+                    }
                     ps.push(Param {
                         m: self.param_mult(p.mult.as_ref(), &ty),
                         name: p.name.as_ref().map(|n| self.ty_binder(&n.text, &ty)),
